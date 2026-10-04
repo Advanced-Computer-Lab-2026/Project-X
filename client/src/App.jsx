@@ -1,0 +1,213 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown,
+  ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid,
+  Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
+  UserRound, Users, X,
+} from 'lucide-react';
+
+const seedStudents = [
+  { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
+  { id:'s2', studentId:'63-08712', name:'Youssef Karim', email:'y.karim@student.guc.edu.eg', type:'Normal', major:'MET', semester:7, standing:'Good Academic Standing', advisor:'—', workflow:'Schedule Assigned', blocker:'—', updated:'2026-10-01T16:08:00', active:true, reason:'—', gpa:'3.24', courses:18, history:['Schedule assigned · 1 Oct, 16:08'] },
+  { id:'s3', studentId:'62-04291', name:'Laila Nabil', email:'l.nabil@student.guc.edu.eg', type:'Advising', major:'DMET', semester:5, standing:'Probation', advisor:'Dr. Salma Adel', workflow:'Not Started', blocker:'Student preferences', updated:'2026-09-30T09:15:00', active:false, reason:'Probation', gpa:'1.61', courses:24, history:['Account deactivated · 30 Sep, 09:15','Advisor assigned · 12 Sep, 11:20'] },
+  { id:'s4', studentId:'65-09034', name:'Omar Tarek', email:'omar.tarek@student.guc.edu.eg', type:'Advising', major:'MET', semester:4, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Ready for Student Review', blocker:'Student review', updated:'2026-10-02T09:20:00', active:true, reason:'Unattended courses', gpa:'2.94', courses:30, history:['Marked ready for review · 2 Oct, 09:20'] },
+  { id:'s5', studentId:'61-01857', name:'Nadine Fawzy', email:'nadine.fawzy@student.guc.edu.eg', type:'Normal', major:'MET', semester:8, standing:'Good Academic Standing', advisor:'—', workflow:'Swap Request Open', blocker:'Swap completion', updated:'2026-10-01T14:32:00', active:true, reason:'—', gpa:'3.51', courses:16, history:['Swap request opened · 1 Oct, 14:32'] },
+  { id:'s6', studentId:'64-06741', name:'Karim Samir', email:'k.samirt@student.guc.edu.eg', type:'Advising', major:'DMET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Salma Adel', workflow:'Pending Approval', blocker:'Coordinator approval', updated:'2026-09-29T12:02:00', active:true, reason:'Transfer student', gpa:'2.47', courses:26, history:['Approval requested · 29 Sep, 12:02'] },
+  { id:'s7', studentId:'63-02398', name:'Lina Ashraf', email:'lina.ashraf@student.guc.edu.eg', type:'Normal', major:'MET', semester:7, standing:'Good Academic Standing', advisor:'—', workflow:'Schedule Assigned', blocker:'—', updated:'2026-09-29T10:14:00', active:true, reason:'—', gpa:'3.07', courses:19, history:['Schedule assigned · 29 Sep, 10:14'] },
+  { id:'s8', studentId:'62-03177', name:'Adam Hany', email:'adam.hany@student.guc.edu.eg', type:'Advising', major:'DMET', semester:5, standing:'Probation', advisor:'Dr. Noura Hassan', workflow:'Change Request Pending', blocker:'Advisor response', updated:'2026-09-28T16:39:00', active:true, reason:'More than two failed courses', gpa:'1.92', courses:22, history:['Change request submitted · 28 Sep, 16:39'] },
+  { id:'s9', studentId:'65-11062', name:'Farah Magdy', email:'farah.magdy@student.guc.edu.eg', type:'Normal', major:'MET', semester:3, standing:'Good Academic Standing', advisor:'—', workflow:'Schedule Assigned', blocker:'—', updated:'2026-09-27T13:03:00', active:true, reason:'—', gpa:'3.62', courses:21, history:['Schedule assigned · 27 Sep, 13:03'] },
+  { id:'s10', studentId:'61-07420', name:'Tarek Emad', email:'t.emad@student.guc.edu.eg', type:'Advising', major:'MET', semester:8, standing:'Good Academic Standing', advisor:'Dr. Salma Adel', workflow:'Processed', blocker:'—', updated:'2026-09-26T08:30:00', active:true, reason:'Unattended courses', gpa:'2.33', courses:17, history:['Schedule processed · 26 Sep, 08:30'] },
+];
+
+const seedAdvisors = [
+  { id:'a1', name:'Dr. Noura Hassan', email:'noura.hassan@guc.edu.eg', active:true, assigned:3 },
+  { id:'a2', name:'Dr. Salma Adel', email:'salma.adel@guc.edu.eg', active:true, assigned:3 },
+  { id:'a3', name:'Dr. Karim Mansour', email:'karim.mansour@guc.edu.eg', active:true, assigned:0 },
+  { id:'a4', name:'Dr. Mariam Zaki', email:'mariam.zaki@guc.edu.eg', active:true, assigned:0 },
+  { id:'a5', name:'Dr. Ahmed El-Sayed', email:'ahmed.elsayed@guc.edu.eg', active:true, assigned:0 },
+];
+const advisorDirectory = [...seedAdvisors, {id:'a6',name:'Dr. Hadeer Sameh',email:'hadeer.sameh@guc.edu.eg',active:false,assigned:0}];
+const initials = (name) => name.split(' ').filter(Boolean).slice(0,2).map((part) => part[0]).join('').toUpperCase();
+const dateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'}).format(new Date(value));
+const timeLabel = (value) => new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
+
+function BrandMark() {
+  return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>;
+}
+
+function App() {
+  const [students, setStudents] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('projectx-students')) || seedStudents; } catch { return seedStudents; }
+  });
+  const [advisors, setAdvisors] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('projectx-advisors')) || seedAdvisors; } catch { return seedAdvisors; }
+  });
+  const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
+  const [role, setRole] = useState('Administrator');
+  const [section, setSection] = useState('Students');
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState({type:'All types',advisor:'All advisors',major:'All majors',semester:'All semesters',workflow:'All statuses',account:'All accounts',standing:'All standings',blocker:'All steps'});
+  const [selectedId, setSelectedId] = useState(null);
+  const [advisorDialog, setAdvisorDialog] = useState(false);
+  const [advisorEmail, setAdvisorEmail] = useState('');
+  const [matchedAdvisor, setMatchedAdvisor] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [toast, setToast] = useState('');
+  const [scrolled, setScrolled] = useState(0);
+  const [cursor, setCursor] = useState({x:-40,y:-40,visible:false,active:false});
+  const [pulseOpen, setPulseOpen] = useState(false);
+
+  useEffect(() => localStorage.setItem('projectx-students', JSON.stringify(students)), [students]);
+  useEffect(() => localStorage.setItem('projectx-advisors', JSON.stringify(advisors)), [advisors]);
+  useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY);
+    const onMove = (event) => setCursor({x:event.clientX,y:event.clientY,visible:true,active:Boolean(event.target.closest('button,a,input,select,[role="button"]'))});
+    window.addEventListener('scroll',onScroll,{passive:true});
+    window.addEventListener('pointermove',onMove,{passive:true});
+    return () => { window.removeEventListener('scroll',onScroll); window.removeEventListener('pointermove',onMove); };
+  },[]);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(''),3200);
+    return () => window.clearTimeout(timer);
+  },[toast]);
+
+  const selected = students.find((student) => student.id === selectedId);
+  const filteredStudents = useMemo(() => students.filter((student) => {
+    const terms = query.trim().toLowerCase();
+    const matchesQuery = !terms || [student.studentId,student.name,student.email].some((value) => value.toLowerCase().includes(terms));
+    return matchesQuery
+      && (filters.type === 'All types' || student.type === filters.type)
+      && (filters.advisor === 'All advisors' || student.advisor === filters.advisor)
+      && (filters.major === 'All majors' || student.major === filters.major)
+      && (filters.semester === 'All semesters' || String(student.semester) === filters.semester)
+      && (filters.workflow === 'All statuses' || student.workflow === filters.workflow)
+      && (filters.account === 'All accounts' || (student.active ? 'Active' : 'Inactive') === filters.account)
+      && (filters.standing === 'All standings' || student.standing === filters.standing)
+      && (filters.blocker === 'All steps' || student.blocker === filters.blocker);
+  }),[students,query,filters]);
+  const activeAdvisors = advisors.filter((advisor) => advisor.active);
+  const activeCount = students.filter((student) => student.active).length;
+  const advisingCount = students.filter((student) => student.type === 'Advising').length;
+  const openWorkflows = students.filter((student) => student.type === 'Advising' && !['Processed','Not Started'].includes(student.workflow)).length;
+
+  const setFilter = (key,value) => setFilters((current) => ({...current,[key]:value}));
+  const changeAccount = (student) => {
+    if (role !== 'Administrator') { setToast('Only administrators can change account access.'); return; }
+    const active = !student.active;
+    setStudents((all) => all.map((item) => item.id === student.id ? {...item,active,updated:new Date().toISOString(),history:[`${active ? 'Account activated' : 'Account deactivated'} · just now`,...item.history]} : item));
+    setToast(`Account ${active ? 'activated' : 'deactivated'} in this demo. Academic and scheduling history stays attached.`);
+  };
+  const setAssignment = (studentId,advisorName) => {
+    const student = students.find((item) => item.id === studentId);
+    setStudents((all) => all.map((item) => item.id === studentId ? {...item,advisor:advisorName,updated:new Date().toISOString(),history:[`${advisorName === '—' ? 'Advisor unassigned' : 'Advisor changed to '+advisorName} · just now`,...item.history]} : item));
+    setToast(`Advisor assignment updated. Previous schedule and advisor activity are retained.`);
+  };
+  const submitAdvisor = (event) => {
+    event.preventDefault();
+    if (!matchedAdvisor) return;
+    if (advisors.some((advisor) => advisor.email.toLowerCase() === matchedAdvisor.email.toLowerCase() && advisor.active)) { setToast('This advisor is already in the advising system.'); return; }
+    setAdvisors((all) => all.some((advisor) => advisor.id === matchedAdvisor.id) ? all.map((advisor) => advisor.id === matchedAdvisor.id ? {...advisor,active:true} : advisor) : [...all,{...matchedAdvisor,active:true,assigned:0}]);
+    setAdvisorDialog(false); setAdvisorEmail(''); setMatchedAdvisor(null); setToast('Advisor added. Email delivery requires the backend mail integration.');
+  };
+  const removeAdvisor = (advisor) => {
+    setAdvisors((all) => all.map((item) => item.id === advisor.id ? {...item,active:false} : item));
+    setConfirmRemove(null); setToast('Advisor removed from the system. Past assignments remain in student history. Email delivery requires the backend.');
+  };
+  const searchAdvisor = (value) => {
+    setAdvisorEmail(value);
+    const entry = advisorDirectory.find((candidate) => candidate.email.toLowerCase() === value.trim().toLowerCase());
+    setMatchedAdvisor(entry || null);
+  };
+  const clearFilters = () => { setQuery(''); setFilters({type:'All types',advisor:'All advisors',major:'All majors',semester:'All semesters',workflow:'All statuses',account:'All accounts',standing:'All standings',blocker:'All steps'}); };
+  const allFilterOptions = [
+    ['type','All types',['Normal','Advising']],
+    ['advisor','All advisors',activeAdvisors.map((advisor) => advisor.name)],
+    ['major','All majors',['MET','DMET']],
+    ['semester','All semesters',['3','4','5','6','7','8']],
+    ['workflow','All statuses',[...new Set(students.map((student) => student.workflow))]],
+    ['account','All accounts',['Active','Inactive']],
+    ['standing','All standings',['Good Academic Standing','Probation']],
+    ['blocker','All steps',[...new Set(students.map((student) => student.blocker).filter((value) => value !== '—'))]],
+  ];
+
+  return <div className={`app ${dark ? 'dark' : ''}`}>
+    <div className={`cursor-glow ${cursor.visible ? 'visible' : ''} ${cursor.active ? 'active' : ''}`} style={{transform:`translate3d(${cursor.x}px,${cursor.y}px,0)`}} aria-hidden="true"><span/></div>
+    <header className="topbar">
+      <a className="brand" href="#home" aria-label="Project-X campus registry home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></a>
+      <nav className="main-nav" aria-label="Main navigation">
+        <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Overview')}><LayoutGrid size={16}/>Overview</button>
+        <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
+        <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
+        <button className="nav-item disabled-nav" title="Academic setup is owned by another module"><BookOpen size={16}/>Academic</button>
+      </nav>
+      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
+    </header>
+
+    <main id="home">
+      <section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{'--parallax':`${Math.min(scrolled*.16,70)}px`}}>
+        <div className="hero-grain"/><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/>
+        <div className="hero-inner"><div className="breadcrumb"><span>ACADEMIC SERVICES</span><i>/</i><span>{section.toUpperCase()}</span></div>
+          <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line"/>A campus in motion · Fall 2026</div><h1>{section === 'Students' ? <>Make room for<br/><em>every student.</em></> : section === 'Advisors' ? <>People who help<br/><em>students thrive.</em></> : <>See the whole<br/><em>campus picture.</em></>}</h1><p>A thoughtful workspace for the people guiding every student's next step.</p><div className="hero-meta"><span><Users size={14}/>{students.length} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></div></div>
+          <button className="hero-seal" onClick={() => setPulseOpen(!pulseOpen)} aria-label="Open campus pulse detail" title="Campus pulse"><span className="seal-ring"><span className="seal-guc">GUC</span><span className="seal-text">LEARN · LEAD · CREATE</span><GraduationCap size={21}/></span><span className="seal-tip">{pulseOpen ? 'Winter term is underway' : 'CAMPUS PULSE · 01'}</span></button>
+        </div>
+        <div className="hero-bottom"><span>REGISTRAR'S OFFICE</span><span>31° 26′ N · 30° 01′ E</span></div>
+      </section>
+
+      <div className="portal-content">
+        <section className="overview-strip" aria-label="Student directory summary">
+          <div className="overview-label"><span className="section-index">01</span><span>THE REGISTRY<br/><b>At a glance</b></span></div>
+          <div className="stat"><span className="stat-value">{students.length.toString().padStart(2,'0')}</span><span className="stat-label">STUDENT RECORDS</span></div>
+          <div className="stat"><span className="stat-value">{activeCount.toString().padStart(2,'0')}</span><span className="stat-label">ACTIVE ACCOUNTS</span></div>
+          <div className="stat"><span className="stat-value">{advisingCount.toString().padStart(2,'0')}</span><span className="stat-label">ADVISING STUDENTS</span></div>
+          <div className="strip-note">One record.<br/><em>A complete picture.</em></div>
+        </section>
+
+        {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Good morning, Hicham.</h2><p>Choose Students or Advisors to manage the records in your module.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
+
+        {(section === 'Students' || section === 'Overview') && <section className="directory-section" aria-labelledby="directory-title">
+          <div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search the register, review the current workflow, and open a student's file.</p></div><div className="heading-actions"><label className="role-picker"><ShieldCheck size={14}/><span>Viewing as</span><select value={role} onChange={(event) => setRole(event.target.value)} aria-label="Preview permissions as role"><option>Administrator</option><option>Coordinator</option></select><ChevronDown size={13}/></label><button className="subtle-button" onClick={() => setToast('Export will be available when the student API is connected.')}><ArrowDownUp size={15}/>Export</button></div></div>
+          <div className="directory-panel">
+            <div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, student ID, or GUC email" aria-label="Search students"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredStudents.length} <span>results</span></span><button className="filter-toggle" onClick={() => document.getElementById('filters')?.classList.toggle('expanded')}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button></div></div>
+            <div className="filterbar" id="filters"><div className="filterbar-label">REFINE BY <span>{Object.values(filters).filter((value) => !value.startsWith('All ')).length || ''}</span></div>{allFilterOptions.slice(0,5).map(([key,label,options]) => <label className="filter-select-wrap" key={key}><span className="sr-only">Filter by {key}</span><select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}><option>{label}</option>{options.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={12}/></label>)}<button className="more-filters" onClick={() => document.getElementById('extra-filters')?.classList.toggle('visible')}>More <MoreHorizontal size={15}/></button><button className="clear-filters" onClick={clearFilters}>Clear</button></div>
+            <div id="extra-filters" className="extra-filters">{allFilterOptions.slice(5).map(([key,label,options]) => <label className="filter-select-wrap" key={key}><span className="sr-only">Filter by {key}</span><select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}><option>{label}</option>{options.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={12}/></label>)}</div>
+            <div className="student-table-wrap"><table className="student-table"><thead><tr><th>STUDENT</th><th>TYPE</th><th>MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>WORKFLOW STATUS</th><th>ACCOUNT</th><th>LAST UPDATE</th><th><span className="sr-only">Open student</span></th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id} onClick={() => setSelectedId(student.id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedId(student.id)} className={selectedId === student.id ? 'row-selected' : ''}>
+              <td><div className="person-cell"><span className={`student-avatar avatar-${student.major.toLowerCase()}`}>{initials(student.name)}</span><span><b>{student.name}</b><small>{student.email}</small></span></div></td><td><span className={`type-label ${student.type.toLowerCase()}`}>{student.type}</span></td><td>{student.major} <span className="table-muted">·</span> {student.semester}</td><td>{student.advisor === '—' ? <span className="table-muted">Unassigned</span> : student.advisor}</td><td><span className={`workflow-label ${workflowTone(student.workflow)}`}><i/>{student.workflow}</span>{student.blocker !== '—' && <small className="blocker-label">{student.blocker}</small>}</td><td><span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active' : 'Inactive'}</span></td><td><span className="date-label">{dateLabel(student.updated)}</span><small className="blocker-label">{timeLabel(student.updated)}</small></td><td><button className="row-open" aria-label={`Open ${student.name}`} onClick={(event) => {event.stopPropagation();setSelectedId(student.id);}}><ArrowRight size={15}/></button></td>
+            </tr>)}</tbody></table>{filteredStudents.length === 0 && <div className="empty-state"><Search size={22}/><b>No students match these filters</b><span>Try another search or clear the filters.</span><button className="text-button" onClick={clearFilters}>Clear filters</button></div>}</div>
+            <div className="table-footer"><span>Showing {filteredStudents.length} of {students.length} fictional sample records</span><div className="pagination"><button aria-label="Previous page" disabled><ChevronLeft size={15}/></button><span>1 <i>/</i> 1</span><button aria-label="Next page" disabled><ChevronRight size={15}/></button></div></div>
+          </div><p className="status-disclaimer"><ShieldCheck size={14}/> Workflow statuses come from completed scheduling actions. Administrators can manage account access; student history is retained.</p>
+        </section>}
+
+        {section === 'Advisors' && <section className="directory-section" aria-labelledby="advisor-title">
+          <div className="section-heading"><div><div className="eyebrow">PEOPLE &amp; ADVISING <span className="eyebrow-dot">·</span> FR-11—15</div><h2 id="advisor-title">Advisor directory<span className="title-period">.</span></h2><p>Manage advising membership and review student assignments.</p></div><div className="heading-actions"><button className="btn-primary" onClick={() => setAdvisorDialog(true)}><Plus size={16}/>Add advisor</button></div></div>
+          <div className="advisor-panel"><div className="advisor-panel-head"><div><h3>Advising system members</h3><p>Removing a member keeps their historical actions and student records intact.</p></div><span className="member-count">{activeAdvisors.length} ACTIVE ADVISORS</span></div><div className="advisor-list">{advisors.filter((advisor) => advisor.active).map((advisor,index) => <article className="advisor-row" key={advisor.id}><div className="advisor-identity"><span className="advisor-avatar">{initials(advisor.name)}</span><span><b>{advisor.name}</b><small>{advisor.email}</small></span></div><div className="advisor-assigned"><span className="assigned-number">{students.filter((student) => student.advisor === advisor.name).length.toString().padStart(2,'0')}</span><span>ASSIGNED<br/>STUDENTS</span></div><div className="advisor-students">{students.filter((student) => student.advisor === advisor.name).slice(0,3).map((student) => <button key={student.id} className="assigned-student" onClick={() => {setSection('Students');setSelectedId(student.id);}} title={`View ${student.name}`}><span className="mini-avatar">{initials(student.name)}</span>{student.name.split(' ')[0]}</button>)}{students.filter((student) => student.advisor === advisor.name).length === 0 && <span className="table-muted">No current assignments</span>}</div><button className="remove-button" onClick={() => setConfirmRemove(advisor)}><X size={14}/>Remove</button></article>)}</div></div>
+          <p className="status-disclaimer"><Mail size={14}/> Advisor email notices are queued in this demo only; delivery needs the agreed backend notification service.</p>
+        </section>}
+        <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
+      </div>
+    </main>
+
+    {selected && <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSelectedId(null)}><aside className="student-drawer" aria-label={`${selected.name} student record`}>
+      <div className="drawer-top"><button className="back-button" onClick={() => setSelectedId(null)}><ArrowLeft size={15}/>Directory</button><button className="icon-button" aria-label="Close student record" onClick={() => setSelectedId(null)}><X size={17}/></button></div>
+      <div className="drawer-profile"><div className="profile-cover"><span className="profile-coordinate">GUC · STUDENT FILE</span><div className="profile-watermark">{selected.major}</div></div><div className="profile-main"><span className="profile-avatar">{initials(selected.name)}</span><div className="profile-heading"><div className="eyebrow">{selected.type.toUpperCase()} STUDENT</div><h2>{selected.name}</h2><a href={`mailto:${selected.email}`}>{selected.email}</a></div></div>
+        <div className="profile-id-row"><span>STUDENT ID <b>{selected.studentId}</b></span><span className={`account-label ${selected.active ? 'active' : 'inactive'}`}><i/>{selected.active ? 'Active account' : 'Inactive account'}</span></div>
+      </div>
+      <div className="drawer-body"><div className="drawer-section-title">ACADEMIC PROFILE <span>01</span></div><div className="detail-grid"><div><small>MAJOR</small><b>{selected.major}</b></div><div><small>CURRENT SEMESTER</small><b>{selected.semester}</b></div><div><small>ACADEMIC STANDING</small><b>{selected.standing}</b></div><div><small>GPA</small><b>{selected.gpa}</b></div></div>
+        <div className="drawer-section-title spaced">SCHEDULING WORKFLOW <span>02</span></div><div className="workflow-card"><div className="workflow-card-head"><span className={`workflow-label ${workflowTone(selected.workflow)}`}><i/>{selected.workflow}</span><span className="table-muted"><Clock3 size={13}/>{dateLabel(selected.updated)}</span></div><div className="workflow-detail"><span>Current blocking step</span><b>{selected.blocker}</b></div></div>
+        <div className="drawer-section-title spaced">ADVISOR ASSIGNMENT <span>03</span></div><div className="assignment-control"><div className="assignment-current"><span className="advisor-avatar small">{selected.advisor === '—' ? '?' : initials(selected.advisor)}</span><span><small>ASSIGNED ADVISOR</small><b>{selected.advisor === '—' ? 'No advisor assigned' : selected.advisor}</b>{selected.advisor !== '—' && <small>{advisors.find((advisor) => advisor.name === selected.advisor)?.email || advisorDirectory.find((advisor) => advisor.name === selected.advisor)?.email}</small>}</span></div><label className="assignment-select"><span className="sr-only">Assign or reassign advisor</span><select value={selected.advisor} onChange={(event) => setAssignment(selected.id,event.target.value)}><option>—</option>{activeAdvisors.map((advisor) => <option key={advisor.id}>{advisor.name}</option>)}</select><ChevronDown size={13}/></label><p>Reassignment preserves the schedule, requests, plans, and advisor history.</p></div>
+        <div className="drawer-section-title spaced">RECENT ACTIVITY <span>04</span></div><div className="timeline">{selected.history.slice(0,4).map((item,index) => <div className="timeline-item" key={`${selected.id}-${item}`}><span className={`timeline-dot ${index === 0 ? 'current' : ''}`}/><span>{item}</span></div>)}</div>
+      </div>
+      <div className="drawer-actions">{role === 'Administrator' ? <button className={selected.active ? 'deactivate-action' : 'activate-action'} onClick={() => changeAccount(selected)}><span>{selected.active ? 'Deactivate account' : 'Activate account'}</span><ArrowRight size={15}/></button> : <p className="permission-note"><ShieldCheck size={14}/>Account changes are restricted to Administrators.</p>}</div>
+    </aside></div>}
+
+    {advisorDialog && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setAdvisorDialog(false)}><form className="modal" onSubmit={submitAdvisor}><button type="button" className="modal-close" aria-label="Close" onClick={() => setAdvisorDialog(false)}><X size={17}/></button><div className="modal-icon"><UserRound size={18}/></div><div className="eyebrow">ADVISOR MANAGEMENT · FR-11</div><h2>Add an advisor</h2><p>Enter their GUC email. We’ll show the matching directory record before adding them to advising.</p><label className="field-label" htmlFor="advisor-email">GUC email address</label><div className="email-input"><Mail size={16}/><input id="advisor-email" type="email" placeholder="name@guc.edu.eg" value={advisorEmail} onChange={(event) => searchAdvisor(event.target.value)} autoFocus required/><button type="button" aria-label="Clear advisor email" onClick={() => {setAdvisorEmail('');setMatchedAdvisor(null);}}><X size={14}/></button></div>{matchedAdvisor ? <div className="match-card"><span className="advisor-avatar small">{initials(matchedAdvisor.name)}</span><span><b>{matchedAdvisor.name}</b><small>{matchedAdvisor.email}</small></span><Check size={16}/></div> : advisorEmail && <div className="field-hint">No exact GUC directory match found. Check the email address.</div>}<div className="modal-note"><ShieldCheck size={14}/><span>Advisor membership is separate from account access. The existing User record is retained.</span></div><button className="btn-primary modal-submit" disabled={!matchedAdvisor} type="submit">Add to advising system <ArrowRight size={15}/></button></form></div>}
+
+    {confirmRemove && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setConfirmRemove(null)}><div className="modal confirm-modal"><button className="modal-close" aria-label="Close" onClick={() => setConfirmRemove(null)}><X size={17}/></button><div className="modal-icon warning"><X size={18}/></div><div className="eyebrow">ADVISOR MANAGEMENT · FR-12</div><h2>Remove from advising?</h2><p><b>{confirmRemove.name}</b> will be removed from the active advising roster. Their previous schedule activity and history remain available.</p><div className="modal-note"><Mail size={14}/><span>An advisor removal email will be queued when the notification backend is connected.</span></div><div className="modal-buttons"><button className="subtle-button" onClick={() => setConfirmRemove(null)}>Keep advisor</button><button className="danger-button" onClick={() => removeAdvisor(confirmRemove)}>Remove advisor</button></div></div></div>}
+
+    {toast && <div className="toast" role="status"><Check size={16}/><span>{toast}</span><button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
+  </div>;
+}
+
+export default App;
