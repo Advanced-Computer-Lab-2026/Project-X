@@ -109,3 +109,162 @@ export const createTemplate = async (req, res) => {
         serverError(res, error, 'create the schedule template');
     }
 };
+
+export const updateTemplate = async (req, res) => {
+    const { id } = req.params;
+    const { name, description, offerings } = req.body;
+
+    try {
+        // 1. Initial Validation
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                message: 'The provided template ID is not a valid MongoDB ObjectId.',
+                hint: 'Please verify the ID of the template you are trying to update.',
+            });
+        }
+
+        if (name === undefined && description === undefined && offerings === undefined) {
+            return res.status(400).json({
+                message: 'No update fields provided.',
+                hint: 'Please provide at least one field to update: name, description, or offerings.',
+            });
+        }
+
+        // Validate name if provided
+        if (name !== undefined) {
+            if (typeof name !== 'string') {
+                return res.status(400).json({
+                    message: 'The name field must be a string.',
+                    hint: 'Ensure you are sending the template name as a text string.',
+                });
+            }
+            if (name.trim().length === 0) {
+                return res.status(400).json({
+                    message: 'The name cannot be empty or consist only of whitespace.',
+                    hint: 'Please provide a valid name for the schedule template.',
+                });
+            }
+        }
+
+        // Validate offerings if provided
+        let normalizedOfferings = [];
+        if (offerings !== undefined) {
+            if (!Array.isArray(offerings)) {
+                return res.status(400).json({
+                    message: 'The offerings field must be an array.',
+                    hint: 'Ensure you are sending a valid array of course offering IDs.',
+                });
+            }
+            if (offerings.length === 0) {
+                return res.status(400).json({
+                    message: 'The offerings array cannot be empty.',
+                    hint: 'A schedule template must contain at least one course offering.',
+                });
+            }
+
+            for (const offId of offerings) {
+                if (!mongoose.isValidObjectId(offId)) {
+                    return res.status(400).json({
+                        message: `The offering ID '${offId}' is not a valid MongoDB ObjectId.',`,
+                        hint: 'Please verify all course offering IDs in the offerings array.',
+                    });
+                }
+                normalizedOfferings.push(offId.toString());
+            }
+
+            const uniqueOfferings = [...new Set(normalizedOfferings)];
+            if (uniqueOfferings.length !== normalizedOfferings.length) {
+                return res.status(400).json({
+                    message: 'The offerings array contains duplicate course offering IDs.',
+                    hint: 'Please remove duplicate IDs from the list before submitting.',
+                });
+            }
+            normalizedOfferings = uniqueOfferings;
+        }
+
+        // 2. Snapshot State
+        const originalTemplate = await ScheduleTemplate.findById(id);
+        if (!originalTemplate) {
+            return res.status(404).json({
+                message: 'Schedule template not found.',
+                hint: 'Verify that the template ID is correct and has not been deleted.',
+            });
+        }
+
+        const originalName = originalTemplate.name;
+        const originalDescription = originalTemplate.description;
+        const originalOfferings = await ScheduleTemplateOffering.find({ template: id });
+
+        try {
+            // 3. Execution
+            const updateFields = {};
+            if (name !== undefined) updateFields.name = name;
+            if (description !== undefined) updateFields.description = description;
+
+            // Update metadata if necessary
+            if (Object.keys(updateFields).length > 0) {
+                await ScheduleTemplate.findByIdAndUpdate(id, updateFields, { runValidators: true });
+            }
+
+            // Update offerings if provided
+            if (offerings !== undefined) {
+                await ScheduleTemplateOffering.deleteMany({ template: id });
+                const offeringDocs = normalizedOfferings.map(offId => ({
+                    template: id,
+                    courseOffering: offId
+                }));
+                await ScheduleTemplateOffering.insertMany(offeringDocs);
+            }
+
+            const updatedTemplate = await ScheduleTemplate.findById(id);
+            const currentOfferingsCount = await ScheduleTemplateOffering.countDocuments({ template: id });
+
+            res.status(200).json({
+                message: 'Schedule template updated successfully.',
+                template: {
+                    _id: updatedTemplate._id,
+                    name: updatedTemplate.name,
+                    academicTerm: updatedTemplate.academicTerm,
+                    offeringsCount: currentOfferingsCount
+                }
+            });
+
+        } catch (error) {
+            // 4. Rollback
+            console.error(`Update failed for template ${id}. Starting rollback...`);
+            try {
+                // Restore Metadata
+                await ScheduleTemplate.findByIdAndUpdate(id, {
+                    name: originalName,
+                    description: originalDescription
+                });
+
+                // Restore Offerings if they were being modified
+                if (offerings !== undefined) {
+                    await ScheduleTemplateOffering.deleteMany({ template: id });
+                    if (originalOfferings.length > 0) {
+                        const restoreDocs = originalOfferings.map(off => ({
+                            template: off.template,
+                            courseOffering: off.courseOffering
+                        }));
+                        await ScheduleTemplateOffering.insertMany(restoreDocs);
+                    }
+                }
+            } catch (rollbackError) {
+                console.error(`CRITICAL: Rollback failed for template ${id}. Original Error: ${error.message}. Rollback Error: ${rollbackError.message}`);
+            }
+
+            // Handle duplicate name error
+            if (error.code === 11000) {
+                return res.status(400).json({
+                    message: 'A schedule template with this name already exists for the selected academic term.',
+                    hint: 'Please provide a different name for the template within this term.',
+                });
+            }
+            throw error;
+        }
+
+    } catch (error) {
+        serverError(res, error, 'update the schedule template');
+    }
+};
