@@ -209,6 +209,10 @@ tr:hover .student-avatar { transform:rotate(-7deg) scale(1.05); }
 .overview-welcome p { margin:0;color:var(--muted);font-size:11px; }
 
 .advisor-panel { overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--surface); }
+.academic-panel-head { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px;border-bottom:1px solid var(--line); }
+.academic-panel-head h3 { margin:0;font:500 17px 'Playfair Display',serif; }
+.academic-panel-head p { margin:5px 0 0;color:var(--muted);font-size:10px; }
+.term-edit-button { min-height:29px;padding:0 9px;font-size:9px; }
 .advisor-panel-head { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px;border-bottom:1px solid var(--line); }
 .advisor-panel-head h3 { margin:0;font:500 17px 'Playfair Display',serif; }
 .advisor-panel-head p { margin:5px 0 0;color:var(--muted);font-size:10px; }
@@ -289,6 +293,11 @@ tr:hover .student-avatar { transform:rotate(-7deg) scale(1.05); }
 .email-input input { width:100%;border:0;outline:0;background:transparent;color:var(--ink);font-size:10px; }
 .email-input input::placeholder { color:#a2aaa5; }
 .email-input button { display:grid;place-items:center;border:0;background:none;color:var(--muted); }
+.term-form-grid { display:grid;grid-template-columns:1fr 1fr;gap:0 12px; }
+.term-form-grid .field-label { margin-top:15px; }
+.date-input { width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:4px;outline:0;background:var(--paper);color:var(--ink);font-size:10px; }
+.date-input:focus { border-color:#92b5a8;box-shadow:0 0 0 3px rgba(47,113,94,.09); }
+.term-form-grid .field-hint { display:block;line-height:1.4; }
 .match-card { display:flex;align-items:center;gap:9px;margin-top:10px;padding:9px;border:1px solid #c6ded0;border-radius:4px;background:color-mix(in srgb,#77a88a 7%,var(--surface)); }
 .match-card > span:nth-child(2) { flex:1; }
 .match-card b,.match-card small { display:block; }
@@ -390,9 +399,11 @@ tr:hover .student-avatar { transform:rotate(-7deg) scale(1.05); }
   .portal-footer { flex-wrap:wrap;padding:12px 0; }
   .portal-footer > span:nth-child(2) { display:none; }
   .advisor-panel-head { align-items:flex-start;flex-direction:column; }
+  .academic-panel-head { align-items:flex-start;flex-direction:column; }
   .advisor-row { grid-template-columns:minmax(150px,1fr) auto;gap:9px; }
   .advisor-assigned { grid-column:2;grid-row:1; }
   .advisor-students { grid-column:1 / -1;grid-row:2; }
   .remove-button { grid-column:2;grid-row:2; }
   .overview-welcome { align-items:flex-start;flex-direction:column; }
+  .term-form-grid { grid-template-columns:1fr; }
 }

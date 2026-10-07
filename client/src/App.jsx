@@ -26,11 +26,16 @@ const seedAdvisors = [
   { id:'a4', name:'Dr. Mariam Zaki', email:'mariam.zaki@guc.edu.eg', active:true, assigned:0 },
   { id:'a5', name:'Dr. Ahmed El-Sayed', email:'ahmed.elsayed@guc.edu.eg', active:true, assigned:0 },
 ];
+const seedAcademicTerms = [
+  { id:'term-winter-2026', name:'Winter 2026', termStart:'2026-01-25', termEnd:'2026-06-18', teachingStart:'2026-02-08', teachingEnd:'2026-05-28', advisingDeadline:'2026-02-05', swapDeadline:'2026-03-05' },
+];
 const advisorDirectory = [...seedAdvisors, {id:'a6',name:'Dr. Hadeer Sameh',email:'hadeer.sameh@guc.edu.eg',active:false,assigned:0}];
 const initials = (name) => name.split(' ').filter(Boolean).slice(0,2).map((part) => part[0]).join('').toUpperCase();
 const dateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'}).format(new Date(value));
+const fullDateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'}).format(new Date(`${value}T12:00:00`));
 const timeLabel = (value) => new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
+const emptyTermDraft = { name:'', termStart:'', termEnd:'', teachingStart:'', teachingEnd:'', advisingDeadline:'', swapDeadline:'' };
 
 function BrandMark() {
   return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>;
@@ -42,6 +47,9 @@ function App() {
   });
   const [advisors, setAdvisors] = useState(() => {
     try { return JSON.parse(localStorage.getItem('projectx-advisors')) || seedAdvisors; } catch { return seedAdvisors; }
+  });
+  const [academicTerms, setAcademicTerms] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('projectx-academic-terms')) || seedAcademicTerms; } catch { return seedAcademicTerms; }
   });
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
   const [role, setRole] = useState('Administrator');
@@ -57,9 +65,14 @@ function App() {
   const [scrolled, setScrolled] = useState(0);
   const [cursor, setCursor] = useState({x:-40,y:-40,visible:false,active:false});
   const [pulseOpen, setPulseOpen] = useState(false);
+  const [termDialog, setTermDialog] = useState(false);
+  const [editingTermId, setEditingTermId] = useState(null);
+  const [termDraft, setTermDraft] = useState(emptyTermDraft);
+  const [termErrors, setTermErrors] = useState({});
 
   useEffect(() => localStorage.setItem('projectx-students', JSON.stringify(students)), [students]);
   useEffect(() => localStorage.setItem('projectx-advisors', JSON.stringify(advisors)), [advisors]);
+  useEffect(() => localStorage.setItem('projectx-academic-terms', JSON.stringify(academicTerms)), [academicTerms]);
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY);
@@ -122,6 +135,36 @@ function App() {
     setMatchedAdvisor(entry || null);
   };
   const clearFilters = () => { setQuery(''); setFilters({type:'All types',advisor:'All advisors',major:'All majors',semester:'All semesters',workflow:'All statuses',account:'All accounts',standing:'All standings',blocker:'All steps'}); };
+  const openTermDialog = (term) => {
+    setEditingTermId(term?.id || null);
+    setTermDraft(term ? {name:term.name,termStart:term.termStart,termEnd:term.termEnd,teachingStart:term.teachingStart,teachingEnd:term.teachingEnd,advisingDeadline:term.advisingDeadline,swapDeadline:term.swapDeadline} : emptyTermDraft);
+    setTermErrors({});
+    setTermDialog(true);
+  };
+  const validateTerm = (term) => {
+    const errors = {};
+    Object.entries(term).forEach(([key,value]) => { if (!value.trim()) errors[key] = 'This field is required.'; });
+    if (term.termStart && term.termEnd && term.termEnd < term.termStart) errors.termEnd = 'Term end must be on or after term start.';
+    if (term.teachingStart && term.teachingEnd && term.teachingEnd < term.teachingStart) errors.teachingEnd = 'Teaching end must be on or after teaching start.';
+    if (term.termStart && term.teachingStart && term.teachingStart < term.termStart) errors.teachingStart = 'Teaching must fall within the term dates.';
+    if (term.termEnd && term.teachingEnd && term.teachingEnd > term.termEnd) errors.teachingEnd = 'Teaching must fall within the term dates.';
+    return errors;
+  };
+  const saveTerm = (event) => {
+    event.preventDefault();
+    if (role !== 'Administrator') { setTermDialog(false); setToast('Only administrators can update academic terms.'); return; }
+    const errors = validateTerm(termDraft);
+    setTermErrors(errors);
+    if (Object.keys(errors).length) return;
+    if (editingTermId) {
+      setAcademicTerms((all) => all.map((term) => term.id === editingTermId ? {...term,...termDraft} : term));
+      setToast('Academic term updated. Later scheduling modules can use the saved deadlines.');
+    } else {
+      setAcademicTerms((all) => [...all,{id:`term-${Date.now()}`,...termDraft}]);
+      setToast('Academic term created. Later scheduling modules can use the saved deadlines.');
+    }
+    setTermDialog(false);
+  };
   const allFilterOptions = [
     ['type','All types',['Normal','Advising']],
     ['advisor','All advisors',activeAdvisors.map((advisor) => advisor.name)],
@@ -141,7 +184,7 @@ function App() {
         <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Overview')}><LayoutGrid size={16}/>Overview</button>
         <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
         <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
-        <button className="nav-item disabled-nav" title="Academic setup is owned by another module"><BookOpen size={16}/>Academic</button>
+        <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Academic');setSelectedId(null);}}><BookOpen size={16}/>Academic</button>
       </nav>
       <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
     </header>
@@ -150,7 +193,7 @@ function App() {
       <section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{'--parallax':`${Math.min(scrolled*.16,70)}px`}}>
         <div className="hero-grain"/><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/>
         <div className="hero-inner"><div className="breadcrumb"><span>ACADEMIC SERVICES</span><i>/</i><span>{section.toUpperCase()}</span></div>
-          <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line"/>A campus in motion · Fall 2026</div><h1>{section === 'Students' ? <>Make room for<br/><em>every student.</em></> : section === 'Advisors' ? <>People who help<br/><em>students thrive.</em></> : <>See the whole<br/><em>campus picture.</em></>}</h1><p>A thoughtful workspace for the people guiding every student's next step.</p><div className="hero-meta"><span><Users size={14}/>{students.length} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></div></div>
+          <div className="hero-copy"><div className="hero-kicker"><span className="kicker-line"/>A campus in motion · Fall 2026</div><h1>{section === 'Students' ? <>Make room for<br/><em>every student.</em></> : section === 'Advisors' ? <>People who help<br/><em>students thrive.</em></> : section === 'Academic' ? <>Set the rhythm<br/><em>of the term.</em></> : <>See the whole<br/><em>campus picture.</em></>}</h1><p>{section === 'Academic' ? 'Keep the dates guiding registration and advising clear for every term.' : "A thoughtful workspace for the people guiding every student's next step."}</p><div className="hero-meta"><span><Users size={14}/>{students.length} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></div></div>
           <button className="hero-seal" onClick={() => setPulseOpen(!pulseOpen)} aria-label="Open campus pulse detail" title="Campus pulse"><span className="seal-ring"><span className="seal-guc">GUC</span><span className="seal-text">LEARN · LEAD · CREATE</span><GraduationCap size={21}/></span><span className="seal-tip">{pulseOpen ? 'Winter term is underway' : 'CAMPUS PULSE · 01'}</span></button>
         </div>
         <div className="hero-bottom"><span>REGISTRAR'S OFFICE</span><span>31° 26′ N · 30° 01′ E</span></div>
@@ -185,6 +228,12 @@ function App() {
           <div className="advisor-panel"><div className="advisor-panel-head"><div><h3>Advising system members</h3><p>Removing a member keeps their historical actions and student records intact.</p></div><span className="member-count">{activeAdvisors.length} ACTIVE ADVISORS</span></div><div className="advisor-list">{advisors.filter((advisor) => advisor.active).map((advisor,index) => <article className="advisor-row" key={advisor.id}><div className="advisor-identity"><span className="advisor-avatar">{initials(advisor.name)}</span><span><b>{advisor.name}</b><small>{advisor.email}</small></span></div><div className="advisor-assigned"><span className="assigned-number">{students.filter((student) => student.advisor === advisor.name).length.toString().padStart(2,'0')}</span><span>ASSIGNED<br/>STUDENTS</span></div><div className="advisor-students">{students.filter((student) => student.advisor === advisor.name).slice(0,3).map((student) => <button key={student.id} className="assigned-student" onClick={() => {setSection('Students');setSelectedId(student.id);}} title={`View ${student.name}`}><span className="mini-avatar">{initials(student.name)}</span>{student.name.split(' ')[0]}</button>)}{students.filter((student) => student.advisor === advisor.name).length === 0 && <span className="table-muted">No current assignments</span>}</div><button className="remove-button" onClick={() => setConfirmRemove(advisor)}><X size={14}/>Remove</button></article>)}</div></div>
           <p className="status-disclaimer"><Mail size={14}/> Advisor email notices are queued in this demo only; delivery needs the agreed backend notification service.</p>
         </section>}
+
+        {section === 'Academic' && <section className="directory-section" aria-labelledby="academic-title">
+          <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-16—17</div><h2 id="academic-title">Academic terms<span className="title-period">.</span></h2><p>Set the term, teaching, advising, and normal-student schedule-swap dates.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openTermDialog()}><Plus size={16}/>Create term</button>}</div></div>
+          <div className="directory-panel"><div className="academic-panel-head"><div><h3>Term calendar</h3><p>Saved deadlines are available for later registration, advising, and scheduling workflows.</p></div><span className="member-count">{academicTerms.length} CONFIGURED TERMS</span></div><div className="student-table-wrap"><table className="student-table academic-table"><thead><tr><th>TERM</th><th>TERM DATES</th><th>TEACHING PERIOD</th><th>ADVISING DEADLINE</th><th>WHOLE-SCHEDULE SWAP</th>{role === 'Administrator' && <th><span className="sr-only">Edit term</span></th>}</tr></thead><tbody>{academicTerms.map((term) => <tr key={term.id}><td><b>{term.name}</b></td><td><span className="date-label">{fullDateLabel(term.termStart)}</span><small className="blocker-label">to {fullDateLabel(term.termEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.teachingStart)}</span><small className="blocker-label">to {fullDateLabel(term.teachingEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.advisingDeadline)}</span></td><td><span className="date-label">{fullDateLabel(term.swapDeadline)}</span><small className="blocker-label">Normal students</small></td>{role === 'Administrator' && <td><button className="subtle-button term-edit-button" onClick={() => openTermDialog(term)}>Edit</button></td>}</tr>)}</tbody></table></div></div>
+          {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Academic terms are read-only when viewing as Coordinator. Only Administrators can create or update them.</p>}
+        </section>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
       </div>
     </main>
@@ -205,6 +254,8 @@ function App() {
     {advisorDialog && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setAdvisorDialog(false)}><form className="modal" onSubmit={submitAdvisor}><button type="button" className="modal-close" aria-label="Close" onClick={() => setAdvisorDialog(false)}><X size={17}/></button><div className="modal-icon"><UserRound size={18}/></div><div className="eyebrow">ADVISOR MANAGEMENT · FR-11</div><h2>Add an advisor</h2><p>Enter their GUC email. We’ll show the matching directory record before adding them to advising.</p><label className="field-label" htmlFor="advisor-email">GUC email address</label><div className="email-input"><Mail size={16}/><input id="advisor-email" type="email" placeholder="name@guc.edu.eg" value={advisorEmail} onChange={(event) => searchAdvisor(event.target.value)} autoFocus required/><button type="button" aria-label="Clear advisor email" onClick={() => {setAdvisorEmail('');setMatchedAdvisor(null);}}><X size={14}/></button></div>{matchedAdvisor ? <div className="match-card"><span className="advisor-avatar small">{initials(matchedAdvisor.name)}</span><span><b>{matchedAdvisor.name}</b><small>{matchedAdvisor.email}</small></span><Check size={16}/></div> : advisorEmail && <div className="field-hint">No exact GUC directory match found. Check the email address.</div>}<div className="modal-note"><ShieldCheck size={14}/><span>Advisor membership is separate from account access. The existing User record is retained.</span></div><button className="btn-primary modal-submit" disabled={!matchedAdvisor} type="submit">Add to advising system <ArrowRight size={15}/></button></form></div>}
 
     {confirmRemove && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setConfirmRemove(null)}><div className="modal confirm-modal"><button className="modal-close" aria-label="Close" onClick={() => setConfirmRemove(null)}><X size={17}/></button><div className="modal-icon warning"><X size={18}/></div><div className="eyebrow">ADVISOR MANAGEMENT · FR-12</div><h2>Remove from advising?</h2><p><b>{confirmRemove.name}</b> will be removed from the active advising roster. Their previous schedule activity and history remain available.</p><div className="modal-note"><Mail size={14}/><span>An advisor removal email will be queued when the notification backend is connected.</span></div><div className="modal-buttons"><button className="subtle-button" onClick={() => setConfirmRemove(null)}>Keep advisor</button><button className="danger-button" onClick={() => removeAdvisor(confirmRemove)}>Remove advisor</button></div></div></div>}
+
+    {termDialog && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setTermDialog(false)}><form className="modal" onSubmit={saveTerm}><button type="button" className="modal-close" aria-label="Close" onClick={() => setTermDialog(false)}><X size={17}/></button><div className="modal-icon"><BookOpen size={18}/></div><div className="eyebrow">ACADEMIC CONFIGURATION · FR-16—17</div><h2>{editingTermId ? 'Edit academic term' : 'Create academic term'}</h2><p>Set the dates that later registration, advising, and scheduling workflows will consume.</p><label className="field-label" htmlFor="term-name">Term name</label><div className="email-input"><input id="term-name" type="text" placeholder="e.g. Winter 2026" value={termDraft.name} onChange={(event) => setTermDraft((current) => ({...current,name:event.target.value}))} autoFocus/></div>{termErrors.name && <div className="field-hint">{termErrors.name}</div>}<div className="term-form-grid"><label><span className="field-label">Term start</span><input className="date-input" type="date" value={termDraft.termStart} onChange={(event) => setTermDraft((current) => ({...current,termStart:event.target.value}))}/>{termErrors.termStart && <span className="field-hint">{termErrors.termStart}</span>}</label><label><span className="field-label">Term end</span><input className="date-input" type="date" value={termDraft.termEnd} onChange={(event) => setTermDraft((current) => ({...current,termEnd:event.target.value}))}/>{termErrors.termEnd && <span className="field-hint">{termErrors.termEnd}</span>}</label><label><span className="field-label">Teaching start</span><input className="date-input" type="date" value={termDraft.teachingStart} onChange={(event) => setTermDraft((current) => ({...current,teachingStart:event.target.value}))}/>{termErrors.teachingStart && <span className="field-hint">{termErrors.teachingStart}</span>}</label><label><span className="field-label">Teaching end</span><input className="date-input" type="date" value={termDraft.teachingEnd} onChange={(event) => setTermDraft((current) => ({...current,teachingEnd:event.target.value}))}/>{termErrors.teachingEnd && <span className="field-hint">{termErrors.teachingEnd}</span>}</label><label><span className="field-label">Advising deadline</span><input className="date-input" type="date" value={termDraft.advisingDeadline} onChange={(event) => setTermDraft((current) => ({...current,advisingDeadline:event.target.value}))}/>{termErrors.advisingDeadline && <span className="field-hint">{termErrors.advisingDeadline}</span>}</label><label><span className="field-label">Whole-schedule swap deadline</span><input className="date-input" type="date" value={termDraft.swapDeadline} onChange={(event) => setTermDraft((current) => ({...current,swapDeadline:event.target.value}))}/>{termErrors.swapDeadline && <span className="field-hint">{termErrors.swapDeadline}</span>}</label></div><div className="modal-note"><ShieldCheck size={14}/><span>Deadlines are stored for later modules. This configuration screen does not enforce scheduling rules.</span></div><button className="btn-primary modal-submit" type="submit">{editingTermId ? 'Save term changes' : 'Create academic term'} <ArrowRight size={15}/></button></form></div>}
 
     {toast && <div className="toast" role="status"><Check size={16}/><span>{toast}</span><button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
   </div>;
