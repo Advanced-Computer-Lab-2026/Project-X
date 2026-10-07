@@ -115,9 +115,117 @@ function Overview({ student }) {
   );
 }
 
+// FR54: Academic History
+function AcademicHistory({ student }) {
+  const { completed = [], current = [], remaining = [] } = student.courseRecord || {};
+
+  return (
+    <>
+      <div className="directory-panel" style={{ marginBottom: 19 }}>
+        <div className="drawer-body">
+          <div className="drawer-section-title">ACADEMIC SUMMARY <span>01</span></div>
+          <div className="detail-grid">
+            <div><small>ASSIGNED ADVISOR</small><b>{student.advisor ? student.advisor.name : 'Unassigned'}</b></div>
+            <div><small>MAJOR</small><b>{student.major}</b></div>
+            <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
+            <div><small>COMPLETED HOURS</small><b>{student.completedHours ?? '—'}</b></div>
+            <div><small>CURRENT SEMESTER</small><b>{student.semester}</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div className="advisor-panel" style={{ marginBottom: 19 }}>
+        <div className="advisor-panel-head">
+          <div>
+            <h3>Completed courses</h3>
+          </div>
+          <span className="member-count">{completed.length} {completed.length === 1 ? 'COURSE' : 'COURSES'}</span>
+        </div>
+        <div className="student-table-wrap">
+          {completed.length === 0 ? (
+            <StatePanel icon={<BookOpen size={22}/>} title="No completed courses" text="This student has no completed courses on record."/>
+          ) : (
+            <table className="student-table">
+              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th><th>GRADE</th></tr></thead>
+              <tbody>
+                {completed.map((course, idx) => (
+                  <tr key={course._id || idx} style={{ cursor: 'default' }}>
+                    <td><span className="date-label">{course.courseCode}</span></td>
+                    <td><b>{course.courseName}</b></td>
+                    <td>{course.creditHours}</td>
+                    <td>{course.grade}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="advisor-panel" style={{ marginBottom: 19 }}>
+        <div className="advisor-panel-head">
+          <div>
+            <h3>Current courses</h3>
+          </div>
+          <span className="member-count">{current.length} {current.length === 1 ? 'COURSE' : 'COURSES'}</span>
+        </div>
+        <div className="student-table-wrap">
+          {current.length === 0 ? (
+            <StatePanel icon={<BookOpen size={22}/>} title="No current courses" text="This student is not currently enrolled in any courses."/>
+          ) : (
+            <table className="student-table">
+              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th></tr></thead>
+              <tbody>
+                {current.map((course, idx) => (
+                  <tr key={course._id || idx} style={{ cursor: 'default' }}>
+                    <td><span className="date-label">{course.courseCode}</span></td>
+                    <td><b>{course.courseName}</b></td>
+                    <td>{course.creditHours}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="advisor-panel">
+        <div className="advisor-panel-head">
+          <div>
+            <h3>Remaining courses</h3>
+          </div>
+          <span className="member-count">{remaining.length} {remaining.length === 1 ? 'COURSE' : 'COURSES'}</span>
+        </div>
+        <div className="student-table-wrap">
+          {remaining.length === 0 ? (
+            <StatePanel icon={<BookOpen size={22}/>} title="No remaining courses" text="This student has no remaining required courses."/>
+          ) : (
+            <table className="student-table">
+              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th><th>PREREQUISITES</th><th>OFFERING SEASON</th></tr></thead>
+              <tbody>
+                {remaining.map((course, idx) => (
+                  <tr key={course._id || idx} style={{ cursor: 'default' }}>
+                    <td><span className="date-label">{course.courseCode}</span></td>
+                    <td><b>{course.courseName}</b></td>
+                    <td>{course.creditHours}</td>
+                    <td>{course.prerequisites?.length ? course.prerequisites.join(', ') : <span className="table-muted">None</span>}</td>
+                    <td><span className="workflow-label"><i/>{course.offeringSeason}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function TabContent({ tab, student }) {
   if (tab.id === 'overview') return <Overview student={student}/>;
-  // FR54-58 views go here, one per tab id ('history', 'transcript', 'preferences').
+  if (tab.id === 'history') return <AcademicHistory student={student}/>;
+  
+  // FR55-58 views go here, one per tab id ('transcript', 'preferences').
   return (
     <div className="directory-panel">
       <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.name} is not available yet.`}/>

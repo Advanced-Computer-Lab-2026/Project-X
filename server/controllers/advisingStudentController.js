@@ -124,10 +124,33 @@ export const getAdvisingStudentFilters = async (req, res) => {
 };
 
 // GET /api/advising-students/:id
+// GET /api/advising-students/:id
 export const getAdvisingStudentById = async (req, res) => {
     try {
         const { student, status, body } = await findAdvisingStudent(req.params.id);
         if (!student) return res.status(status).json(body);
+
+        // FR54: Fetch completed (passed) courses for the student
+        const completedCourses = await CourseRecord.find({
+            student: student._id,
+            status: 'passed'
+        }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean();
+
+        // Calculate total completed credit hours
+        const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
+
+        // Attach academic history data to the student object
+        student.completedHours = completedHours;
+        student.courseRecord = {
+            completed: completedCourses,
+            
+            // TODO: 'current' requires active term registration/course offerings (FR22)
+            current: [], 
+            
+            // TODO: 'remaining' requires the Course Catalogue for prerequisites & offering seasons (FR18)
+            remaining: [] 
+        };
+
         res.json({ student });
     } catch (error) {
         serverError(res, error, 'load the advising details');
