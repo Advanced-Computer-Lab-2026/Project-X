@@ -425,6 +425,69 @@ function SchedulingPreferences({ student, setStudent }) {
   );
 }
 
+// FR58: Advisor/Coordinator Read-Only View of Scheduling Preferences
+function SchedulingPreferences({ student }) {
+  const prefs = student.preferences || [];
+
+  return (
+    <div className="advisor-panel" style={{ marginBottom: 19 }}>
+        <div className="advisor-panel-head">
+            <div>
+                <h3>Scheduling Preferences</h3>
+                <p>Submitted by the student. You may satisfy these when feasible, but must preserve all academic rules.</p>
+            </div>
+            {student.preferencesUpdatedAt && (
+                <span className="member-count">
+                    UPDATED {dateLabel(student.preferencesUpdatedAt).toUpperCase()} · {timeLabel(student.preferencesUpdatedAt)}
+                </span>
+            )}
+        </div>
+        
+        <div className="student-table-wrap">
+            {prefs.length === 0 ? (
+                <StatePanel 
+                    icon={<BookOpen size={22}/>} 
+                    title="No preferences submitted" 
+                    text="A student who submitted no preferences may still receive a schedule." 
+                />
+            ) : (
+                <table className="student-table">
+                    <thead>
+                        <tr>
+                            <th>PRIORITY</th>
+                            <th>CATEGORY</th>
+                            <th>PREFERENCE DETAIL</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {prefs.sort((a, b) => a.priority - b.priority).map((pref) => (
+                            <tr key={pref._id || pref.priority} style={{ cursor: 'default' }}>
+                                <td><span className="member-count" style={{ width: 24, textAlign: 'center', display: 'inline-block' }}>{pref.priority}</span></td>
+                                <td><span className="workflow-label"><i/>{pref.category}</span></td>
+                                <td><b>{pref.value}</b></td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </div>
+    </div>
+  );
+}
+
+// Ensure your TabContent does not pass setStudent down anymore, as it's read-only here
+function TabContent({ tab, student }) {
+  if (tab.id === 'overview') return <Overview student={student}/>;
+  if (tab.id === 'history') return <AcademicHistory student={student}/>;
+  if (tab.id === 'transcript') return <Transcript studentId={student._id}/>;
+  if (tab.id === 'preferences') return <SchedulingPreferences student={student}/>;
+  
+  return (
+    <div className="directory-panel">
+      <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.name} is not available yet.`}/>
+    </div>
+  );
+}
 
 function TabContent({ tab, student, setStudent }) {
   if (tab.id === 'overview') return <Overview student={student}/>;
