@@ -1,0 +1,39 @@
+// All data access for the advising-students module goes through this file.
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const BASE = `${API_URL}/api/advising-students`;
+
+export class ApiError extends Error {
+  constructor(message, hint) {
+    super(message);
+    this.name = 'ApiError';
+    this.hint = hint;
+  }
+}
+
+const request = async (path, { params = {}, signal } = {}) => {
+  const url = new URL(`${BASE}${path}`);
+  Object.entries(params).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); });
+
+  let response;
+  try {
+    response = await fetch(url, { signal });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new ApiError('We could not reach the server.', 'Check that the backend is running, then try again.');
+  }
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiError(
+      body?.message || `The server answered with an error (${response.status}).`,
+      body?.hint || 'Please try again in a moment.',
+    );
+  }
+  return body;
+};
+
+// filters: { q, advisor, major, advisingReason, workflowStatus, pendingRequestType }
+export const getAdvisingStudents = (filters, signal) => request('', { params: filters, signal });
+export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
+export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
+export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
