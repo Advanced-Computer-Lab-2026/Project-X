@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import AdvisingDetails from './AdvisingDetails.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 
@@ -17,6 +18,7 @@ function AdvisingStudents() {
   const [listError, setListError] = useState(null);
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState(null);
 
   // Wait for the advisor to stop typing before asking the server.
   useEffect(() => {
@@ -54,6 +56,9 @@ function AdvisingStudents() {
     ['workflowStatus', 'All schedule statuses', options.workflowStatuses.map((status) => [status, status])],
     ['pendingRequestType', 'All pending requests', options.pendingRequestTypes.map((type) => [type, pendingRequestLabel(type)])],
   ] : [];
+
+  // The list keeps its search and filters while a student's details are open.
+  if (selectedId) return <AdvisingDetails studentId={selectedId} onBack={() => setSelectedId(null)}/>;
 
   return (
     <section className="directory-section" aria-labelledby="advising-title">
@@ -107,11 +112,11 @@ function AdvisingStudents() {
             <>
               <table className="student-table" aria-busy={loading}>
                 <thead>
-                  <tr><th>STUDENT</th><th>STUDENT ID</th><th>MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>ADVISING REASON</th><th>WORKFLOW STATUS</th><th>LAST UPDATE</th></tr>
+                  <tr><th>STUDENT</th><th>STUDENT ID</th><th>MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>ADVISING REASON</th><th>WORKFLOW STATUS</th><th>LAST UPDATE</th><th><span className="sr-only">Open advising details</span></th></tr>
                 </thead>
                 <tbody>
                   {students.map((student) => (
-                    <tr key={student._id}>
+                    <tr key={student._id} onClick={() => setSelectedId(student._id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedId(student._id)}>
                       <td><div className="person-cell"><span className={`student-avatar avatar-${student.major.toLowerCase()}`}>{initials(student.name)}</span><span><b>{student.name}</b><small>{student.email}</small></span></div></td>
                       <td><span className="date-label">{student.studentId}</span></td>
                       <td>{student.major} <span className="table-muted">·</span> {student.semester}</td>
@@ -119,6 +124,7 @@ function AdvisingStudents() {
                       <td>{student.advisingReason}{student.pendingRequestType !== 'None' && <small className="blocker-label">Pending: {student.pendingRequestType}</small>}</td>
                       <td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>{student.blockingStep && <small className="blocker-label">{student.blockingStep}</small>}</td>
                       <td><span className="date-label">{dateLabel(student.updatedAt)}</span><small className="blocker-label">{timeLabel(student.updatedAt)}</small></td>
+                      <td><button className="row-open" aria-label={`Open advising details for ${student.name}`} onClick={(event) => { event.stopPropagation(); setSelectedId(student._id); }}><ArrowRight size={15}/></button></td>
                     </tr>
                   ))}
                 </tbody>
