@@ -136,6 +136,10 @@ dist
 !.yarn/sdks
 !.yarn/versions
 
+# Course documents (local reference only)
+CSEN704 - ACL Course Information (Project).pdf
+CSEN704 - University Scheduling System Requirements (Project).xlsx
+
 # Vite files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
