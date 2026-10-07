@@ -4,6 +4,7 @@ import { getAdvisingStudent, getMandatoryCandidates } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getTranscript } from './api.js';
+import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download } from 'lucide-react';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -77,20 +78,25 @@ function Transcript({ studentId }) {
 
   return (
     <>
-      <div className="directory-panel" style={{ marginBottom: 19, padding: '15px 20px' }}>
-         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)' }}>ATTENDED ACADEMIC YEAR</span>
-            <label className="assignment-select" style={{ marginTop: 0, width: 220 }}>
-                <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
-                    {data.years.map(year => <option key={year} value={year}>{year} Academic Year</option>)}
-                </select>
-                <ChevronDown size={13}/>
-            </label>
+      <div className="directory-panel print-hide-panel" style={{ marginBottom: 19, padding: '15px 20px' }}>
+         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)' }}>ATTENDED ACADEMIC YEAR</span>
+                <label className="assignment-select" style={{ marginTop: 0, width: 220 }}>
+                    <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
+                        {data.years.map(year => <option key={year} value={year}>{year} Academic Year</option>)}
+                    </select>
+                    <ChevronDown size={13}/>
+                </label>
+             </div>
+             <button className="subtle-button print-hide" onClick={() => window.print()}>
+                <Download size={14}/> Download PDF
+             </button>
          </div>
       </div>
       
       {sortedTerms.map(([term, termRecords]) => (
-          <div className="advisor-panel" style={{ marginBottom: 19 }} key={term}>
+          <div className="advisor-panel" style={{ marginBottom: 19, breakInside: 'avoid' }} key={term}>
              <div className="advisor-panel-head">
                 <div><h3>{term} Term</h3></div>
                 <span className="member-count">{termRecords.length} {termRecords.length === 1 ? 'COURSE' : 'COURSES'}</span>
