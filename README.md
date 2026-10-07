@@ -5,7 +5,7 @@
 - **Backend:** Node.js with Express.js for building the REST API.
 - **Database:** MongoDB (via Mongoose) for the NoSQL database.
 
-## How to Setup the Project
+## How to Setup the Project (for the first time)
 
 1. **Clone the repository** to your local machine.
 2. **Install dependencies:**
@@ -16,6 +16,9 @@
    - You will see a file named `.env.example`. Make a copy of this file and rename it to `.env`.
    - Open your new `.env` file and replace the placeholder values with your actual configuration (such as your MongoDB Atlas connection string). 
 
+## if you already have the project set up
+ - please make sure to pull from the main first before creating your branch.
+ - your feature branch should be based on the main branch
 ## Running the Project Locally
 
 The project consists of two separate applications that need to be run concurrently in two different terminal windows.
