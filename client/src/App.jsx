@@ -29,6 +29,11 @@ const seedAdvisors = [
 const seedAcademicTerms = [
   { id:'term-winter-2026', name:'Winter 2026', termStart:'2026-01-25', termEnd:'2026-06-18', teachingStart:'2026-02-08', teachingEnd:'2026-05-28', advisingDeadline:'2026-02-05', swapDeadline:'2026-03-05' },
 ];
+const seedCourses = [
+  { id:'course-met101', code:'MET101', name:'Introduction to Media Engineering', creditHours:3, type:'core', major:'MET', recommendedSemester:1, offeringSeason:'Winter', prerequisites:[] },
+  { id:'course-dmet101', code:'DMET101', name:'Digital Media Foundations', creditHours:3, type:'core', major:'DMET', recommendedSemester:1, offeringSeason:'Winter', prerequisites:[] },
+  { id:'course-met210', code:'MET210', name:'Interaction Design Studio', creditHours:4, type:'elective', major:'MET', recommendedSemester:4, offeringSeason:'Summer', prerequisites:['MET101'] },
+];
 const advisorDirectory = [...seedAdvisors, {id:'a6',name:'Dr. Hadeer Sameh',email:'hadeer.sameh@guc.edu.eg',active:false,assigned:0}];
 const initials = (name) => name.split(' ').filter(Boolean).slice(0,2).map((part) => part[0]).join('').toUpperCase();
 const dateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'}).format(new Date(value));
@@ -36,6 +41,7 @@ const fullDateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',
 const timeLabel = (value) => new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
 const emptyTermDraft = { name:'', termStart:'', termEnd:'', teachingStart:'', teachingEnd:'', advisingDeadline:'', swapDeadline:'' };
+const emptyCourseDraft = { code:'', name:'', creditHours:'', type:'', major:'', recommendedSemester:'', offeringSeason:'', prerequisitesText:'' };
 
 function BrandMark() {
   return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>;
@@ -50,6 +56,9 @@ function App() {
   });
   const [academicTerms, setAcademicTerms] = useState(() => {
     try { return JSON.parse(localStorage.getItem('projectx-academic-terms')) || seedAcademicTerms; } catch { return seedAcademicTerms; }
+  });
+  const [courses, setCourses] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('projectx-catalogue-courses')) || seedCourses; } catch { return seedCourses; }
   });
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
   const [role, setRole] = useState('Administrator');
@@ -69,10 +78,19 @@ function App() {
   const [editingTermId, setEditingTermId] = useState(null);
   const [termDraft, setTermDraft] = useState(emptyTermDraft);
   const [termErrors, setTermErrors] = useState({});
+  const [academicView, setAcademicView] = useState('Terms');
+  const [courseQuery, setCourseQuery] = useState('');
+  const [selectedCourseId, setSelectedCourseId] = useState(null);
+  const [courseDialog, setCourseDialog] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState(null);
+  const [courseDraft, setCourseDraft] = useState(emptyCourseDraft);
+  const [courseErrors, setCourseErrors] = useState({});
+  const [confirmCourseDelete, setConfirmCourseDelete] = useState(null);
 
   useEffect(() => localStorage.setItem('projectx-students', JSON.stringify(students)), [students]);
   useEffect(() => localStorage.setItem('projectx-advisors', JSON.stringify(advisors)), [advisors]);
   useEffect(() => localStorage.setItem('projectx-academic-terms', JSON.stringify(academicTerms)), [academicTerms]);
+  useEffect(() => localStorage.setItem('projectx-catalogue-courses', JSON.stringify(courses)), [courses]);
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY);
@@ -88,6 +106,7 @@ function App() {
   },[toast]);
 
   const selected = students.find((student) => student.id === selectedId);
+  const selectedCourse = courses.find((course) => course.id === selectedCourseId);
   const filteredStudents = useMemo(() => students.filter((student) => {
     const terms = query.trim().toLowerCase();
     const matchesQuery = !terms || [student.studentId,student.name,student.email].some((value) => value.toLowerCase().includes(terms));
@@ -165,6 +184,51 @@ function App() {
     }
     setTermDialog(false);
   };
+  const openCourseDialog = (course) => {
+    setEditingCourseId(course?.id || null);
+    setCourseDraft(course ? {code:course.code,name:course.name,creditHours:String(course.creditHours),type:course.type,major:course.major,recommendedSemester:String(course.recommendedSemester),offeringSeason:course.offeringSeason,prerequisitesText:course.prerequisites.join(', ')} : emptyCourseDraft);
+    setCourseErrors({});
+    setCourseDialog(true);
+  };
+  const validateCourse = (draft) => {
+    const errors = {};
+    ['code','name','creditHours','type','major','recommendedSemester','offeringSeason'].forEach((key) => { if (!draft[key].trim()) errors[key] = 'This field is required.'; });
+    const code = draft.code.trim().toUpperCase();
+    if (code && courses.some((course) => course.id !== editingCourseId && course.code.toUpperCase() === code)) errors.code = 'Course code must be unique.';
+    if (draft.creditHours && (!Number.isFinite(Number(draft.creditHours)) || Number(draft.creditHours) <= 0)) errors.creditHours = 'Enter a positive numeric value.';
+    if (draft.type && !['core','elective','huma'].includes(draft.type)) errors.type = 'Choose core, elective, or huma.';
+    if (draft.recommendedSemester && (!Number.isInteger(Number(draft.recommendedSemester)) || Number(draft.recommendedSemester) <= 0)) errors.recommendedSemester = 'Enter a positive whole semester number.';
+    const prerequisites = draft.prerequisitesText.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean);
+    if (prerequisites.includes(code)) errors.prerequisitesText = 'A course cannot list itself as a prerequisite.';
+    else if (prerequisites.some((prerequisite) => !courses.some((course) => course.code.toUpperCase() === prerequisite))) errors.prerequisitesText = 'Prerequisites must be existing catalogue course codes.';
+    return errors;
+  };
+  const saveCourse = (event) => {
+    event.preventDefault();
+    if (role !== 'Administrator') { setCourseDialog(false); setToast('Only administrators can update the course catalogue.'); return; }
+    const errors = validateCourse(courseDraft);
+    setCourseErrors(errors);
+    if (Object.keys(errors).length) return;
+    const record = { code:courseDraft.code.trim().toUpperCase(), name:courseDraft.name.trim(), creditHours:Number(courseDraft.creditHours), type:courseDraft.type, major:courseDraft.major.trim(), recommendedSemester:Number(courseDraft.recommendedSemester), offeringSeason:courseDraft.offeringSeason.trim(), prerequisites:[...new Set(courseDraft.prerequisitesText.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean))] };
+    if (editingCourseId) {
+      setCourses((all) => all.map((course) => course.id === editingCourseId ? {...course,...record} : course));
+      setToast('Course updated in the demo catalogue.');
+    } else {
+      setCourses((all) => [...all,{id:`course-${Date.now()}`,...record}]);
+      setToast('Course added to the demo catalogue.');
+    }
+    setCourseDialog(false);
+  };
+  const deleteCourse = (course) => {
+    setCourses((all) => all.filter((item) => item.id !== course.id));
+    setConfirmCourseDelete(null);
+    setSelectedCourseId(null);
+    setToast('Course removed from the demo catalogue.');
+  };
+  const filteredCourses = useMemo(() => {
+    const terms = courseQuery.trim().toLowerCase();
+    return courses.filter((course) => !terms || [course.code,course.name].some((value) => value.toLowerCase().includes(terms)));
+  },[courses,courseQuery]);
   const allFilterOptions = [
     ['type','All types',['Normal','Advising']],
     ['advisor','All advisors',activeAdvisors.map((advisor) => advisor.name)],
@@ -184,7 +248,7 @@ function App() {
         <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Overview')}><LayoutGrid size={16}/>Overview</button>
         <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
         <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
-        <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Academic');setSelectedId(null);}}><BookOpen size={16}/>Academic</button>
+        <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Academic');setAcademicView('Terms');setSelectedId(null);}}><BookOpen size={16}/>Academic</button>
       </nav>
       <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
     </header>
@@ -229,10 +293,18 @@ function App() {
           <p className="status-disclaimer"><Mail size={14}/> Advisor email notices are queued in this demo only; delivery needs the agreed backend notification service.</p>
         </section>}
 
-        {section === 'Academic' && <section className="directory-section" aria-labelledby="academic-title">
+        {section === 'Academic' && <div className="academic-tabs" aria-label="Academic views"><button className={academicView === 'Terms' ? 'subtle-button current' : 'subtle-button'} onClick={() => setAcademicView('Terms')}>Academic terms</button><button className={academicView === 'Catalogue' ? 'subtle-button current' : 'subtle-button'} onClick={() => setAcademicView('Catalogue')}>Course catalogue</button></div>}
+
+        {section === 'Academic' && academicView === 'Terms' && <section className="directory-section" aria-labelledby="academic-title">
           <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-16—17</div><h2 id="academic-title">Academic terms<span className="title-period">.</span></h2><p>Set the term, teaching, advising, and normal-student schedule-swap dates.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openTermDialog()}><Plus size={16}/>Create term</button>}</div></div>
           <div className="directory-panel"><div className="academic-panel-head"><div><h3>Term calendar</h3><p>Saved deadlines are available for later registration, advising, and scheduling workflows.</p></div><span className="member-count">{academicTerms.length} CONFIGURED TERMS</span></div><div className="student-table-wrap"><table className="student-table academic-table"><thead><tr><th>TERM</th><th>TERM DATES</th><th>TEACHING PERIOD</th><th>ADVISING DEADLINE</th><th>WHOLE-SCHEDULE SWAP</th>{role === 'Administrator' && <th><span className="sr-only">Edit term</span></th>}</tr></thead><tbody>{academicTerms.map((term) => <tr key={term.id}><td><b>{term.name}</b></td><td><span className="date-label">{fullDateLabel(term.termStart)}</span><small className="blocker-label">to {fullDateLabel(term.termEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.teachingStart)}</span><small className="blocker-label">to {fullDateLabel(term.teachingEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.advisingDeadline)}</span></td><td><span className="date-label">{fullDateLabel(term.swapDeadline)}</span><small className="blocker-label">Normal students</small></td>{role === 'Administrator' && <td><button className="subtle-button term-edit-button" onClick={() => openTermDialog(term)}>Edit</button></td>}</tr>)}</tbody></table></div></div>
           {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Academic terms are read-only when viewing as Coordinator. Only Administrators can create or update them.</p>}
+        </section>}
+
+        {section === 'Academic' && academicView === 'Catalogue' && <section className="directory-section" aria-labelledby="catalogue-title">
+          <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-18—21</div><h2 id="catalogue-title">Course catalogue<span className="title-period">.</span></h2><p>Browse the demo catalogue and maintain core, elective, and huma courses.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openCourseDialog()}><Plus size={16}/>Add course</button>}</div></div>
+          <div className="directory-panel"><div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={courseQuery} onChange={(event) => setCourseQuery(event.target.value)} placeholder="Search course code or name" aria-label="Search courses"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredCourses.length} <span>courses</span></span></div></div><div className="student-table-wrap"><table className="student-table catalogue-table"><thead><tr><th>COURSE</th><th>TYPE</th><th>FACULTY / MAJOR</th><th>RECOMMENDED SEM.</th><th>CREDIT HOURS</th><th>OFFERING SEASON</th><th><span className="sr-only">Open course</span></th></tr></thead><tbody>{filteredCourses.map((course) => <tr key={course.id} onClick={() => setSelectedCourseId(course.id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedCourseId(course.id)}><td><div className="course-identity"><b>{course.code}</b><small>{course.name}</small></div></td><td><span className="type-label">{course.type}</span></td><td>{course.major}</td><td>{course.recommendedSemester}</td><td>{course.creditHours}</td><td>{course.offeringSeason}</td><td><button className="row-open" aria-label={`Open ${course.code}`} onClick={(event) => {event.stopPropagation();setSelectedCourseId(course.id);}}><ArrowRight size={15}/></button></td></tr>)}</tbody></table>{filteredCourses.length === 0 && <div className="empty-state"><Search size={22}/><b>No courses match this search</b><span>Try another course code or name.</span><button className="text-button" onClick={() => setCourseQuery('')}>Clear search</button></div>}</div><div className="table-footer"><span>Showing {filteredCourses.length} of {courses.length} demo catalogue courses</span></div></div>
+          {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Course catalogue changes are restricted to Administrators. You are viewing this catalogue read-only.</p>}
         </section>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
       </div>
@@ -256,6 +328,12 @@ function App() {
     {confirmRemove && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setConfirmRemove(null)}><div className="modal confirm-modal"><button className="modal-close" aria-label="Close" onClick={() => setConfirmRemove(null)}><X size={17}/></button><div className="modal-icon warning"><X size={18}/></div><div className="eyebrow">ADVISOR MANAGEMENT · FR-12</div><h2>Remove from advising?</h2><p><b>{confirmRemove.name}</b> will be removed from the active advising roster. Their previous schedule activity and history remain available.</p><div className="modal-note"><Mail size={14}/><span>An advisor removal email will be queued when the notification backend is connected.</span></div><div className="modal-buttons"><button className="subtle-button" onClick={() => setConfirmRemove(null)}>Keep advisor</button><button className="danger-button" onClick={() => removeAdvisor(confirmRemove)}>Remove advisor</button></div></div></div>}
 
     {termDialog && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setTermDialog(false)}><form className="modal" onSubmit={saveTerm}><button type="button" className="modal-close" aria-label="Close" onClick={() => setTermDialog(false)}><X size={17}/></button><div className="modal-icon"><BookOpen size={18}/></div><div className="eyebrow">ACADEMIC CONFIGURATION · FR-16—17</div><h2>{editingTermId ? 'Edit academic term' : 'Create academic term'}</h2><p>Set the dates that later registration, advising, and scheduling workflows will consume.</p><label className="field-label" htmlFor="term-name">Term name</label><div className="email-input"><input id="term-name" type="text" placeholder="e.g. Winter 2026" value={termDraft.name} onChange={(event) => setTermDraft((current) => ({...current,name:event.target.value}))} autoFocus/></div>{termErrors.name && <div className="field-hint">{termErrors.name}</div>}<div className="term-form-grid"><label><span className="field-label">Term start</span><input className="date-input" type="date" value={termDraft.termStart} onChange={(event) => setTermDraft((current) => ({...current,termStart:event.target.value}))}/>{termErrors.termStart && <span className="field-hint">{termErrors.termStart}</span>}</label><label><span className="field-label">Term end</span><input className="date-input" type="date" value={termDraft.termEnd} onChange={(event) => setTermDraft((current) => ({...current,termEnd:event.target.value}))}/>{termErrors.termEnd && <span className="field-hint">{termErrors.termEnd}</span>}</label><label><span className="field-label">Teaching start</span><input className="date-input" type="date" value={termDraft.teachingStart} onChange={(event) => setTermDraft((current) => ({...current,teachingStart:event.target.value}))}/>{termErrors.teachingStart && <span className="field-hint">{termErrors.teachingStart}</span>}</label><label><span className="field-label">Teaching end</span><input className="date-input" type="date" value={termDraft.teachingEnd} onChange={(event) => setTermDraft((current) => ({...current,teachingEnd:event.target.value}))}/>{termErrors.teachingEnd && <span className="field-hint">{termErrors.teachingEnd}</span>}</label><label><span className="field-label">Advising deadline</span><input className="date-input" type="date" value={termDraft.advisingDeadline} onChange={(event) => setTermDraft((current) => ({...current,advisingDeadline:event.target.value}))}/>{termErrors.advisingDeadline && <span className="field-hint">{termErrors.advisingDeadline}</span>}</label><label><span className="field-label">Whole-schedule swap deadline</span><input className="date-input" type="date" value={termDraft.swapDeadline} onChange={(event) => setTermDraft((current) => ({...current,swapDeadline:event.target.value}))}/>{termErrors.swapDeadline && <span className="field-hint">{termErrors.swapDeadline}</span>}</label></div><div className="modal-note"><ShieldCheck size={14}/><span>Deadlines are stored for later modules. This configuration screen does not enforce scheduling rules.</span></div><button className="btn-primary modal-submit" type="submit">{editingTermId ? 'Save term changes' : 'Create academic term'} <ArrowRight size={15}/></button></form></div>}
+
+    {selectedCourse && <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSelectedCourseId(null)}><aside className="student-drawer" aria-label={`${selectedCourse.code} course details`}><div className="drawer-top"><button className="back-button" onClick={() => setSelectedCourseId(null)}><ArrowLeft size={15}/>Catalogue</button><button className="icon-button" aria-label="Close course details" onClick={() => setSelectedCourseId(null)}><X size={17}/></button></div><div className="drawer-profile"><div className="profile-cover"><span className="profile-coordinate">ACADEMIC SERVICES · COURSE FILE</span><div className="profile-watermark">{selectedCourse.major}</div></div><div className="profile-main"><span className="profile-avatar">{selectedCourse.code.slice(0,2)}</span><div className="profile-heading"><div className="eyebrow">{selectedCourse.type.toUpperCase()} COURSE</div><h2>{selectedCourse.name}</h2><span className="course-code">{selectedCourse.code}</span></div></div><div className="profile-id-row"><span>COURSE CODE <b>{selectedCourse.code}</b></span><span className="type-label">{selectedCourse.type}</span></div></div><div className="drawer-body"><div className="drawer-section-title">CATALOGUE DETAILS <span>01</span></div><div className="detail-grid"><div><small>FACULTY / MAJOR</small><b>{selectedCourse.major}</b></div><div><small>CREDIT HOURS</small><b>{selectedCourse.creditHours}</b></div><div><small>RECOMMENDED SEMESTER</small><b>{selectedCourse.recommendedSemester}</b></div><div><small>OFFERING SEASON</small><b>{selectedCourse.offeringSeason}</b></div></div><div className="drawer-section-title spaced">PREREQUISITES <span>02</span></div><div className="workflow-card"><div className="prerequisite-list">{selectedCourse.prerequisites.length ? selectedCourse.prerequisites.map((prerequisite) => <span className="type-label" key={prerequisite}>{prerequisite}</span>) : <span className="table-muted">No prerequisites listed</span>}</div></div></div>{role === 'Administrator' ? <div className="drawer-actions course-actions"><button className="subtle-button" onClick={() => openCourseDialog(selectedCourse)}>Edit course</button><button className="danger-button" onClick={() => setConfirmCourseDelete(selectedCourse)}>Delete course</button></div> : <div className="drawer-actions"><p className="permission-note"><ShieldCheck size={14}/>Catalogue changes are restricted to Administrators.</p></div>}</aside></div>}
+
+    {courseDialog && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setCourseDialog(false)}><form className="modal course-modal" onSubmit={saveCourse}><button type="button" className="modal-close" aria-label="Close" onClick={() => setCourseDialog(false)}><X size={17}/></button><div className="modal-icon"><BookOpen size={18}/></div><div className="eyebrow">COURSE CATALOGUE · FR-18—20</div><h2>{editingCourseId ? 'Edit course' : 'Add course'}</h2><p>Use structured course data so future offering workflows can reference this catalogue.</p><div className="course-form-grid"><label><span className="field-label">Course code</span><input className="form-input" type="text" placeholder="e.g. MET210" value={courseDraft.code} onChange={(event) => setCourseDraft((current) => ({...current,code:event.target.value}))} autoFocus/>{courseErrors.code && <span className="field-hint">{courseErrors.code}</span>}</label><label><span className="field-label">Course name</span><input className="form-input" type="text" value={courseDraft.name} onChange={(event) => setCourseDraft((current) => ({...current,name:event.target.value}))}/>{courseErrors.name && <span className="field-hint">{courseErrors.name}</span>}</label><label><span className="field-label">Credit hours</span><input className="form-input" type="number" min="0" step="0.5" value={courseDraft.creditHours} onChange={(event) => setCourseDraft((current) => ({...current,creditHours:event.target.value}))}/>{courseErrors.creditHours && <span className="field-hint">{courseErrors.creditHours}</span>}</label><label><span className="field-label">Course type</span><span className="assignment-select"><select value={courseDraft.type} onChange={(event) => setCourseDraft((current) => ({...current,type:event.target.value}))}><option value="">Select type</option><option value="core">Core</option><option value="elective">Elective</option><option value="huma">Huma</option></select><ChevronDown size={13}/></span>{courseErrors.type && <span className="field-hint">{courseErrors.type}</span>}</label><label><span className="field-label">Faculty / major</span><input className="form-input" type="text" placeholder="e.g. MET" value={courseDraft.major} onChange={(event) => setCourseDraft((current) => ({...current,major:event.target.value}))}/>{courseErrors.major && <span className="field-hint">{courseErrors.major}</span>}</label><label><span className="field-label">Recommended semester</span><input className="form-input" type="number" min="1" step="1" value={courseDraft.recommendedSemester} onChange={(event) => setCourseDraft((current) => ({...current,recommendedSemester:event.target.value}))}/>{courseErrors.recommendedSemester && <span className="field-hint">{courseErrors.recommendedSemester}</span>}</label><label><span className="field-label">Offering season</span><input className="form-input" type="text" placeholder="e.g. Winter" value={courseDraft.offeringSeason} onChange={(event) => setCourseDraft((current) => ({...current,offeringSeason:event.target.value}))}/>{courseErrors.offeringSeason && <span className="field-hint">{courseErrors.offeringSeason}</span>}</label><label><span className="field-label">Prerequisites</span><input className="form-input" type="text" placeholder="Comma-separated course codes" value={courseDraft.prerequisitesText} onChange={(event) => setCourseDraft((current) => ({...current,prerequisitesText:event.target.value}))}/>{courseErrors.prerequisitesText && <span className="field-hint">{courseErrors.prerequisitesText}</span>}</label></div><div className="modal-note"><ShieldCheck size={14}/><span>Prerequisites are saved as course-code references. Add a prerequisite course to the catalogue first.</span></div><button className="btn-primary modal-submit" type="submit">{editingCourseId ? 'Save course changes' : 'Add course'} <ArrowRight size={15}/></button></form></div>}
+
+    {confirmCourseDelete && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setConfirmCourseDelete(null)}><div className="modal confirm-modal"><button className="modal-close" aria-label="Close" onClick={() => setConfirmCourseDelete(null)}><X size={17}/></button><div className="modal-icon warning"><X size={18}/></div><div className="eyebrow">COURSE CATALOGUE · FR-21</div><h2>Delete course?</h2><p><b>{confirmCourseDelete.code} · {confirmCourseDelete.name}</b> will be removed from this demo catalogue.</p><div className="modal-note"><ShieldCheck size={14}/><span>Course Offering dependency checks will be added when Course Offerings exist.</span></div><div className="modal-buttons"><button className="subtle-button" onClick={() => setConfirmCourseDelete(null)}>Keep course</button><button className="danger-button" onClick={() => deleteCourse(confirmCourseDelete)}>Delete course</button></div></div></div>}
 
     {toast && <div className="toast" role="status"><Check size={16}/><span>{toast}</span><button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
   </div>;
