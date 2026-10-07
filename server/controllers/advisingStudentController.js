@@ -205,3 +205,39 @@ export const getTranscript = async (req, res) => {
         serverError(res, error, 'load the student transcript');
     }
 };
+// PUT /api/advising-students/:id/preferences
+export const updatePreferences = async (req, res) => {
+    try {
+        const { student, status, body } = await findAdvisingStudent(req.params.id);
+        if (!student) return res.status(status).json(body);
+
+        // TODO: FR16/17 - Block submission if the current date is after the advising deadline for the active term.
+
+        const { preferences } = req.body;
+        if (!Array.isArray(preferences)) {
+            return res.status(400).json({ message: "Preferences must be an array." });
+        }
+
+        // Apply implicit ranking based on array order
+        const rankedPreferences = preferences.map((p, index) => ({
+            category: p.category,
+            value: p.value,
+            priority: index + 1
+        }));
+
+        const updatedStudent = await Student.findByIdAndUpdate(
+            student._id,
+            {
+                $set: {
+                    preferences: rankedPreferences,
+                    preferencesUpdatedAt: new Date()
+                }
+            },
+            { new: true }
+        ).populate('advisor', 'name email active').lean();
+
+        res.json({ student: updatedStudent });
+    } catch (error) {
+        serverError(res, error, 'update scheduling preferences');
+    }
+};

@@ -10,13 +10,18 @@ export class ApiError extends Error {
   }
 }
 
-const request = async (path, { params = {}, signal } = {}) => {
+const request = async (path, { params = {}, signal, method = 'GET', body } = {}) => {
   const url = new URL(`${BASE}${path}`);
   Object.entries(params).forEach(([key, value]) => { if (value) url.searchParams.set(key, value); });
 
   let response;
   try {
-    response = await fetch(url, { signal });
+    const options = { method, signal };
+    if (body) {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = body;
+    }
+    response = await fetch(url, options);
   } catch (error) {
     if (error.name === 'AbortError') throw error;
     throw new ApiError('We could not reach the server.', 'Check that the backend is running, then try again.');
@@ -38,3 +43,8 @@ export const getAdvisingStudentFilters = (signal) => request('/filters', { signa
 export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
+export const updatePreferences = (id, preferences, signal) => request(`/${encodeURIComponent(id)}/preferences`, {
+    method: 'PUT',
+    body: JSON.stringify({ preferences }),
+    signal
+});

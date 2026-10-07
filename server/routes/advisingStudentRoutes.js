@@ -5,6 +5,7 @@ import {
     getAdvisingStudentById,
     getMandatoryCandidates,
     getTranscript,
+    updatePreferences
 } from '../controllers/advisingStudentController.js';
 
 const router = express.Router();
@@ -15,5 +16,6 @@ router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
 router.get('/:id/mandatory-candidates', getMandatoryCandidates);
 router.get('/:id/transcript', getTranscript);
+router.put('/:id/preferences', updatePreferences);
 
 export default router;

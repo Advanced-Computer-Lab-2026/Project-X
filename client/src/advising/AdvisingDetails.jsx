@@ -5,6 +5,8 @@ import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getTranscript } from './api.js';
 import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download } from 'lucide-react';
+import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, GripVertical, Save } from 'lucide-react';
+import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updatePreferences } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -331,12 +333,105 @@ function AcademicHistory({ student }) {
   );
 }
 
-function TabContent({ tab, student }) {
+// FR57: Scheduling Preferences View
+function SchedulingPreferences({ student, setStudent }) {
+  const [prefs, setPrefs] = useState(student.preferences || []);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const categories = ['Preferred Day', 'Avoided Day', 'Preferred Time Range', 'Avoided Time Range', 'Preferred Group', 'Day Off', 'Note'];
+
+  const handleAdd = () => setPrefs([...prefs, { category: 'Preferred Day', value: '' }]);
+  const handleRemove = (index) => setPrefs(prefs.filter((_, i) => i !== index));
+  const handleChange = (index, field, val) => {
+      const newPrefs = [...prefs];
+      newPrefs[index][field] = val;
+      setPrefs(newPrefs);
+  };
+
+  const handleMove = (index, direction) => {
+      if ((direction === -1 && index === 0) || (direction === 1 && index === prefs.length - 1)) return;
+      const newPrefs = [...prefs];
+      [newPrefs[index], newPrefs[index + direction]] = [newPrefs[index + direction], newPrefs[index]];
+      setPrefs(newPrefs);
+  };
+
+  const handleSave = async () => {
+      setSaving(true);
+      setError(null);
+      try {
+          const res = await updatePreferences(student._id, prefs);
+          setStudent(res.student);
+      } catch (e) {
+          setError(e);
+      } finally {
+          setSaving(false);
+      }
+  };
+
+  return (
+    <div className="advisor-panel" style={{ marginBottom: 19 }}>
+        <div className="advisor-panel-head">
+            <div>
+                <h3>Scheduling Preferences</h3>
+                <p>Add and rank your preferences by priority. Preferences are not guaranteed and cannot override rules.</p>
+            </div>
+            {student.preferencesUpdatedAt && <span className="table-muted">Updated: {dateLabel(student.preferencesUpdatedAt)}</span>}
+        </div>
+        
+        <div style={{ padding: '15px 20px' }}>
+            {error && (
+                <div className="empty-state" role="alert" style={{ minHeight: 'auto', padding: '10px', marginBottom: '15px', border: '1px solid var(--red)' }}>
+                    <b style={{ color: 'var(--red)' }}>{error.message}</b>
+                    <span>{error.hint}</span>
+                </div>
+            )}
+            
+            {prefs.map((pref, index) => (
+                <div key={index} style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', color: 'var(--muted)' }}>
+                        <button className="icon-button" style={{ width: 20, height: 20 }} disabled={index === 0} onClick={() => handleMove(index, -1)}>↑</button>
+                        <button className="icon-button" style={{ width: 20, height: 20 }} disabled={index === prefs.length - 1} onClick={() => handleMove(index, 1)}>↓</button>
+                    </div>
+                    <span className="member-count" style={{ width: '25px', textAlign: 'center' }}>{index + 1}</span>
+                    <label className="filter-select-wrap" style={{ flex: '0 0 160px', height: '35px' }}>
+                        <select className="filter-select" style={{ fontSize: '11px', width: '100%' }} value={pref.category} onChange={(e) => handleChange(index, 'category', e.target.value)}>
+                            {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                        </select>
+                        <ChevronDown size={12}/>
+                    </label>
+                    <input 
+                        className="search-input" 
+                        style={{ flex: 1, height: '35px' }} 
+                        placeholder="Detail (e.g. 'Monday', 'T20', 'After 12 PM')"
+                        value={pref.value} 
+                        onChange={(e) => handleChange(index, 'value', e.target.value)} 
+                    />
+                    <button className="remove-button" style={{ height: '35px' }} onClick={() => handleRemove(index)}><Trash2 size={14}/></button>
+                </div>
+            ))}
+
+            {prefs.length === 0 && <p className="table-muted" style={{ fontSize: 11, marginBottom: 15 }}>No preferences added yet.</p>}
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '15px', paddingTop: '15px', borderTop: '1px solid var(--line)' }}>
+                <button className="subtle-button" onClick={handleAdd}><Plus size={14}/> Add Preference</button>
+                <button className="btn-primary" onClick={handleSave} disabled={saving}>
+                    {saving ? <LoaderCircle size={14} className="spin" /> : <Save size={14}/>} 
+                    {saving ? 'Saving...' : 'Save Preferences'}
+                </button>
+            </div>
+        </div>
+    </div>
+  );
+}
+
+
+function TabContent({ tab, student, setStudent }) {
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={student._id}/>;
+  if (tab.id === 'preferences') return <SchedulingPreferences student={student} setStudent={setStudent}/>;
   
-  // FR55-58 views go here, one per tab id ('transcript', 'preferences').
   return (
     <div className="directory-panel">
       <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.name} is not available yet.`}/>
@@ -392,7 +487,7 @@ function AdvisingDetails({ studentId, onBack }) {
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>
-          <TabContent tab={tab} student={student}/>
+          <TabContent tab={tab} student={student} setStudent={setStudent}/>
         </>
       )}
     </section>

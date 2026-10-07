@@ -30,6 +30,10 @@ export const PENDING_REQUEST_TYPES = [
     'Exit Exam',
     'Graduation Plan',
 ];
+export const PREFERENCE_CATEGORIES = [
+    'Preferred Day', 'Avoided Day', 'Preferred Time Range', 
+    'Avoided Time Range', 'Preferred Group', 'Day Off', 'Note'
+];
 
 const studentSchema = new mongoose.Schema(
     {
@@ -61,6 +65,12 @@ const studentSchema = new mongoose.Schema(
         workflowStatus: { type: String, enum: WORKFLOW_STATUSES, default: 'Not Started' },
         blockingStep: { type: String, default: '', trim: true },
         pendingRequestType: { type: String, enum: PENDING_REQUEST_TYPES, default: 'None' },
+    preferences: [{
+            category: { type: String, enum: PREFERENCE_CATEGORIES, required: true },
+            value: { type: String, required: true },
+            priority: { type: Number, required: true }
+        }],
+        preferencesUpdatedAt: { type: Date },
     },
     { timestamps: true }
 );
