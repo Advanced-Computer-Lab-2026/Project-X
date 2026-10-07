@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
+import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown } from 'lucide-react';
+import { getAdvisingStudent, getMandatoryCandidates, getTranscript } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -15,6 +17,108 @@ const tabs = [
 
 function StatePanel({ icon, title, text, action, role = 'status' }) {
   return <div className="empty-state" role={role}>{icon}<b>{title}</b><span>{text}</span>{action}</div>;
+}
+
+function Transcript({ studentId }) {
+  const [data, setData] = useState(null);
+  const [selectedYear, setSelectedYear] = useState('');
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null);
+    setError(null);
+    getTranscript(studentId, controller.signal)
+      .then((res) => {
+        setData(res);
+        if (res.years && res.years.length > 0) {
+          setSelectedYear(res.years[0]); // Default to the most recent academic year
+        }
+      })
+      .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
+    return () => controller.abort();
+  }, [studentId, attempt]);
+
+  if (error) {
+    return (
+      <div className="directory-panel">
+        <StatePanel role="alert" icon={<TriangleAlert size={22}/>} title={error.message} text={error.hint} action={<button className="text-button" onClick={() => setAttempt(attempt + 1)}>Try again</button>}/>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="directory-panel">
+        <StatePanel icon={<LoaderCircle size={22}/>} title="Loading transcript" text="Fetching academic records."/>
+      </div>
+    );
+  }
+
+  if (data.years.length === 0) {
+    return (
+      <div className="directory-panel">
+        <StatePanel icon={<BookOpen size={22}/>} title="No transcript available" text="This student has no course records yet."/>
+      </div>
+    );
+  }
+
+  const currentRecords = data.records.filter(r => r.academicYear === selectedYear);
+  const recordsByTerm = currentRecords.reduce((acc, record) => {
+      if (!acc[record.term]) acc[record.term] = [];
+      acc[record.term].push(record);
+      return acc;
+  }, {});
+
+  // Force chronological ordering of terms according to FR55 requirements
+  const termOrder = { 'Winter': 1, 'Spring': 2, 'Summer': 3, 'First-Makeup': 4, 'Second-Makeup': 5 };
+  const sortedTerms = Object.entries(recordsByTerm).sort(([a], [b]) => (termOrder[a] || 99) - (termOrder[b] || 99));
+
+  return (
+    <>
+      <div className="directory-panel" style={{ marginBottom: 19, padding: '15px 20px' }}>
+         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)' }}>ATTENDED ACADEMIC YEAR</span>
+            <label className="assignment-select" style={{ marginTop: 0, width: 220 }}>
+                <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
+                    {data.years.map(year => <option key={year} value={year}>{year} Academic Year</option>)}
+                </select>
+                <ChevronDown size={13}/>
+            </label>
+         </div>
+      </div>
+      
+      {sortedTerms.map(([term, termRecords]) => (
+          <div className="advisor-panel" style={{ marginBottom: 19 }} key={term}>
+             <div className="advisor-panel-head">
+                <div><h3>{term} Term</h3></div>
+                <span className="member-count">{termRecords.length} {termRecords.length === 1 ? 'COURSE' : 'COURSES'}</span>
+             </div>
+             <div className="student-table-wrap">
+                <table className="student-table">
+                    <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th><th>STATUS</th><th>GRADE</th></tr></thead>
+                    <tbody>
+                        {termRecords.map(course => (
+                            <tr key={course._id} style={{ cursor: 'default' }}>
+                                <td><span className="date-label">{course.courseCode}</span></td>
+                                <td><b>{course.courseName}</b></td>
+                                <td>{course.creditHours}</td>
+                                <td>
+                                    <span className={course.status === 'failed' || course.status === 'unattended' ? 'account-label inactive' : 'workflow-label green'}>
+                                        <i/>{course.status.charAt(0).toUpperCase() + course.status.slice(1)}
+                                    </span>
+                                </td>
+                                <td>{course.grade ? <b>{course.grade}</b> : <span className="table-muted">—</span>}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+             </div>
+          </div>
+      ))}
+    </>
+  );
 }
 
 function MandatoryCandidates({ studentId }) {
@@ -224,6 +328,7 @@ function AcademicHistory({ student }) {
 function TabContent({ tab, student }) {
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
+  if (tab.id === 'transcript') return <Transcript studentId={student._id}/>;
   
   // FR55-58 views go here, one per tab id ('transcript', 'preferences').
   return (

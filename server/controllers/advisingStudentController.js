@@ -182,3 +182,26 @@ export const getMandatoryCandidates = async (req, res) => {
         serverError(res, error, 'load the mandatory course candidates');
     }
 };
+export const getTranscript = async (req, res) => {
+    try {
+        const { student, status, body } = await findAdvisingStudent(req.params.id);
+        if (!student) return res.status(status).json(body);
+
+        // Fetch all course records for the student and sort by latest academic year
+        const records = await CourseRecord.find({ student: student._id })
+            .select('courseCode courseName creditHours semester academicYear term status grade')
+            .sort({ academicYear: -1, term: 1, courseCode: 1 })
+            .lean();
+
+        // Extract unique attended years, preserving the descending order
+        const years = [...new Set(records.map(r => r.academicYear))];
+
+        res.json({
+            student: { _id: student._id, studentId: student.studentId, name: student.name },
+            years,
+            records,
+        });
+    } catch (error) {
+        serverError(res, error, 'load the student transcript');
+    }
+};

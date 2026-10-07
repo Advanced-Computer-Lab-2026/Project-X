@@ -4,6 +4,7 @@ import {
     getAdvisingStudentFilters,
     getAdvisingStudentById,
     getMandatoryCandidates,
+    getTranscript,
 } from '../controllers/advisingStudentController.js';
 
 const router = express.Router();
@@ -13,5 +14,6 @@ router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
 router.get('/:id/mandatory-candidates', getMandatoryCandidates);
+router.get('/:id/transcript', getTranscript);
 
 export default router;

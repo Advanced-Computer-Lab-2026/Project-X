@@ -37,3 +37,4 @@ export const getAdvisingStudents = (filters, signal) => request('', { params: fi
 export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
 export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
+export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
