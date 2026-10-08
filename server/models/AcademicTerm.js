@@ -13,4 +13,12 @@ const academicTermSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+academicTermSchema.pre('validate', function validateDates() {
+  const values = ['termStart','termEnd','teachingStart','teachingEnd'].map((field) => this[field]);
+  if (values.some((value) => !value || Number.isNaN(value.getTime()))) return;
+  if (this.termEnd < this.termStart) this.invalidate('termEnd','Term end must be on or after term start.');
+  if (this.teachingEnd < this.teachingStart) this.invalidate('teachingEnd','Teaching end must be on or after teaching start.');
+  if (this.teachingStart < this.termStart || this.teachingEnd > this.termEnd) this.invalidate('teachingStart','Teaching dates must fall within the term dates.');
+});
+
 export default mongoose.models.AcademicTerm || mongoose.model('AcademicTerm', academicTermSchema);
