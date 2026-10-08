@@ -2,6 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
+import { getAuthConfig } from './config/jwt.js';
+import authRoutes from './src/routes/auth.js';
+import { errorHandler } from './src/middleware/errorHandler.js';
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
@@ -15,7 +18,11 @@ app.get('/api/health', (_req, res) => {
   res.json({ success: true, data: { status: 'ok' } });
 });
 
+app.use('/api/auth', authRoutes);
+app.use(errorHandler);
+
 async function startServer() {
+  getAuthConfig();
   await connectDB();
   app.listen(port, () => {
     console.log(`Server is listening on port ${port}`);
@@ -24,6 +31,11 @@ async function startServer() {
 
 startServer().catch((error) => {
   console.error('Startup failed:', error.name);
+  if (error.name === 'JWTConfigurationError') {
+    console.error(error.message);
+    process.exitCode = 1;
+    return;
+  }
   console.error('Error code:', error.code ?? 'Not provided');
   console.error('Check MONGO_URI, database credentials, and Atlas network access.');
   process.exitCode = 1;
