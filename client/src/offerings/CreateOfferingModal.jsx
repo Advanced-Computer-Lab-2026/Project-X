@@ -9,6 +9,8 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
   const [status, setStatus] = useState('Open');
   const [coordinatorId, setCoordinatorId] = useState('');
   const [notes, setNotes] = useState('');
+  const [eligibleMajors, setEligibleMajors] = useState('');
+  const [eligibleSemesters, setEligibleSemesters] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -29,6 +31,8 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
         status,
         coordinatorId: coordinatorId || null,
         notes,
+        eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
+        eligibleSemesters: eligibleSemesters.split(',').map(s => Number(s.trim())).filter(Boolean),
       });
       onCreated(res.data);
       onClose();
@@ -137,6 +141,30 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Eligible Majors (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleMajors}
+                  onChange={(e) => setEligibleMajors(e.target.value)}
+                  placeholder="e.g. CS, IT"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                />
+              </div>
+
+              <div>
+                <label className="field-label">Eligible Semesters (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleSemesters}
+                  onChange={(e) => setEligibleSemesters(e.target.value)}
+                  placeholder="e.g. 1, 2, 3"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                />
+              </div>
             </div>
 
             <div>
