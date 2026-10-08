@@ -1,8 +1,7 @@
 import mongoose from 'mongoose';
 import {
-  ROLES,
   ACCOUNT_STATUS,
-  STUDENT_ROLES,
+  STAFF_ROLES,
 } from '../constants/identity.js';
 
 const userSchema = new mongoose.Schema(
@@ -30,7 +29,7 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       required: true,
-      enum: Object.values(ROLES),
+      enum: STAFF_ROLES,
     },
 
     accountStatus: {
@@ -55,9 +54,7 @@ const userSchema = new mongoose.Schema(
 userSchema.pre('validate', function () {
   if (!this.email || !this.role) return;
 
-  const expectedDomain = STUDENT_ROLES.includes(this.role)
-    ? 'student.guc.edu.eg'
-    : 'guc.edu.eg';
+  const expectedDomain = 'guc.edu.eg';
 
   const parts = this.email.split('@');
 

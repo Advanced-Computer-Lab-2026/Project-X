@@ -15,3 +15,9 @@ export const STUDENT_ROLES = Object.freeze([
   ROLES.NORMAL_STUDENT,
   ROLES.ADVISING_STUDENT,
 ]);
+
+export const STAFF_ROLES = Object.freeze([
+  ROLES.ADVISOR,
+  ROLES.COORDINATOR,
+  ROLES.ADMINISTRATOR,
+]);
