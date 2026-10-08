@@ -6,8 +6,8 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { User } from '../src/models/User.js';
-import { Student } from '../src/models/Student.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
 
 // Read-only integration check: uses existing evaluation credentials and changes no Atlas records.
 // Run from server with PLAYWRIGHT_MODULE_PATH pointing to the bundled Playwright index.js.
