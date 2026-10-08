@@ -3,9 +3,10 @@ import {
   Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid,
   Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
-  UserRound, Users, X,
+  UserRound, Users, X, Calendar,
 } from 'lucide-react';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
+import CourseOfferings from './offerings/CourseOfferings.jsx';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -143,6 +144,7 @@ function App() {
         <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
         <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
         <button className={section === 'Advising' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advising');setSelectedId(null);}}><GraduationCap size={16}/>Advising</button>
+        <button className={section === 'Offerings' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Offerings');setSelectedId(null);}}><Calendar size={16}/>Offerings</button>
         <button className="nav-item disabled-nav" title="Academic setup is owned by another module"><BookOpen size={16}/>Academic</button>
       </nav>
       <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
@@ -189,6 +191,7 @@ function App() {
         </section>}
 
         {section === 'Advising' && <AdvisingStudents/>}
+        {section === 'Offerings' && <CourseOfferings/>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
       </div>
     </main>
