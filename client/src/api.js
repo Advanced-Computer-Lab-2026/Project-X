@@ -10,7 +10,7 @@ const request = async (path, options = {}) => {
     response = await fetch(`${API_BASE}${path}`, {headers:{'Content-Type':'application/json',...(options.headers || {})},...options});
   } catch { throw new Error('Cannot reach the Academic Services server. Check that it is running on port 4000.'); }
   const payload = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error?.message || 'The server could not complete this request.');
+  if (!response.ok) { const error = new Error(payload?.error?.message || 'The server could not complete this request.'); error.rows = payload?.error?.rows; throw error; }
   return payload;
 };
 
@@ -21,3 +21,7 @@ export const getCourses = async () => (await request('/courses')).map(normalizeC
 export const createCourse = async (course) => normalizeCourse(await request('/courses',{method:'POST',body:JSON.stringify(course)}));
 export const updateCourse = async (id,course) => normalizeCourse(await request(`/courses/${id}`,{method:'PATCH',body:JSON.stringify(course)}));
 export const deleteCourse = (id) => request(`/courses/${id}`,{method:'DELETE'});
+export const importCourses = async (courses) => {
+  const result = await request('/courses/import',{method:'POST',body:JSON.stringify({courses})});
+  return {...result,courses:result.courses.map(normalizeCourse)};
+};
