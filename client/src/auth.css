@@ -1,0 +1,25 @@
+.identity-page { display:flex; flex-direction:column; }
+.identity-page .topbar { flex-shrink:0; }
+.identity-main { flex:1; width:100%; max-width:1100px; margin:0 auto; padding:64px 32px; display:flex; align-items:center; justify-content:center; gap:80px; }
+.identity-intro { flex:1; max-width:470px; }
+.identity-intro h1 { font:500 clamp(36px,5vw,62px)/1.1 'Playfair Display',serif; margin:22px 0; }
+.identity-intro h1 em { color:var(--teal); }
+.identity-intro p { color:var(--muted); line-height:1.7; font-size:14px; }
+.identity-card { width:100%; max-width:420px; padding:34px; border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:var(--shadow); }
+.identity-card h2 { margin:18px 0 8px; font:500 32px 'Playfair Display',serif; }
+.identity-description { color:var(--muted); font-size:13px; line-height:1.6; }
+.identity-icon { display:inline-flex; padding:12px; color:var(--teal); border-radius:9px; background:var(--soft); }
+.identity-page .field-label { font-size:12px; }
+.identity-page .email-input { height:46px; }
+.identity-page .email-input input { font-size:14px; }
+.identity-page .email-input svg { flex-shrink:0; }
+.identity-submit { width:100%; margin-top:24px; min-height:45px; font-size:13px; }
+.identity-submit:disabled { opacity:.65; cursor:wait; transform:none; }
+.identity-error { border-left:3px solid var(--red); padding:10px 12px; color:var(--red); background:var(--paper); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.identity-page .modal-note { font-size:11px; }
+.identity-footer { padding:20px; text-align:center; color:var(--muted); font:9px 'DM Mono',monospace; letter-spacing:.08em; }
+.identity-welcome { max-width:580px; }
+.identity-welcome h1 { font:500 34px/1.2 'Playfair Display',serif; overflow-wrap:anywhere; }
+.identity-welcome .eyebrow { margin-top:20px; }
+.identity-email { color:var(--teal); font-size:13px; overflow-wrap:anywhere; }
+@media(max-width:700px) { .identity-main { padding:32px 20px; flex-direction:column; gap:24px; } .identity-intro { width:100%; max-width:420px; } .identity-intro h1 { font-size:36px; margin:12px 0; } .identity-card { padding:24px; } }

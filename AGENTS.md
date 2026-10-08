@@ -51,3 +51,11 @@ This project MUST use the MERN stack as its core technology stack:
 7. When generating or modifying code, always preserve the MERN architecture unless explicitly instructed otherwise.
 
 8. Before introducing a new framework, database, ORM/ODM, backend runtime, or frontend framework, verify that it does not replace or bypass any required MERN component.
+
+## UI Consistency
+
+All frontend work must preserve the existing Project-X visual system in `client/src/App.jsx` and `client/src/styles.css`.
+
+Reuse the current GUC Germany-color mark, dark campus-inspired palette, typography, spacing, buttons, tables, dialogs, and responsive patterns. Reuse existing components/styles where practical. Do not redesign shared pages or introduce a separate visual system.
+
+Keep UI changes scoped to the assigned module. Avoid modifying shared navigation or global styles unless necessary, and coordinate with the team before changing shared UI files.

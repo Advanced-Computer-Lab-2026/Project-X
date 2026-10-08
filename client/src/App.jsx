@@ -5,6 +5,10 @@ import {
   Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
   UserRound, Users, X,
 } from 'lucide-react';
+import BrandMark from './components/BrandMark.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import SignedInPage from './pages/SignedInPage.jsx';
+import { useAuth } from './hooks/useAuth.js';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 
 const seedStudents = [
@@ -33,11 +37,17 @@ const dateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',mont
 const timeLabel = (value) => new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'}).format(new Date(value));
 const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
 
-function BrandMark() {
-  return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>;
+function App() {
+  return <ProtectedRoute><AuthenticatedWorkspace/></ProtectedRoute>;
 }
 
-function App() {
+function AuthenticatedWorkspace() {
+  const { user } = useAuth();
+  if (['ADMINISTRATOR', 'COORDINATOR'].includes(user.role)) return <RegistryApp key={user.id} user={user}/>;
+  return <SignedInPage/>;
+}
+
+function RegistryApp({ user }) {
   const [students, setStudents] = useState(() => {
     try { return JSON.parse(localStorage.getItem('projectx-students')) || seedStudents; } catch { return seedStudents; }
   });
@@ -45,7 +55,7 @@ function App() {
     try { return JSON.parse(localStorage.getItem('projectx-advisors')) || seedAdvisors; } catch { return seedAdvisors; }
   });
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [role, setRole] = useState('Administrator');
+  const role = user.role === 'ADMINISTRATOR' ? 'Administrator' : 'Coordinator';
   const [section, setSection] = useState('Students');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({type:'All types',advisor:'All advisors',major:'All majors',semester:'All semesters',workflow:'All statuses',account:'All accounts',standing:'All standings',blocker:'All steps'});
@@ -145,7 +155,7 @@ function App() {
         <button className={section === 'Advising' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advising');setSelectedId(null);}}><GraduationCap size={16}/>Advising</button>
         <button className="nav-item disabled-nav" title="Academic setup is owned by another module"><BookOpen size={16}/>Academic</button>
       </nav>
-      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
+      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><ChevronDown size={14}/></div></div>
     </header>
 
     <main id="home">
@@ -167,10 +177,10 @@ function App() {
           <div className="strip-note">One record.<br/><em>A complete picture.</em></div>
         </section>
 
-        {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Good morning, Hicham.</h2><p>Choose Students or Advisors to manage the records in your module.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
+        {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Welcome, {user.fullName}.</h2><p>Choose Students or Advisors to manage the records in your module.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
 
         {(section === 'Students' || section === 'Overview') && <section className="directory-section" aria-labelledby="directory-title">
-          <div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search the register, review the current workflow, and open a student's file.</p></div><div className="heading-actions"><label className="role-picker"><ShieldCheck size={14}/><span>Viewing as</span><select value={role} onChange={(event) => setRole(event.target.value)} aria-label="Preview permissions as role"><option>Administrator</option><option>Coordinator</option></select><ChevronDown size={13}/></label><button className="subtle-button" onClick={() => setToast('Export will be available when the student API is connected.')}><ArrowDownUp size={15}/>Export</button></div></div>
+          <div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search the register, review the current workflow, and open a student's file.</p></div><div className="heading-actions"><span className="role-picker"><ShieldCheck size={14}/><span>{role}</span></span><button className="subtle-button" onClick={() => setToast('Export will be available when the student API is connected.')}><ArrowDownUp size={15}/>Export</button></div></div>
           <div className="directory-panel">
             <div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, student ID, or GUC email" aria-label="Search students"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredStudents.length} <span>results</span></span><button className="filter-toggle" onClick={() => document.getElementById('filters')?.classList.toggle('expanded')}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button></div></div>
             <div className="filterbar" id="filters"><div className="filterbar-label">REFINE BY <span>{Object.values(filters).filter((value) => !value.startsWith('All ')).length || ''}</span></div>{allFilterOptions.slice(0,5).map(([key,label,options]) => <label className="filter-select-wrap" key={key}><span className="sr-only">Filter by {key}</span><select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}><option>{label}</option>{options.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={12}/></label>)}<button className="more-filters" onClick={() => document.getElementById('extra-filters')?.classList.toggle('visible')}>More <MoreHorizontal size={15}/></button><button className="clear-filters" onClick={clearFilters}>Clear</button></div>
