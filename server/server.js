@@ -5,6 +5,7 @@ import connectDB from './config/db.js';
 import { getAuthConfig } from './config/jwt.js';
 import authRoutes from './src/routes/auth.js';
 import { errorHandler } from './src/middleware/errorHandler.js';
+import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
@@ -20,6 +21,7 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use(errorHandler);
+app.use('/api/advising-students', advisingStudentRoutes);
 
 async function startServer() {
   getAuthConfig();

@@ -396,3 +396,34 @@ tr:hover .student-avatar { transform:rotate(-7deg) scale(1.05); }
   .remove-button { grid-column:2;grid-row:2; }
   .overview-welcome { align-items:flex-start;flex-direction:column; }
 }
+/* --- PRINT & PDF EXPORT STYLES (FR56) --- */
+@media print {
+  /* Hide navigation, tabs, backgrounds, and non-essential UI */
+  .topbar, .hero, .overview-strip, .overview-welcome, .portal-footer, .back-button, [role="tablist"], .print-hide, .status-disclaimer {
+    display: none !important;
+  }
+  
+  /* Reset background and layout for a clean white sheet */
+  .app { background: #fff !important; color: #000 !important; }
+  body { margin: 0; padding: 0; }
+  .portal-content { padding: 0 !important; max-width: 100% !important; }
+  .directory-section { padding: 0 !important; margin: 0 !important; }
+  
+  /* Clean up panel borders for PDF */
+  .advisor-panel, .directory-panel { 
+    border: 1px solid #e4e3db !important; 
+    box-shadow: none !important; 
+    break-inside: avoid; 
+  }
+  
+  /* Remove dropdown UI from printed year */
+  .assignment-select { border: none !important; padding: 0 !important; }
+  .assignment-select svg { display: none !important; }
+  .assignment-select select { appearance: none; font-weight: 600; color: #000; }
+  
+  /* Force exact colors for status pills */
+  * { 
+    -webkit-print-color-adjust: exact !important; 
+    print-color-adjust: exact !important; 
+  }
+}
