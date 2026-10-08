@@ -2,6 +2,8 @@ import express, { json } from 'express'
 import cors from 'cors'
 import dotenv from 'dotenv'
 import connectDB from './config/db.js'
+import academicTermRoutes from './routes/academicTermRoutes.js'
+import courseRoutes from './routes/courseRoutes.js'
 
 dotenv.config()
 
@@ -17,6 +19,8 @@ const app = express()
 
 app.use(cors({ origin: allowedOrigins }))
 app.use(json())
+app.use('/api/academic-terms', academicTermRoutes)
+app.use('/api/courses', courseRoutes)
 
 app.listen(port, (err)=>{
     console.log(`Server is listeting on port ${port}`)

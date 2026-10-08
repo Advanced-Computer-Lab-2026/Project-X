@@ -5,6 +5,7 @@ import {
   Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
   UserRound, Users, X,
 } from 'lucide-react';
+import { createAcademicTerm as createAcademicTermRequest, createCourse as createCourseRequest, deleteCourse as deleteCourseRequest, getAcademicTerms, getCourses, updateAcademicTerm as updateAcademicTermRequest, updateCourse as updateCourseRequest } from './api.js';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -26,14 +27,6 @@ const seedAdvisors = [
   { id:'a4', name:'Dr. Mariam Zaki', email:'mariam.zaki@guc.edu.eg', active:true, assigned:0 },
   { id:'a5', name:'Dr. Ahmed El-Sayed', email:'ahmed.elsayed@guc.edu.eg', active:true, assigned:0 },
 ];
-const seedAcademicTerms = [
-  { id:'term-winter-2026', name:'Winter 2026', termStart:'2026-01-25', termEnd:'2026-06-18', teachingStart:'2026-02-08', teachingEnd:'2026-05-28', advisingDeadline:'2026-02-05', swapDeadline:'2026-03-05' },
-];
-const seedCourses = [
-  { id:'course-met101', code:'MET101', name:'Introduction to Media Engineering', creditHours:3, type:'core', major:'MET', recommendedSemester:1, offeringSeason:'Winter', prerequisites:[] },
-  { id:'course-dmet101', code:'DMET101', name:'Digital Media Foundations', creditHours:3, type:'core', major:'DMET', recommendedSemester:1, offeringSeason:'Winter', prerequisites:[] },
-  { id:'course-met210', code:'MET210', name:'Interaction Design Studio', creditHours:4, type:'elective', major:'MET', recommendedSemester:4, offeringSeason:'Summer', prerequisites:['MET101'] },
-];
 const advisorDirectory = [...seedAdvisors, {id:'a6',name:'Dr. Hadeer Sameh',email:'hadeer.sameh@guc.edu.eg',active:false,assigned:0}];
 const initials = (name) => name.split(' ').filter(Boolean).slice(0,2).map((part) => part[0]).join('').toUpperCase();
 const dateLabel = (value) => new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short'}).format(new Date(value));
@@ -54,12 +47,8 @@ function App() {
   const [advisors, setAdvisors] = useState(() => {
     try { return JSON.parse(localStorage.getItem('projectx-advisors')) || seedAdvisors; } catch { return seedAdvisors; }
   });
-  const [academicTerms, setAcademicTerms] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('projectx-academic-terms')) || seedAcademicTerms; } catch { return seedAcademicTerms; }
-  });
-  const [courses, setCourses] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('projectx-catalogue-courses')) || seedCourses; } catch { return seedCourses; }
-  });
+  const [academicTerms, setAcademicTerms] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
   const [role, setRole] = useState('Administrator');
   const [section, setSection] = useState('Students');
@@ -86,12 +75,24 @@ function App() {
   const [courseDraft, setCourseDraft] = useState(emptyCourseDraft);
   const [courseErrors, setCourseErrors] = useState({});
   const [confirmCourseDelete, setConfirmCourseDelete] = useState(null);
+  const [termsLoading, setTermsLoading] = useState(true);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [termsLoadError, setTermsLoadError] = useState('');
+  const [coursesLoadError, setCoursesLoadError] = useState('');
 
   useEffect(() => localStorage.setItem('projectx-students', JSON.stringify(students)), [students]);
   useEffect(() => localStorage.setItem('projectx-advisors', JSON.stringify(advisors)), [advisors]);
-  useEffect(() => localStorage.setItem('projectx-academic-terms', JSON.stringify(academicTerms)), [academicTerms]);
-  useEffect(() => localStorage.setItem('projectx-catalogue-courses', JSON.stringify(courses)), [courses]);
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
+  useEffect(() => {
+    let active = true;
+    getAcademicTerms().then((terms) => { if (active) { setAcademicTerms(terms); setTermsLoadError(''); } }).catch((error) => { if (active) { setTermsLoadError(error.message); setToast(error.message); } }).finally(() => { if (active) setTermsLoading(false); });
+    return () => { active = false; };
+  },[]);
+  useEffect(() => {
+    let active = true;
+    getCourses().then((catalogue) => { if (active) { setCourses(catalogue); setCoursesLoadError(''); } }).catch((error) => { if (active) { setCoursesLoadError(error.message); setToast(error.message); } }).finally(() => { if (active) setCoursesLoading(false); });
+    return () => { active = false; };
+  },[]);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY);
     const onMove = (event) => setCursor({x:event.clientX,y:event.clientY,visible:true,active:Boolean(event.target.closest('button,a,input,select,[role="button"]'))});
@@ -169,20 +170,18 @@ function App() {
     if (term.termEnd && term.teachingEnd && term.teachingEnd > term.termEnd) errors.teachingEnd = 'Teaching must fall within the term dates.';
     return errors;
   };
-  const saveTerm = (event) => {
+  const saveTerm = async (event) => {
     event.preventDefault();
     if (role !== 'Administrator') { setTermDialog(false); setToast('Only administrators can update academic terms.'); return; }
     const errors = validateTerm(termDraft);
     setTermErrors(errors);
     if (Object.keys(errors).length) return;
-    if (editingTermId) {
-      setAcademicTerms((all) => all.map((term) => term.id === editingTermId ? {...term,...termDraft} : term));
-      setToast('Academic term updated. Later scheduling modules can use the saved deadlines.');
-    } else {
-      setAcademicTerms((all) => [...all,{id:`term-${Date.now()}`,...termDraft}]);
-      setToast('Academic term created. Later scheduling modules can use the saved deadlines.');
-    }
-    setTermDialog(false);
+    try {
+      const saved = editingTermId ? await updateAcademicTermRequest(editingTermId,termDraft) : await createAcademicTermRequest(termDraft);
+      setAcademicTerms((all) => editingTermId ? all.map((term) => term.id === editingTermId ? saved : term) : [...all,saved]);
+      setToast(editingTermId ? 'Academic term updated.' : 'Academic term created.');
+      setTermDialog(false);
+    } catch (error) { setTermErrors({form:error.message}); setToast(error.message); }
   };
   const openCourseDialog = (course) => {
     setEditingCourseId(course?.id || null);
@@ -203,27 +202,28 @@ function App() {
     else if (prerequisites.some((prerequisite) => !courses.some((course) => course.code.toUpperCase() === prerequisite))) errors.prerequisitesText = 'Prerequisites must be existing catalogue course codes.';
     return errors;
   };
-  const saveCourse = (event) => {
+  const saveCourse = async (event) => {
     event.preventDefault();
     if (role !== 'Administrator') { setCourseDialog(false); setToast('Only administrators can update the course catalogue.'); return; }
     const errors = validateCourse(courseDraft);
     setCourseErrors(errors);
     if (Object.keys(errors).length) return;
     const record = { code:courseDraft.code.trim().toUpperCase(), name:courseDraft.name.trim(), creditHours:Number(courseDraft.creditHours), type:courseDraft.type, major:courseDraft.major.trim(), recommendedSemester:Number(courseDraft.recommendedSemester), offeringSeason:courseDraft.offeringSeason.trim(), prerequisites:[...new Set(courseDraft.prerequisitesText.split(',').map((code) => code.trim().toUpperCase()).filter(Boolean))] };
-    if (editingCourseId) {
-      setCourses((all) => all.map((course) => course.id === editingCourseId ? {...course,...record} : course));
-      setToast('Course updated in the demo catalogue.');
-    } else {
-      setCourses((all) => [...all,{id:`course-${Date.now()}`,...record}]);
-      setToast('Course added to the demo catalogue.');
-    }
-    setCourseDialog(false);
+    try {
+      const saved = editingCourseId ? await updateCourseRequest(editingCourseId,record) : await createCourseRequest(record);
+      setCourses((all) => editingCourseId ? all.map((course) => course.id === editingCourseId ? saved : course) : [...all,saved]);
+      setToast(editingCourseId ? 'Course updated.' : 'Course added to the catalogue.');
+      setCourseDialog(false);
+    } catch (error) { setCourseErrors({form:error.message}); setToast(error.message); }
   };
-  const deleteCourse = (course) => {
-    setCourses((all) => all.filter((item) => item.id !== course.id));
-    setConfirmCourseDelete(null);
-    setSelectedCourseId(null);
-    setToast('Course removed from the demo catalogue.');
+  const deleteCourse = async (course) => {
+    try {
+      await deleteCourseRequest(course.id);
+      setCourses((all) => all.filter((item) => item.id !== course.id));
+      setConfirmCourseDelete(null);
+      setSelectedCourseId(null);
+      setToast('Course removed from the catalogue.');
+    } catch (error) { setToast(error.message); }
   };
   const filteredCourses = useMemo(() => {
     const terms = courseQuery.trim().toLowerCase();
@@ -297,13 +297,15 @@ function App() {
 
         {section === 'Academic' && academicView === 'Terms' && <section className="directory-section" aria-labelledby="academic-title">
           <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-16—17</div><h2 id="academic-title">Academic terms<span className="title-period">.</span></h2><p>Set the term, teaching, advising, and normal-student schedule-swap dates.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openTermDialog()}><Plus size={16}/>Create term</button>}</div></div>
-          <div className="directory-panel"><div className="academic-panel-head"><div><h3>Term calendar</h3><p>Saved deadlines are available for later registration, advising, and scheduling workflows.</p></div><span className="member-count">{academicTerms.length} CONFIGURED TERMS</span></div><div className="student-table-wrap"><table className="student-table academic-table"><thead><tr><th>TERM</th><th>TERM DATES</th><th>TEACHING PERIOD</th><th>ADVISING DEADLINE</th><th>WHOLE-SCHEDULE SWAP</th>{role === 'Administrator' && <th><span className="sr-only">Edit term</span></th>}</tr></thead><tbody>{academicTerms.map((term) => <tr key={term.id}><td><b>{term.name}</b></td><td><span className="date-label">{fullDateLabel(term.termStart)}</span><small className="blocker-label">to {fullDateLabel(term.termEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.teachingStart)}</span><small className="blocker-label">to {fullDateLabel(term.teachingEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.advisingDeadline)}</span></td><td><span className="date-label">{fullDateLabel(term.swapDeadline)}</span><small className="blocker-label">Normal students</small></td>{role === 'Administrator' && <td><button className="subtle-button term-edit-button" onClick={() => openTermDialog(term)}>Edit</button></td>}</tr>)}</tbody></table></div></div>
+          <div className="directory-panel"><div className="academic-panel-head"><div><h3>Term calendar</h3><p>Saved deadlines are available for later registration, advising, and scheduling workflows.</p></div><span className="member-count">{academicTerms.length} CONFIGURED TERMS</span></div><div className="student-table-wrap"><table className="student-table academic-table"><thead><tr><th>TERM</th><th>TERM DATES</th><th>TEACHING PERIOD</th><th>ADVISING DEADLINE</th><th>WHOLE-SCHEDULE SWAP</th>{role === 'Administrator' && <th><span className="sr-only">Edit term</span></th>}</tr></thead><tbody>{!termsLoading && academicTerms.map((term) => <tr key={term.id}><td><b>{term.name}</b></td><td><span className="date-label">{fullDateLabel(term.termStart)}</span><small className="blocker-label">to {fullDateLabel(term.termEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.teachingStart)}</span><small className="blocker-label">to {fullDateLabel(term.teachingEnd)}</small></td><td><span className="date-label">{fullDateLabel(term.advisingDeadline)}</span></td><td><span className="date-label">{fullDateLabel(term.swapDeadline)}</span><small className="blocker-label">Normal students</small></td>{role === 'Administrator' && <td><button className="subtle-button term-edit-button" onClick={() => openTermDialog(term)}>Edit</button></td>}</tr>)}</tbody></table>{termsLoading && <div className="empty-state"><Activity size={22}/><b>Loading academic terms</b><span>Contacting the Academic Services server.</span></div>}{!termsLoading && academicTerms.length === 0 && <div className="empty-state"><BookOpen size={22}/><b>No academic terms yet</b><span>Create a term when the academic calendar is ready.</span></div>}</div></div>
+          {termsLoadError && <p className="status-disclaimer"><ShieldCheck size={14}/>{termsLoadError}</p>}
           {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Academic terms are read-only when viewing as Coordinator. Only Administrators can create or update them.</p>}
         </section>}
 
         {section === 'Academic' && academicView === 'Catalogue' && <section className="directory-section" aria-labelledby="catalogue-title">
-          <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-18—21</div><h2 id="catalogue-title">Course catalogue<span className="title-period">.</span></h2><p>Browse the demo catalogue and maintain core, elective, and huma courses.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openCourseDialog()}><Plus size={16}/>Add course</button>}</div></div>
-          <div className="directory-panel"><div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={courseQuery} onChange={(event) => setCourseQuery(event.target.value)} placeholder="Search course code or name" aria-label="Search courses"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredCourses.length} <span>courses</span></span></div></div><div className="student-table-wrap"><table className="student-table catalogue-table"><thead><tr><th>COURSE</th><th>TYPE</th><th>FACULTY / MAJOR</th><th>RECOMMENDED SEM.</th><th>CREDIT HOURS</th><th>OFFERING SEASON</th><th><span className="sr-only">Open course</span></th></tr></thead><tbody>{filteredCourses.map((course) => <tr key={course.id} onClick={() => setSelectedCourseId(course.id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedCourseId(course.id)}><td><div className="course-identity"><b>{course.code}</b><small>{course.name}</small></div></td><td><span className="type-label">{course.type}</span></td><td>{course.major}</td><td>{course.recommendedSemester}</td><td>{course.creditHours}</td><td>{course.offeringSeason}</td><td><button className="row-open" aria-label={`Open ${course.code}`} onClick={(event) => {event.stopPropagation();setSelectedCourseId(course.id);}}><ArrowRight size={15}/></button></td></tr>)}</tbody></table>{filteredCourses.length === 0 && <div className="empty-state"><Search size={22}/><b>No courses match this search</b><span>Try another course code or name.</span><button className="text-button" onClick={() => setCourseQuery('')}>Clear search</button></div>}</div><div className="table-footer"><span>Showing {filteredCourses.length} of {courses.length} demo catalogue courses</span></div></div>
+          <div className="section-heading"><div><div className="eyebrow">ACADEMIC CONFIGURATION <span className="eyebrow-dot">·</span> FR-18—21</div><h2 id="catalogue-title">Course catalogue<span className="title-period">.</span></h2><p>Browse the catalogue and maintain core, elective, and huma courses.</p></div><div className="heading-actions">{role === 'Administrator' && <button className="btn-primary" onClick={() => openCourseDialog()}><Plus size={16}/>Add course</button>}</div></div>
+          <div className="directory-panel"><div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={courseQuery} onChange={(event) => setCourseQuery(event.target.value)} placeholder="Search course code or name" aria-label="Search courses"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredCourses.length} <span>courses</span></span></div></div><div className="student-table-wrap"><table className="student-table catalogue-table"><thead><tr><th>COURSE</th><th>TYPE</th><th>FACULTY / MAJOR</th><th>RECOMMENDED SEM.</th><th>CREDIT HOURS</th><th>OFFERING SEASON</th><th><span className="sr-only">Open course</span></th></tr></thead><tbody>{!coursesLoading && filteredCourses.map((course) => <tr key={course.id} onClick={() => setSelectedCourseId(course.id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedCourseId(course.id)}><td><div className="course-identity"><b>{course.code}</b><small>{course.name}</small></div></td><td><span className="type-label">{course.type}</span></td><td>{course.major}</td><td>{course.recommendedSemester}</td><td>{course.creditHours}</td><td>{course.offeringSeason}</td><td><button className="row-open" aria-label={`Open ${course.code}`} onClick={(event) => {event.stopPropagation();setSelectedCourseId(course.id);}}><ArrowRight size={15}/></button></td></tr>)}</tbody></table>{coursesLoading && <div className="empty-state"><Activity size={22}/><b>Loading course catalogue</b><span>Contacting the Academic Services server.</span></div>}{!coursesLoading && filteredCourses.length === 0 && <div className="empty-state"><Search size={22}/><b>{courses.length ? 'No courses match this search' : 'No courses in the catalogue'}</b><span>{courses.length ? 'Try another course code or name.' : 'Add a course when the catalogue is ready.'}</span>{courses.length > 0 && <button className="text-button" onClick={() => setCourseQuery('')}>Clear search</button>}</div>}</div><div className="table-footer"><span>Showing {filteredCourses.length} of {courses.length} server courses</span></div></div>
+          {coursesLoadError && <p className="status-disclaimer"><ShieldCheck size={14}/>{coursesLoadError}</p>}
           {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Course catalogue changes are restricted to Administrators. You are viewing this catalogue read-only.</p>}
         </section>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
