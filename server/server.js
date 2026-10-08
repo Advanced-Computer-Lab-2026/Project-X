@@ -3,6 +3,8 @@ import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
 import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
+import courseOfferingRoutes from './routes/courseOfferingRoutes.js';
+import academicMetaRoutes from './routes/academicMetaRoutes.js';
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
@@ -17,6 +19,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/advising-students', advisingStudentRoutes);
+app.use('/api/offerings', courseOfferingRoutes);
+app.use('/api/academic-meta', academicMetaRoutes);
 
 async function startServer() {
   await connectDB();
