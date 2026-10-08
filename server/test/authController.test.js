@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { afterEach, before, test } from 'node:test';
-import { login } from '../src/controllers/authController.js';
-import { User } from '../src/models/User.js';
-import { Student } from '../src/models/Student.js';
-import { hashPassword } from '../src/utils/password.js';
+import { login } from '../controllers/authController.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
+import { hashPassword } from '../utils/password.js';
 import jwt from 'jsonwebtoken';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { once } from 'node:events';
-import authRoutes from '../src/routes/auth.js';
-import { errorHandler } from '../src/middleware/errorHandler.js';
+import authRoutes from '../routes/auth.js';
+import { errorHandler } from '../middleware/errorHandler.js';
 
 const originalUserFind = User.findOne;
 const originalStudentFind = Student.findOne;

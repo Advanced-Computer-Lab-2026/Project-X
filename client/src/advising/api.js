@@ -1,5 +1,5 @@
 // All data access for the advising-students module goes through this file.
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 const BASE = `${API_URL}/api/advising-students`;
 
 export class ApiError extends Error {

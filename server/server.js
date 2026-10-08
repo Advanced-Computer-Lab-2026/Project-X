@@ -2,9 +2,11 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
+import academicTermRoutes from './routes/academicTermRoutes.js'
+import courseRoutes from './routes/courseRoutes.js'
 import { getAuthConfig } from './config/jwt.js';
-import authRoutes from './src/routes/auth.js';
-import { errorHandler } from './src/middleware/errorHandler.js';
+import authRoutes from './routes/auth.js';
+import { errorHandler } from './middleware/errorHandler.js';
 import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
 import schedulingRoutes from './routes/schedulingRoutes.js';
 import courseOfferingRoutes from './routes/courseOfferingRoutes.js';
@@ -27,7 +29,8 @@ app.use('/api/advising-students', advisingStudentRoutes);
 app.use('/api/scheduling', schedulingRoutes);
 app.use('/api/offerings', courseOfferingRoutes);
 app.use('/api/academic-meta', academicMetaRoutes);
-
+app.use('/api/academic-terms', academicTermRoutes);
+app.use('/api/courses', courseRoutes);
 app.use(errorHandler);
 
 async function startServer() {

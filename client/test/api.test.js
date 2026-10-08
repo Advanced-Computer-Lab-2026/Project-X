@@ -14,7 +14,7 @@ afterEach(() => { globalThis.fetch = originalFetch; globalThis.localStorage = or
 test('attaches the current token and sends credentials as JSON', async () => {
   storage.set('token', 'test-token');
   globalThis.fetch = async (url, options) => {
-    assert.equal(url, 'http://localhost:5000/api/auth/login');
+    assert.equal(url, 'http://localhost:4000/api/auth/login');
     assert.equal(options.headers.Authorization, 'Bearer test-token');
     assert.equal(options.headers['Content-Type'], 'application/json');
     assert.equal(options.method, 'POST');
