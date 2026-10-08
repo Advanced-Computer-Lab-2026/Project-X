@@ -592,3 +592,116 @@ export const getStudentWeeklySchedule = async (req, res) => {
         serverError(res, error, 'get the student weekly schedule');
     }
 };
+
+export const getRegisteredCourses = async (req, res) => {
+    try {
+        let { studentId } = req.params;
+        const { termId } = req.query;
+
+        // 1. Validation
+        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required in the path.',
+                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!termId || !mongoose.isValidObjectId(termId)) {
+            return res.status(400).json({
+                message: 'A valid academic term ID is required as a query parameter.',
+                hint: 'Please provide a valid MongoDB ObjectId for the term.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Registered courses view is only available for normal students.',
+                hint: 'Students under advising must follow a different process.',
+            });
+        }
+
+        // 3. Resolve Academic Term
+        const term = await AcademicTerm.findById(termId);
+        if (!term) {
+            return res.status(404).json({
+                message: 'Academic term not found.',
+                hint: 'Please verify the term ID provided.',
+            });
+        }
+
+        // 4. Resolve Student's Schedule Assignment
+        const assignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: termId,
+        });
+
+        if (!assignment) {
+            return res.status(404).json({
+                message: 'No schedule assigned for this student in the requested term.',
+                hint: 'Please contact the scheduling office to have a template assigned.',
+            });
+        }
+
+        // 5. Resolve Template Offerings
+        const templateOfferings = await ScheduleTemplateOffering.find({ template: assignment.template })
+            .populate({
+                path: 'courseOffering',
+                populate: { path: 'course' }
+            });
+
+        // 6. Map Registered Courses and Calculate Credits
+        const registeredCourses = [];
+        let totalCreditHours = 0;
+
+        for (const entry of templateOfferings) {
+            const offering = entry.courseOffering;
+            if (!offering) {
+                console.warn(`Missing CourseOffering for template offering ${entry._id} in template ${assignment.template}`);
+                continue;
+            }
+
+            const course = offering.course;
+            if (!course) {
+                console.warn(`Missing Course for offering ${offering._id} in template ${assignment.template}`);
+                continue;
+            }
+
+            registeredCourses.push({
+                courseCode: course.code,
+                courseName: course.name,
+                creditHours: course.creditHours,
+            });
+
+            totalCreditHours += (course.creditHours || 0);
+        }
+
+        res.json({
+            success: true,
+            data: {
+                student: {
+                    studentId: student.studentId,
+                    fullName: student.fullName,
+                },
+                academicTerm: {
+                    termId: term._id,
+                    name: term.name,
+                },
+                registeredCourses: registeredCourses,
+                totalCreditHours: totalCreditHours,
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'get registered courses');
+    }
+};
