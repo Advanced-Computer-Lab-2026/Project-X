@@ -1,8 +1,9 @@
-import mongoose from 'mongoose';
+import { Student } from '../src/models/Student.js';
 
-export const STUDENT_TYPES = ['Normal', 'Advising'];
-export const MAJORS = ['MET', 'DMET'];
-export const STANDINGS = ['Good Academic Standing', 'Probation'];
+// The Student model itself belongs to the identity team (server/src/models/Student.js).
+// This file only adds the advising fields that model does not have yet, so there is
+// still one model for the students collection.
+export const MAJORS = Student.schema.path('major').enumValues;
 export const ADVISING_REASONS = [
     'Probation',
     'More than two failed courses',
@@ -35,46 +36,18 @@ export const PREFERENCE_CATEGORIES = [
     'Avoided Time Range', 'Preferred Group', 'Day Off', 'Note'
 ];
 
-const studentSchema = new mongoose.Schema(
-    {
-        studentId: {
-            type: String,
-            required: true,
-            unique: true,
-            trim: true,
-            match: [/^\d{2}-\d{4,5}$/, 'Student ID must use the XX-XXXXX format, for example 64-12345'],
-        },
-        name: { type: String, required: true, trim: true },
-        email: {
-            type: String,
-            required: true,
-            unique: true,
-            lowercase: true,
-            trim: true,
-            match: [/^[^\s@]+@student\.guc\.edu\.eg$/, 'Student email must end in @student.guc.edu.eg'],
-        },
-        type: { type: String, enum: STUDENT_TYPES, required: true },
-        faculty: { type: String, default: 'MET' },
-        major: { type: String, enum: MAJORS, required: true },
-        semester: { type: Number, required: true, min: 1, max: 10 },
-        standing: { type: String, enum: STANDINGS, default: 'Good Academic Standing' },
-        gpa: { type: Number, min: 0.7, max: 5 },
-        active: { type: Boolean, default: true },
-        advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+if (!Student.schema.path('advisingReason')) {
+    Student.schema.add({
         advisingReason: { type: String, enum: ADVISING_REASONS },
-        workflowStatus: { type: String, enum: WORKFLOW_STATUSES, default: 'Not Started' },
         blockingStep: { type: String, default: '', trim: true },
         pendingRequestType: { type: String, enum: PENDING_REQUEST_TYPES, default: 'None' },
-    preferences: [{
+        preferences: [{
             category: { type: String, enum: PREFERENCE_CATEGORIES, required: true },
             value: { type: String, required: true },
             priority: { type: Number, required: true }
         }],
         preferencesUpdatedAt: { type: Date },
-    },
-    { timestamps: true }
-);
-
-const Student = mongoose.model('Student', studentSchema);
+    });
+}
 
 export default Student;
