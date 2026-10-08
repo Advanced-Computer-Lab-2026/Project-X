@@ -7,9 +7,10 @@ import Student, {
 } from '../models/Student.js';
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
+import { ROLES, ACCOUNT_STATUS } from '../src/constants/identity.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
-const ADVISOR_FIELDS = 'name email active';
+const ADVISOR_FIELDS = 'fullName email accountStatus';
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -93,7 +94,7 @@ export const getAdvisingStudents = async (req, res) => {
         const terms = (q || '').trim();
         if (terms) {
             const pattern = new RegExp(escapeRegex(terms), 'i');
-            filter.$or = [{ studentId: pattern }, { name: pattern }, { email: pattern }];
+            filter.$or = [{ studentId: pattern }, { fullName: pattern }, { email: pattern }];
         }
 
         const [students, total] = await Promise.all([
@@ -110,7 +111,7 @@ export const getAdvisingStudents = async (req, res) => {
 // GET /api/advising-students/filters
 export const getAdvisingStudentFilters = async (req, res) => {
     try {
-        const advisors = await User.find({ role: 'Advisor', active: true }).select('name email').sort({ name: 1 }).lean();
+        const advisors = await User.find({ role: ROLES.ADVISOR, accountStatus: ACCOUNT_STATUS.ACTIVE }).select('fullName email').sort({ fullName: 1 }).lean();
         res.json({
             advisors,
             majors: MAJORS,
@@ -173,7 +174,7 @@ export const getMandatoryCandidates = async (req, res) => {
             .lean();
 
         res.json({
-            student: { _id: student._id, studentId: student.studentId, name: student.name },
+            student: { _id: student._id, studentId: student.studentId, fullName: student.fullName },
             count: candidates.length,
             totalCreditHours: candidates.reduce((sum, course) => sum + course.creditHours, 0),
             candidates,
@@ -197,7 +198,7 @@ export const getTranscript = async (req, res) => {
         const years = [...new Set(records.map(r => r.academicYear))];
 
         res.json({
-            student: { _id: student._id, studentId: student.studentId, name: student.name },
+            student: { _id: student._id, studentId: student.studentId, fullName: student.fullName },
             years,
             records,
         });
@@ -234,7 +235,7 @@ export const updatePreferences = async (req, res) => {
                 }
             },
             { new: true }
-        ).populate('advisor', 'name email active').lean();
+        ).populate('advisor', ADVISOR_FIELDS).lean();
 
         res.json({ student: updatedStudent });
     } catch (error) {

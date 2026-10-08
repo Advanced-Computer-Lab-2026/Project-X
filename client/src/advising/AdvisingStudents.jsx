@@ -50,7 +50,7 @@ function AdvisingStudents() {
   const students = result?.students || [];
 
   const filterFields = options ? [
-    ['advisor', 'All advisors', options.advisors.map((advisor) => [advisor._id, advisor.name])],
+    ['advisor', 'All advisors', options.advisors.map((advisor) => [advisor._id, advisor.fullName])],
     ['major', 'All majors', options.majors.map((major) => [major, major])],
     ['advisingReason', 'All advising reasons', options.advisingReasons.map((reason) => [reason, reason])],
     ['workflowStatus', 'All schedule statuses', options.workflowStatuses.map((status) => [status, status])],
@@ -117,14 +117,14 @@ function AdvisingStudents() {
                 <tbody>
                   {students.map((student) => (
                     <tr key={student._id} onClick={() => setSelectedId(student._id)} tabIndex="0" onKeyDown={(event) => event.key === 'Enter' && setSelectedId(student._id)}>
-                      <td><div className="person-cell"><span className={`student-avatar avatar-${student.major.toLowerCase()}`}>{initials(student.name)}</span><span><b>{student.name}</b><small>{student.email}</small></span></div></td>
+                      <td><div className="person-cell"><span className={`student-avatar avatar-${student.major.toLowerCase()}`}>{initials(student.fullName)}</span><span><b>{student.fullName}</b><small>{student.email}</small></span></div></td>
                       <td><span className="date-label">{student.studentId}</span></td>
                       <td>{student.major} <span className="table-muted">·</span> {student.semester}</td>
-                      <td>{student.advisor ? student.advisor.name : <span className="table-muted">Unassigned</span>}</td>
+                      <td>{student.advisor ? student.advisor.fullName : <span className="table-muted">Unassigned</span>}</td>
                       <td>{student.advisingReason}{student.pendingRequestType !== 'None' && <small className="blocker-label">Pending: {student.pendingRequestType}</small>}</td>
                       <td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>{student.blockingStep && <small className="blocker-label">{student.blockingStep}</small>}</td>
                       <td><span className="date-label">{dateLabel(student.updatedAt)}</span><small className="blocker-label">{timeLabel(student.updatedAt)}</small></td>
-                      <td><button className="row-open" aria-label={`Open advising details for ${student.name}`} onClick={(event) => { event.stopPropagation(); setSelectedId(student._id); }}><ArrowRight size={15}/></button></td>
+                      <td><button className="row-open" aria-label={`Open advising details for ${student.fullName}`} onClick={(event) => { event.stopPropagation(); setSelectedId(student._id); }}><ArrowRight size={15}/></button></td>
                     </tr>
                   ))}
                 </tbody>

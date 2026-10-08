@@ -1,10 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
-import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates, getTranscript } from './api.js';
-import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download } from 'lucide-react';
 import { ArrowLeft, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, GripVertical, Save } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updatePreferences } from './api.js';
 
@@ -203,10 +198,10 @@ function Overview({ student }) {
           </div>
           <div className="assignment-control">
             <div className="assignment-current">
-              <span className="advisor-avatar small">{student.advisor ? initials(student.advisor.name) : '?'}</span>
+              <span className="advisor-avatar small">{student.advisor ? initials(student.advisor.fullName) : '?'}</span>
               <span>
                 <small>ASSIGNED ADVISOR</small>
-                <b>{student.advisor ? student.advisor.name : 'No advisor assigned'}</b>
+                <b>{student.advisor ? student.advisor.fullName : 'No advisor assigned'}</b>
                 {student.advisor && <small>{student.advisor.email}</small>}
               </span>
             </div>
@@ -237,7 +232,7 @@ function AcademicHistory({ student }) {
         <div className="drawer-body">
           <div className="drawer-section-title">ACADEMIC SUMMARY <span>01</span></div>
           <div className="detail-grid">
-            <div><small>ASSIGNED ADVISOR</small><b>{student.advisor ? student.advisor.name : 'Unassigned'}</b></div>
+            <div><small>ASSIGNED ADVISOR</small><b>{student.advisor ? student.advisor.fullName : 'Unassigned'}</b></div>
             <div><small>MAJOR</small><b>{student.major}</b></div>
             <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
             <div><small>COMPLETED HOURS</small><b>{student.completedHours ?? '—'}</b></div>
@@ -334,7 +329,8 @@ function AcademicHistory({ student }) {
 }
 
 // FR57: Scheduling Preferences View
-function SchedulingPreferences({ student, setStudent }) {
+// Not rendered on this advisor page (FR58 below is); kept for the student-facing page.
+function SchedulingPreferencesEditor({ student, setStudent }) {
   const [prefs, setPrefs] = useState(student.preferences || []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -484,20 +480,7 @@ function TabContent({ tab, student }) {
   
   return (
     <div className="directory-panel">
-      <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.name} is not available yet.`}/>
-    </div>
-  );
-}
-
-function TabContent({ tab, student, setStudent }) {
-  if (tab.id === 'overview') return <Overview student={student}/>;
-  if (tab.id === 'history') return <AcademicHistory student={student}/>;
-  if (tab.id === 'transcript') return <Transcript studentId={student._id}/>;
-  if (tab.id === 'preferences') return <SchedulingPreferences student={student} setStudent={setStudent}/>;
-  
-  return (
-    <div className="directory-panel">
-      <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.name} is not available yet.`}/>
+      <StatePanel icon={<BookOpen size={22}/>} title={tab.label} text={`${tab.label} for ${student.fullName} is not available yet.`}/>
     </div>
   );
 }
@@ -529,7 +512,7 @@ function AdvisingDetails({ studentId, onBack }) {
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
           <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>
-          <h2 id="advising-details-title">{student ? student.name : 'Advising student'}<span className="title-period">.</span></h2>
+          <h2 id="advising-details-title">{student ? student.fullName : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : 'Advising details for the selected student.'}</p>
         </div>
         {student && <div className="heading-actions"><span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}

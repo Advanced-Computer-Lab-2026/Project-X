@@ -27,14 +27,14 @@ const request = async (path, { params = {}, signal, method = 'GET', body } = {})
     throw new ApiError('We could not reach the server.', 'Check that the backend is running, then try again.');
   }
 
-  const body = await response.json().catch(() => null);
+  const data = await response.json().catch(() => null);
   if (!response.ok) {
     throw new ApiError(
-      body?.message || `The server answered with an error (${response.status}).`,
-      body?.hint || 'Please try again in a moment.',
+      data?.message || `The server answered with an error (${response.status}).`,
+      data?.hint || 'Please try again in a moment.',
     );
   }
-  return body;
+  return data;
 };
 
 // filters: { q, advisor, major, advisingReason, workflowStatus, pendingRequestType }

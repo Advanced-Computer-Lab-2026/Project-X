@@ -12,18 +12,19 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Student from '../models/Student.js';
 import CourseRecord from '../models/CourseRecord.js';
+import { ROLES, ACCOUNT_STATUS } from '../src/constants/identity.js';
+import { hashPassword } from '../src/utils/password.js';
 
 dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.env') });
 
 const refresh = process.argv.includes('--refresh');
 const writeOperator = refresh ? '$set' : '$setOnInsert';
-
 const advisors = [
-    { name: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg' },
-    { name: 'Dr. Salma Adel', email: 'salma.adel@guc.edu.eg' },
-    { name: 'Dr. Karim Mansour', email: 'karim.mansour@guc.edu.eg' },
-    { name: 'Dr. Mariam Zaki', email: 'mariam.zaki@guc.edu.eg' },
-    { name: 'Dr. Ahmed El-Sayed', email: 'ahmed.elsayed@guc.edu.eg' },
+    { fullName: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg' },
+    { fullName: 'Dr. Salma Adel', email: 'salma.adel@guc.edu.eg' },
+    { fullName: 'Dr. Karim Mansour', email: 'karim.mansour@guc.edu.eg' },
+    { fullName: 'Dr. Mariam Zaki', email: 'mariam.zaki@guc.edu.eg' },
+    { fullName: 'Dr. Ahmed El-Sayed', email: 'ahmed.elsayed@guc.edu.eg' },
 ];
 
 // Code: [name, credit hours, curriculum semester]. Taken from the MET and DMET curriculum sheet.
@@ -61,7 +62,7 @@ const courses = {
 // GPA uses the GUC scale, where probation is 3.70 or above.
 const students = [
     {
-        studentId: '64-12345', name: 'Mira Salim', email: 'mira.salim@student.guc.edu.eg', major: 'MET', semester: 6,
+        studentId: '64-12345', fullName: 'Mira Salim', email: 'mira.salim@student.guc.edu.eg', major: 'CS', semester: 6,
         standing: 'Probation', gpa: 3.82, advisor: 'noura.hassan@guc.edu.eg', advisingReason: 'Probation',
         workflowStatus: 'Draft', blockingStep: 'Advisor review', pendingRequestType: 'None', updatedAt: '2026-10-02T10:42:00',
         records: [
@@ -74,7 +75,7 @@ const students = [
         ],
     },
     {
-        studentId: '62-04291', name: 'Laila Nabil', email: 'l.nabil@student.guc.edu.eg', major: 'DMET', semester: 5,
+        studentId: '62-04291', fullName: 'Laila Nabil', email: 'l.nabil@student.guc.edu.eg', major: 'CS', semester: 5,
         standing: 'Probation', gpa: 4.05, active: false, advisor: 'salma.adel@guc.edu.eg', advisingReason: 'Probation',
         workflowStatus: 'Not Started', blockingStep: 'Student preferences', pendingRequestType: 'None', updatedAt: '2026-09-30T09:15:00',
         records: [
@@ -87,7 +88,7 @@ const students = [
         ],
     },
     {
-        studentId: '65-09034', name: 'Omar Tarek', email: 'omar.tarek@student.guc.edu.eg', major: 'MET', semester: 4,
+        studentId: '65-09034', fullName: 'Omar Tarek', email: 'omar.tarek@student.guc.edu.eg', major: 'DMET', semester: 4,
         standing: 'Good Academic Standing', gpa: 2.94, advisor: 'noura.hassan@guc.edu.eg', advisingReason: 'Unattended courses',
         workflowStatus: 'Ready for Student Review', blockingStep: 'Student review', pendingRequestType: 'None', updatedAt: '2026-10-02T09:20:00',
         records: [
@@ -100,7 +101,7 @@ const students = [
         ],
     },
     {
-        studentId: '64-06741', name: 'Karim Samir', email: 'k.samirt@student.guc.edu.eg', major: 'DMET', semester: 6,
+        studentId: '64-06741', fullName: 'Karim Samir', email: 'k.samirt@student.guc.edu.eg', major: 'CS', semester: 6,
         standing: 'Good Academic Standing', gpa: 2.47, advisor: 'salma.adel@guc.edu.eg', advisingReason: 'Transfer student',
         workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', pendingRequestType: 'Mandatory Course Removal', updatedAt: '2026-09-29T12:02:00',
         records: [
@@ -112,7 +113,7 @@ const students = [
         ],
     },
     {
-        studentId: '62-03177', name: 'Adam Hany', email: 'adam.hany@student.guc.edu.eg', major: 'DMET', semester: 5,
+        studentId: '62-03177', fullName: 'Adam Hany', email: 'adam.hany@student.guc.edu.eg', major: 'DMET', semester: 5,
         standing: 'Probation', gpa: 3.91, advisor: 'noura.hassan@guc.edu.eg', advisingReason: 'More than two failed courses',
         workflowStatus: 'Change Request Pending', blockingStep: 'Advisor response', pendingRequestType: 'Slot Change', updatedAt: '2026-09-28T16:39:00',
         records: [
@@ -126,7 +127,7 @@ const students = [
         ],
     },
     {
-        studentId: '61-07420', name: 'Tarek Emad', email: 't.emad@student.guc.edu.eg', major: 'MET', semester: 8,
+        studentId: '61-07420', fullName: 'Tarek Emad', email: 't.emad@student.guc.edu.eg', major: 'DMET', semester: 8,
         standing: 'Good Academic Standing', gpa: 2.33, advisor: 'salma.adel@guc.edu.eg', advisingReason: 'Unattended courses',
         workflowStatus: 'Processed', blockingStep: '', pendingRequestType: 'None', updatedAt: '2026-09-26T08:30:00',
         records: [
@@ -139,7 +140,7 @@ const students = [
         ],
     },
     {
-        studentId: '64-10988', name: 'Hana Mostafa', email: 'hana.mostafa@student.guc.edu.eg', major: 'MET', semester: 6,
+        studentId: '64-10988', fullName: 'Hana Mostafa', email: 'hana.mostafa@student.guc.edu.eg', major: 'CS', semester: 6,
         standing: 'Good Academic Standing', gpa: 3.12, advisor: 'karim.mansour@guc.edu.eg', advisingReason: 'More than two failed courses',
         workflowStatus: 'Awaiting Payment Choice', blockingStep: 'Student payment choice', pendingRequestType: 'Extra Hours', updatedAt: '2026-10-03T13:25:00',
         records: [
@@ -152,7 +153,7 @@ const students = [
         ],
     },
     {
-        studentId: '65-03321', name: 'Ziad Fathy', email: 'ziad.fathy@student.guc.edu.eg', major: 'MET', semester: 3,
+        studentId: '65-03321', fullName: 'Ziad Fathy', email: 'ziad.fathy@student.guc.edu.eg', major: 'DMET', semester: 3,
         standing: 'Good Academic Standing', gpa: 2.65, advisor: 'mariam.zaki@guc.edu.eg', advisingReason: 'Undeclared CS/DMET major',
         workflowStatus: 'Not Started', blockingStep: 'Advisor draft', pendingRequestType: 'None', updatedAt: '2026-09-25T11:05:00',
         records: [
@@ -163,7 +164,7 @@ const students = [
         ],
     },
     {
-        studentId: '63-05570', name: 'Salma Wael', email: 'salma.wael@student.guc.edu.eg', major: 'DMET', semester: 7,
+        studentId: '63-05570', fullName: 'Salma Wael', email: 'salma.wael@student.guc.edu.eg', major: 'CS', semester: 7,
         standing: 'Good Academic Standing', gpa: 2.88, advisor: 'ahmed.elsayed@guc.edu.eg', advisingReason: 'Transfer student',
         workflowStatus: 'Ready to Process', blockingStep: 'Advisor processing', pendingRequestType: 'None', updatedAt: '2026-10-04T15:48:00',
         records: [
@@ -175,7 +176,7 @@ const students = [
         ],
     },
     {
-        studentId: '62-09914', name: 'Youssef Adel', email: 'youssef.adel@student.guc.edu.eg', major: 'MET', semester: 7,
+        studentId: '62-09914', fullName: 'Youssef Adel', email: 'youssef.adel@student.guc.edu.eg', major: 'DMET', semester: 7,
         standing: 'Probation', gpa: 3.76, advisor: 'mariam.zaki@guc.edu.eg', advisingReason: 'Probation',
         workflowStatus: 'Reopened', blockingStep: 'Advisor review', pendingRequestType: 'Graduation Plan', updatedAt: '2026-10-05T09:12:00',
         records: [
@@ -194,13 +195,20 @@ const assertValid = async (documents) => {
 
 const seed = async () => {
     if (!process.env.MONGO_URI) throw new Error('MONGO_URI is missing. Add it to server/.env first.');
+    if (!process.env.SEED_INITIAL_PASSWORD) throw new Error('SEED_INITIAL_PASSWORD is missing. Add it to server/.env first (same variable as scripts/populateIdentity.js).');
     await mongoose.connect(process.env.MONGO_URI);
     console.log(`Connected to database "${mongoose.connection.name}"${refresh ? ' (refresh mode)' : ''}`);
 
-    const advisorDocs = advisors.map((advisor) => ({ ...advisor, role: 'Advisor', active: true }));
-    await assertValid(advisorDocs.map((advisor) => new User(advisor)));
+    // Only new accounts get the initial password; an existing account keeps its own, even with --refresh.
+    const passwordHash = await hashPassword(process.env.SEED_INITIAL_PASSWORD);
+    const accountUpdate = (fields) => (refresh
+        ? { $set: fields, $setOnInsert: { passwordHash } }
+        : { $setOnInsert: { ...fields, passwordHash } });
+
+    const advisorDocs = advisors.map((advisor) => ({ ...advisor, role: ROLES.ADVISOR, accountStatus: ACCOUNT_STATUS.ACTIVE }));
+    await assertValid(advisorDocs.map((advisor) => new User({ ...advisor, passwordHash })));
     const advisorResult = await User.bulkWrite(advisorDocs.map(({ email, ...fields }) => ({
-        updateOne: { filter: { email }, update: { [writeOperator]: fields }, upsert: true },
+        updateOne: { filter: { email }, update: accountUpdate(fields), upsert: true },
     })));
 
     const savedAdvisors = await User.find({ email: { $in: advisors.map((advisor) => advisor.email) } }).select('email').lean();
@@ -209,15 +217,17 @@ const seed = async () => {
     const studentDocs = students.map(({ records, advisor, updatedAt, ...fields }) => ({
         ...fields,
         type: 'Advising',
+        role: ROLES.ADVISING_STUDENT,
         faculty: 'MET',
         active: fields.active ?? true,
+        accountStatus: fields.active === false ? ACCOUNT_STATUS.INACTIVE : ACCOUNT_STATUS.ACTIVE,
         advisor: advisorIds[advisor],
         createdAt: new Date(updatedAt),
         updatedAt: new Date(updatedAt),
     }));
-    await assertValid(studentDocs.map((student) => new Student(student)));
+    await assertValid(studentDocs.map((student) => new Student({ ...student, passwordHash })));
     const studentResult = await Student.bulkWrite(studentDocs.map(({ studentId, ...fields }) => ({
-        updateOne: { filter: { studentId }, update: { [writeOperator]: fields }, upsert: true, timestamps: false },
+        updateOne: { filter: { studentId }, update: accountUpdate(fields), upsert: true, timestamps: false },
     })));
 
     const savedStudents = await Student.find({ studentId: { $in: students.map((student) => student.studentId) } }).select('studentId').lean();
