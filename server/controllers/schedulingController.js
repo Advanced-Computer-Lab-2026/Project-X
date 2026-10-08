@@ -705,3 +705,132 @@ export const getRegisteredCourses = async (req, res) => {
         serverError(res, error, 'get registered courses');
     }
 };
+export const getCourseDetails = async (req, res) => {
+    try {
+        let { studentId, courseCode } = req.params;
+        const { termId } = req.query;
+
+        // 1. Validation
+        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required in the path.',
+                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!courseCode || typeof courseCode !== 'string' || courseCode.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid course code is required in the path.',
+                hint: 'Please provide the course code (e.g., CS101).',
+            });
+        }
+        courseCode = courseCode.trim().toUpperCase();
+
+        if (!termId || !mongoose.isValidObjectId(termId)) {
+            return res.status(400).json({
+                message: 'A valid academic term ID is required as a query parameter.',
+                hint: 'Please provide a valid MongoDB ObjectId for the term.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Course details view is only available for normal students.',
+                hint: 'Students under advising must follow a different process.',
+            });
+        }
+
+        // 3. Resolve Academic Term
+        const term = await AcademicTerm.findById(termId);
+        if (!term) {
+            return res.status(404).json({
+                message: 'Academic term not found.',
+                hint: 'Please verify the term ID provided.',
+            });
+        }
+
+        // 4. Resolve Student's Schedule Assignment
+        const assignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: termId,
+        });
+
+        if (!assignment) {
+            return res.status(404).json({
+                message: 'No schedule assigned for this student in the requested term.',
+                hint: 'Please contact the scheduling office to have a template assigned.',
+            });
+        }
+
+        // 5. Verify Registration & Find Course
+        const templateOfferings = await ScheduleTemplateOffering.find({ template: assignment.template })
+            .sort({ _id: 1 })
+            .populate({
+                path: 'courseOffering',
+                populate: { path: 'course' }
+            });
+
+        let matchedOffering = null;
+        let matchedCourse = null;
+
+        for (const entry of templateOfferings) {
+            const offering = entry.courseOffering;
+            if (!offering) {
+                console.warn(`Missing CourseOffering for template offering ${entry._id} in template ${assignment.template}`);
+                continue;
+            }
+
+            const course = offering.course;
+            if (!course) {
+                console.warn(`Missing Course for offering ${offering._id} in template ${assignment.template}`);
+                continue;
+            }
+
+            if (course.code.toUpperCase() === courseCode) {
+                matchedOffering = offering;
+                matchedCourse = course;
+                break; // Select the first registered offering deterministically
+            }
+        }
+
+        if (!matchedCourse) {
+            return res.status(404).json({
+                message: `Course ${courseCode} is not registered for this student in the requested term.`,
+                hint: 'Please verify the course code and academic term.',
+            });
+        }
+
+        // 6. Build Response
+        res.json({
+            success: true,
+            data: {
+                course: {
+                    code: matchedCourse.code,
+                    name: matchedCourse.name,
+                    creditHours: matchedCourse.creditHours,
+                    type: matchedCourse.type,
+                    major: matchedCourse.major,
+                    recommendedSemester: matchedCourse.recommendedSemester,
+                    offeringSeason: matchedCourse.offeringSeason,
+                    prerequisites: matchedCourse.prerequisites,
+                },
+                offering: {
+                    scheduleSlots: matchedOffering.scheduleSlots,
+                }
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'get course details');
+    }
+};
