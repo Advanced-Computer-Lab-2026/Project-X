@@ -23,6 +23,9 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
         group: 'T11',
         instructor: '',
         capacity: 30,
+        enrolledCount: 0,
+        startTime: '08:15',
+        endTime: '09:45',
       },
     ]);
   };
@@ -60,7 +63,7 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '780px', width: '92%' }}>
+      <div className="modal" style={{ maxWidth: '980px', width: '96%' }}>
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -128,8 +131,8 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                   key={index}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '110px 110px 80px 100px 70px 1fr 34px',
-                    gap: '8px',
+                    gridTemplateColumns: '90px 90px 80px 75px 75px 85px 65px 1fr 65px 60px 34px',
+                    gap: '6px',
                     alignItems: 'center',
                     background: 'var(--surface-subtle)',
                     padding: '8px 10px',
@@ -168,6 +171,22 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                   </select>
 
                   <input
+                    type="time"
+                    value={slot.startTime || ''}
+                    onChange={(e) => updateSlot(index, 'startTime', e.target.value)}
+                    title="Start Time"
+                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}
+                  />
+
+                  <input
+                    type="time"
+                    value={slot.endTime || ''}
+                    onChange={(e) => updateSlot(index, 'endTime', e.target.value)}
+                    title="End Time"
+                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}
+                  />
+
+                  <input
                     type="text"
                     placeholder="Location"
                     value={slot.location}
@@ -193,6 +212,19 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                     onChange={(e) => updateSlot(index, 'instructor', e.target.value)}
                     style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
                   />
+
+                  <input
+                    type="number"
+                    min="1"
+                    value={slot.capacity || 30}
+                    onChange={(e) => updateSlot(index, 'capacity', e.target.value)}
+                    title="Slot Capacity"
+                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                  />
+
+                  <div style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 500, color: (slot.capacity || 30) - (slot.enrolledCount || 0) < 5 ? '#ef4444' : 'inherit' }} title="Remaining Capacity">
+                    {Math.max(0, (slot.capacity || 30) - (slot.enrolledCount || 0))} rm
+                  </div>
 
                   <button
                     type="button"

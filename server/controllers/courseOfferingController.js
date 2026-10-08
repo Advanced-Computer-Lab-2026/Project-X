@@ -98,7 +98,7 @@ export const getOfferingById = async (req, res) => {
  */
 export const createOffering = async (req, res) => {
   try {
-    const { courseId, academicTermId, capacity, status, coordinatorId, instructorIds, scheduleSlots, notes } = req.body;
+    const { courseId, academicTermId, capacity, status, coordinatorId, instructorIds, scheduleSlots, notes, eligibleMajors, eligibleSemesters } = req.body;
 
     if (!courseId || !academicTermId) {
       return res.status(400).json({
@@ -138,6 +138,8 @@ export const createOffering = async (req, res) => {
       instructors: instructorIds || [],
       scheduleSlots: scheduleSlots || [],
       notes: notes || '',
+      eligibleMajors: eligibleMajors || [],
+      eligibleSemesters: eligibleSemesters || [],
     });
 
     const populated = await CourseOffering.findById(offering._id)

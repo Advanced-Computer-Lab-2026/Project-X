@@ -41,9 +41,26 @@ const slotSchema = new mongoose.Schema(
       default: 30,
       min: [1, 'Slot capacity must be at least 1.'],
     },
+    enrolledCount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Slot enrolled count cannot be negative.'],
+    },
+    startTime: {
+      type: String,
+      trim: true,
+    },
+    endTime: {
+      type: String,
+      trim: true,
+    },
   },
-  { _id: true }
+  { _id: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
+
+slotSchema.virtual('remainingCapacity').get(function () {
+  return Math.max(0, this.capacity - (this.enrolledCount || 0));
+});
 
 const courseOfferingSchema = new mongoose.Schema(
   {
@@ -88,6 +105,17 @@ const courseOfferingSchema = new mongoose.Schema(
       {
         type: String,
         trim: true,
+      },
+    ],
+    eligibleMajors: [
+      {
+        type: String,
+        trim: true,
+      },
+    ],
+    eligibleSemesters: [
+      {
+        type: Number,
       },
     ],
     scheduleSlots: [slotSchema],
