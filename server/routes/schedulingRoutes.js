@@ -1,5 +1,5 @@
 import express from 'express';
-import { createTemplate, updateTemplate, assignStudent, reassignStudent, getStudentWeeklySchedule, getRegisteredCourses, getCourseDetails } from '../controllers/schedulingController.js';
+import { createTemplate, updateTemplate, assignStudent, reassignStudent, getStudentWeeklySchedule, getRegisteredCourses, getCourseDetails, getSwapDestinationGroups } from '../controllers/schedulingController.js';
 
 const router = express.Router();
 
@@ -21,5 +21,8 @@ router.get('/student/:studentId/registered-courses', getRegisteredCourses);
 
 // FR33: Course Details
 router.get('/student/:studentId/course/:courseCode', getCourseDetails);
+
+// FR34: Eligible Whole-Schedule Swap Destination Groups
+router.get('/student/:studentId/swap-destinations', getSwapDestinationGroups);
 
 export default router;

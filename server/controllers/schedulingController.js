@@ -834,3 +834,202 @@ export const getCourseDetails = async (req, res) => {
         serverError(res, error, 'get course details');
     }
 };
+
+// Builds the unique course-code set of a template from its populated offerings.
+// Returns a problem description instead when any entry cannot be trusted, so the
+// caller never compares against an incomplete set.
+const collectTemplateCourseCodes = (entries, termId) => {
+    const codes = new Set();
+
+    for (const entry of entries) {
+        const offering = entry.courseOffering;
+        if (!offering) {
+            return { problem: `template offering ${entry._id} has a missing CourseOffering reference` };
+        }
+
+        if (!offering.academicTerm || offering.academicTerm.toString() !== termId) {
+            return { problem: `offering ${offering._id} does not belong to academic term ${termId}` };
+        }
+
+        const course = offering.course;
+        if (!course) {
+            return { problem: `offering ${offering._id} has a missing Course reference` };
+        }
+
+        codes.add(course.code.trim().toUpperCase());
+    }
+
+    return { codes };
+};
+
+export const getSwapDestinationGroups = async (req, res) => {
+    try {
+        let { studentId } = req.params;
+        const { termId } = req.query;
+
+        // 1. Validation
+        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required in the path.',
+                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!termId || !mongoose.isValidObjectId(termId)) {
+            return res.status(400).json({
+                message: 'A valid academic term ID is required as a query parameter.',
+                hint: 'Please provide a valid MongoDB ObjectId for the term.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Whole-schedule swap destinations are only available for normal students.',
+                hint: 'Students under advising must follow a different process.',
+            });
+        }
+
+        // 3. Resolve Academic Term
+        const term = await AcademicTerm.findById(termId);
+        if (!term) {
+            return res.status(404).json({
+                message: 'Academic term not found.',
+                hint: 'Please verify the term ID provided.',
+            });
+        }
+        const resolvedTermId = term._id.toString();
+
+        // 4. Resolve Student's Schedule Assignment
+        const assignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: term._id,
+        });
+
+        if (!assignment) {
+            return res.status(404).json({
+                message: 'No schedule assigned for this student in the requested term.',
+                hint: 'Please contact the scheduling office to have a template assigned.',
+            });
+        }
+
+        // 5. Resolve Current Template
+        const currentTemplate = await ScheduleTemplate.findById(assignment.template);
+        if (!currentTemplate) {
+            return serverError(res, new Error('Assigned schedule template is missing from the database.'), 'resolve the schedule template');
+        }
+
+        if (!currentTemplate.academicTerm || currentTemplate.academicTerm.toString() !== resolvedTermId) {
+            return serverError(
+                res,
+                new Error(`Assigned template ${currentTemplate._id} does not belong to academic term ${resolvedTermId} of assignment ${assignment._id}.`),
+                'verify the current schedule'
+            );
+        }
+
+        const offeringPopulation = {
+            path: 'courseOffering',
+            populate: { path: 'course' }
+        };
+
+        // 6. Build Current Course-Code Set
+        const currentEntries = await ScheduleTemplateOffering.find({ template: currentTemplate._id })
+            .sort({ _id: 1 })
+            .populate(offeringPopulation);
+
+        const current = collectTemplateCourseCodes(currentEntries, resolvedTermId);
+        if (current.problem) {
+            return serverError(
+                res,
+                new Error(`Assigned template ${currentTemplate._id} cannot be used as a swap baseline: ${current.problem}.`),
+                'verify the current schedule'
+            );
+        }
+        const currentCodes = current.codes;
+
+        // 7. Resolve Candidate Templates (same term, excluding the current one)
+        const candidates = await ScheduleTemplate.find({
+            academicTerm: term._id,
+            _id: { $ne: currentTemplate._id },
+        }).sort({ name: 1, _id: 1 });
+
+        const entriesByTemplate = new Map();
+        if (currentCodes.size > 0 && candidates.length > 0) {
+            const candidateEntries = await ScheduleTemplateOffering.find({
+                template: { $in: candidates.map(candidate => candidate._id) },
+            })
+                .sort({ _id: 1 })
+                .populate(offeringPopulation);
+
+            for (const entry of candidateEntries) {
+                const key = entry.template.toString();
+                if (!entriesByTemplate.has(key)) {
+                    entriesByTemplate.set(key, []);
+                }
+                entriesByTemplate.get(key).push(entry);
+            }
+        }
+
+        // 8. Keep Only Candidates With Exactly the Same Course-Code Set
+        const eligibleDestinationGroups = [];
+        if (currentCodes.size > 0) {
+            for (const candidate of candidates) {
+                const entries = entriesByTemplate.get(candidate._id.toString()) || [];
+                const result = collectTemplateCourseCodes(entries, resolvedTermId);
+                if (result.problem) {
+                    console.warn(`Excluding template ${candidate._id} from swap destinations: ${result.problem}`);
+                    continue;
+                }
+
+                const candidateCodes = result.codes;
+                if (candidateCodes.size !== currentCodes.size) {
+                    continue;
+                }
+                if (![...candidateCodes].every(code => currentCodes.has(code))) {
+                    continue;
+                }
+
+                eligibleDestinationGroups.push({
+                    templateId: candidate._id,
+                    name: candidate.name,
+                    description: candidate.description || '',
+                    courseCodes: [...candidateCodes].sort(),
+                });
+            }
+        }
+
+        // 9. Build Response
+        res.json({
+            success: true,
+            data: {
+                student: {
+                    studentId: student.studentId,
+                    fullName: student.fullName,
+                },
+                academicTerm: {
+                    termId: term._id,
+                    name: term.name,
+                },
+                currentGroup: {
+                    templateId: currentTemplate._id,
+                    name: currentTemplate.name,
+                    courseCodes: [...currentCodes].sort(),
+                },
+                eligibleDestinationGroups: eligibleDestinationGroups,
+                count: eligibleDestinationGroups.length,
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'get swap destination groups');
+    }
+};
