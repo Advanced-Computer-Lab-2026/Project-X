@@ -1,6 +1,8 @@
 import mongoose from 'mongoose';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
+import Student from '../models/Student.js';
+import StudentSchedule from '../models/StudentSchedule.js';
 
 const serverError = (res, error, action) => {
     console.error(`Error while trying to ${action}: ${error.message}`);
@@ -266,5 +268,183 @@ export const updateTemplate = async (req, res) => {
 
     } catch (error) {
         serverError(res, error, 'update the schedule template');
+    }
+};
+
+export const assignStudent = async (req, res) => {
+    try {
+        let { studentId, templateId, academicTermId } = req.body;
+
+        // 1. Validation
+        if (typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required.',
+                hint: 'Please provide the student ID as a non-empty string (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!mongoose.isValidObjectId(templateId)) {
+            return res.status(400).json({
+                message: 'The provided template ID is not a valid MongoDB ObjectId.',
+                hint: 'Please verify the schedule template ID.',
+            });
+        }
+
+        if (!mongoose.isValidObjectId(academicTermId)) {
+            return res.status(400).json({
+                message: 'The provided academic term ID is not a valid MongoDB ObjectId.',
+                hint: 'Please verify the academic term ID.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Only normal students can be assigned to schedule templates.',
+                hint: 'Verify the student type before attempting assignment.',
+            });
+        }
+
+        // 3. Resolve Schedule Template
+        const template = await ScheduleTemplate.findById(templateId);
+        if (!template) {
+            return res.status(404).json({
+                message: 'Schedule template not found.',
+                hint: 'Verify that the template ID is correct.',
+            });
+        }
+
+        // 4. Term Consistency Check
+        if (template.academicTerm.toString() !== academicTermId) {
+            return res.status(400).json({
+                message: 'The selected template does not belong to the provided academic term.',
+                hint: 'Ensure the template and academic term ID match.',
+            });
+        }
+
+        // 5. Store Assignment
+        await StudentSchedule.create({
+            student: student._id,
+            template: template._id,
+            academicTerm: academicTermId,
+        });
+
+        res.status(201).json({
+            message: 'Student assigned to schedule template successfully.',
+            assignment: {
+                studentId: student.studentId,
+                templateId: template._id,
+                academicTermId: academicTermId,
+            }
+        });
+
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({
+                message: 'Student is already assigned to a schedule for this academic term.',
+                hint: 'Use the reassign endpoint to change a student\'s schedule.',
+            });
+        }
+        serverError(res, error, 'assign the student to a schedule');
+    }
+};
+
+export const reassignStudent = async (req, res) => {
+    try {
+        let { studentId, templateId, academicTermId } = req.body;
+
+        // 1. Validation
+        if (typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required.',
+                hint: 'Please provide the student ID as a non-empty string (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!mongoose.isValidObjectId(templateId)) {
+            return res.status(400).json({
+                message: 'The provided template ID is not a valid MongoDB ObjectId.',
+                hint: 'Please verify the schedule template ID.',
+            });
+        }
+
+        if (!mongoose.isValidObjectId(academicTermId)) {
+            return res.status(400).json({
+                message: 'The provided academic term ID is not a valid MongoDB ObjectId.',
+                hint: 'Please verify the academic term ID.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Only normal students can be reassigned to schedule templates.',
+                hint: 'Verify the student type before attempting reassignment.',
+            });
+        }
+
+        // 3. Resolve New Schedule Template
+        const template = await ScheduleTemplate.findById(templateId);
+        if (!template) {
+            return res.status(404).json({
+                message: 'Schedule template not found.',
+                hint: 'Verify that the template ID is correct.',
+            });
+        }
+
+        // 4. Term Consistency Check
+        if (template.academicTerm.toString() !== academicTermId) {
+            return res.status(400).json({
+                message: 'The selected template does not belong to the provided academic term.',
+                hint: 'Ensure the template and academic term ID match.',
+            });
+        }
+
+        // 5. Find existing assignment
+        const existingAssignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: academicTermId,
+        });
+
+        if (!existingAssignment) {
+            return res.status(404).json({
+                message: 'No existing assignment found for this student in the specified term.',
+                hint: 'Use the assign endpoint to create a new assignment first.',
+            });
+        }
+
+        // 6. Update Template
+        existingAssignment.template = template._id;
+        await existingAssignment.save();
+
+        res.status(200).json({
+            message: 'Student reassigned to schedule template successfully.',
+            assignment: {
+                studentId: student.studentId,
+                templateId: template._id,
+                academicTermId: academicTermId,
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'reassign the student to a schedule');
     }
 };
