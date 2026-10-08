@@ -3,6 +3,7 @@ import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import AcademicTerm from '../models/AcademicTerm.js';
 
 const serverError = (res, error, action) => {
     console.error(`Error while trying to ${action}: ${error.message}`);
@@ -446,5 +447,148 @@ export const reassignStudent = async (req, res) => {
 
     } catch (error) {
         serverError(res, error, 'reassign the student to a schedule');
+    }
+};
+
+export const getStudentWeeklySchedule = async (req, res) => {
+    try {
+        let { studentId } = req.params;
+        const { termId } = req.query;
+
+        // 1. Validation
+        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
+            return res.status(400).json({
+                message: 'A valid student ID is required in the path.',
+                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
+            });
+        }
+        studentId = studentId.trim();
+
+        if (!termId || !mongoose.isValidObjectId(termId)) {
+            return res.status(400).json({
+                message: 'A valid academic term ID is required as a query parameter.',
+                hint: 'Please provide a valid MongoDB ObjectId for the term.',
+            });
+        }
+
+        // 2. Resolve Student
+        const student = await Student.findOne({ studentId });
+        if (!student) {
+            return res.status(404).json({
+                message: 'Student not found.',
+                hint: 'Please verify the student ID provided.',
+            });
+        }
+
+        if (student.type !== 'Normal') {
+            return res.status(400).json({
+                message: 'Weekly schedule is only available for normal students.',
+                hint: 'Students under advising must follow a different process.',
+            });
+        }
+
+        // 3. Resolve Academic Term
+        const term = await AcademicTerm.findById(termId);
+        if (!term) {
+            return res.status(404).json({
+                message: 'Academic term not found.',
+                hint: 'Please verify the term ID provided.',
+            });
+        }
+
+        // 4. Resolve Student's Schedule Assignment
+        const assignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: termId,
+        });
+
+        if (!assignment) {
+            return res.status(404).json({
+                message: 'No schedule assigned for this student in the requested term.',
+                hint: 'Please contact the scheduling office to have a template assigned.',
+            });
+        }
+
+        // 5. Resolve Template and its Offerings
+        const template = await ScheduleTemplate.findById(assignment.template);
+        if (!template) {
+            return serverError(res, new Error('Assigned schedule template is missing from the database.'), 'resolve the schedule template');
+        }
+
+        const templateOfferings = await ScheduleTemplateOffering.find({ template: template._id })
+            .populate({
+                path: 'courseOffering',
+                populate: { path: 'course' }
+            });
+
+        // 6. Flatten and Build Weekly Schedule
+        const schedule = [];
+        for (const entry of templateOfferings) {
+            const offering = entry.courseOffering;
+            if (!offering) {
+                console.warn(`Missing CourseOffering for template offering ${entry._id} in template ${template._id}`);
+                continue;
+            }
+
+            const course = offering.course;
+            if (!course) {
+                console.warn(`Missing Course for offering ${offering._id} in template ${template._id}`);
+                continue;
+            }
+
+            if (offering.scheduleSlots && Array.isArray(offering.scheduleSlots)) {
+                for (const slot of offering.scheduleSlots) {
+                    schedule.push({
+                        courseCode: course.code,
+                        courseName: course.name,
+                        offeringId: offering._id,
+                        day: slot.day,
+                        period: slot.period,
+                        startTime: slot.startTime,
+                        endTime: slot.endTime,
+                        location: slot.location,
+                        type: slot.type,
+                    });
+                }
+            }
+        }
+
+        // 7. Deterministic Sorting
+        const dayOrder = {
+            'Saturday': 1,
+            'Sunday': 2,
+            'Monday': 3,
+            'Tuesday': 4,
+            'Wednesday': 5,
+            'Thursday': 6
+        };
+
+        schedule.sort((a, b) => {
+            const dayDiff = (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99);
+            if (dayDiff !== 0) return dayDiff;
+
+            const periodDiff = a.period - b.period;
+            if (periodDiff !== 0) return periodDiff;
+
+            return a.courseCode.localeCompare(b.courseCode);
+        });
+
+        res.json({
+            success: true,
+            data: {
+                student: {
+                    studentId: student.studentId,
+                    fullName: student.fullName,
+                },
+                academicTerm: {
+                    termId: term._id,
+                    name: term.name,
+                },
+                schedule: schedule,
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'get the student weekly schedule');
     }
 };
