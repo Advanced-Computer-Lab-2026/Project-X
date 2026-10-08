@@ -1,0 +1,45 @@
+import jwt from 'jsonwebtoken';
+import { getAuthConfig } from '../../config/jwt.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
+import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
+
+export async function requireAuth(req, res, next) {
+  const header = req.headers.authorization || '';
+  const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header);
+  if (!match) return res.status(401).json({ message: 'Send your login token using Authorization: Bearer <token>.' });
+
+  let payload;
+  try {
+    const { secret } = getAuthConfig();
+    payload = jwt.verify(match[1], secret, { algorithms: ['HS256'] });
+  } catch (error) {
+    if (error.name === 'JWTConfigurationError') return next(error);
+    return res.status(401).json({ message: 'Invalid or expired token. Please log in again.' });
+  }
+  const isStudent = STUDENT_ROLES.includes(payload.role);
+  if (typeof payload.id !== 'string' || !/^[a-f\d]{24}$/i.test(payload.id) ||
+      !Number.isFinite(payload.exp) || (!isStudent && !STAFF_ROLES.includes(payload.role))) {
+    return res.status(401).json({ message: 'Invalid token identity. Please log in again.' });
+  }
+
+  try {
+    const Model = isStudent ? Student : User;
+    const account = await Model.findById(payload.id).select('fullName email role accountStatus');
+    if (!account) return res.status(401).json({ message: 'Account no longer exists. Please contact an Administrator.' });
+    if (account.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
+      return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
+    }
+    const roles = isStudent ? STUDENT_ROLES : STAFF_ROLES;
+    const domain = isStudent ? /^[^\s@]+@student\.guc\.edu\.eg$/ : /^[^\s@]+@guc\.edu\.eg$/;
+    if (!roles.includes(account.role) || typeof account.email !== 'string' || !domain.test(account.email)) {
+      return res.status(403).json({ message: 'Your account role and GUC email do not match. Contact an Administrator to correct your account.' });
+    }
+    // Current database values, rather than potentially outdated role/name claims.
+    req.user = {
+      id: account._id.toString(), fullName: account.fullName,
+      email: account.email, role: account.role, accountStatus: account.accountStatus,
+    };
+    return next();
+  } catch (error) { return next(error); }
+}
