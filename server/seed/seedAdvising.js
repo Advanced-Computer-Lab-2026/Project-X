@@ -12,8 +12,8 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import Student from '../models/Student.js';
 import CourseRecord from '../models/CourseRecord.js';
-import { ROLES, ACCOUNT_STATUS } from '../src/constants/identity.js';
-import { hashPassword } from '../src/utils/password.js';
+import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
+import { hashPassword } from '../utils/password.js';
 
 dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.env') });
 

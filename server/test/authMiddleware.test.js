@@ -4,11 +4,11 @@ import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { once } from 'node:events';
-import { requireAuth } from '../src/middleware/auth.js';
-import { User } from '../src/models/User.js';
-import { Student } from '../src/models/Student.js';
-import authRoutes from '../src/routes/auth.js';
-import { errorHandler } from '../src/middleware/errorHandler.js';
+import { requireAuth } from '../middleware/auth.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
+import authRoutes from '../routes/auth.js';
+import { errorHandler } from '../middleware/errorHandler.js';
 
 const id = '64b000000000000000000001';
 const originalUserFind = User.findById;

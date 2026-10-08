@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { getAuthConfig } from '../../config/jwt.js';
+import { getAuthConfig } from '../config/jwt.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
