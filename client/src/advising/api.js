@@ -1,5 +1,5 @@
 // All data access for the advising-students module goes through this file.
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '');
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '');
 const BASE = `${API_URL}/api/advising-students`;
 
 export class ApiError extends Error {
@@ -16,7 +16,7 @@ const request = async (path, { params = {}, signal, method = 'GET', body } = {})
 
   let response;
   try {
-    const options = { method, signal };
+    const options = { method, signal, credentials: 'include' };
     if (body) {
         options.headers = { 'Content-Type': 'application/json' };
         options.body = body;
@@ -29,9 +29,10 @@ const request = async (path, { params = {}, signal, method = 'GET', body } = {})
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const error = data?.error || {};
     throw new ApiError(
-      data?.message || `The server answered with an error (${response.status}).`,
-      data?.hint || 'Please try again in a moment.',
+      error.message || data?.message || `The server answered with an error (${response.status}).`,
+      error.hint || data?.hint || 'Please try again in a moment.',
     );
   }
   return data;

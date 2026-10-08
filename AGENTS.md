@@ -51,3 +51,14 @@ This project MUST use the MERN stack as its core technology stack:
 7. When generating or modifying code, always preserve the MERN architecture unless explicitly instructed otherwise.
 
 8. Before introducing a new framework, database, ORM/ODM, backend runtime, or frontend framework, verify that it does not replace or bypass any required MERN component.
+## Additional team workflow rules
+
+### Branch safety
+- Before editing files or running commands that change the repository, check the current Git branch and working tree.
+- If the current branch is `main`, tell the user they are on `main` before making changes there.
+- Keep feature work on its feature branch and use pull requests to merge it into `main`.
+
+### API errors and user feedback
+- Every API must validate input and handle expected and unexpected errors.
+- Return a clear, consistent error response with an appropriate HTTP status; never expose secrets or stack traces to the client.
+- Show users what failed and a practical next step to correct or retry the action.

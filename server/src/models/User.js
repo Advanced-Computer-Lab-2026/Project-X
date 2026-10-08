@@ -38,6 +38,13 @@ const userSchema = new mongoose.Schema(
       enum: Object.values(ACCOUNT_STATUS),
       default: ACCOUNT_STATUS.ACTIVE,
     },
+
+    // Advisor membership is separate from account access.
+    advisingStatus: {
+      type: String,
+      enum: ['ACTIVE', 'REMOVED'],
+      default: 'REMOVED',
+    },
   },
   {
     timestamps: true,

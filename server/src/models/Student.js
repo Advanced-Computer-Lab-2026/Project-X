@@ -27,7 +27,10 @@ const studentSchema = new mongoose.Schema({
   active: { type: Boolean, required: true },
   advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   // Values are owned/calculated by scheduling, not by authentication.
-  workflowStatus: { type: String, required: true },
+  workflowStatus: { type: String, required: true, trim: true },
+  blockingStep: { type: String, default: '' },
+  advisingReason: { type: String, default: '' },
+  pendingRequestType: { type: String, default: '' },
 }, {
   timestamps: true,
   toJSON: {
