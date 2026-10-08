@@ -5,6 +5,7 @@ import {
   Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
   UserRound, Users, X,
 } from 'lucide-react';
+import AdvisingStudents from './advising/AdvisingStudents.jsx';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -141,6 +142,7 @@ function App() {
         <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Overview')}><LayoutGrid size={16}/>Overview</button>
         <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
         <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
+        <button className={section === 'Advising' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advising');setSelectedId(null);}}><GraduationCap size={16}/>Advising</button>
         <button className="nav-item disabled-nav" title="Academic setup is owned by another module"><BookOpen size={16}/>Academic</button>
       </nav>
       <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
@@ -185,6 +187,8 @@ function App() {
           <div className="advisor-panel"><div className="advisor-panel-head"><div><h3>Advising system members</h3><p>Removing a member keeps their historical actions and student records intact.</p></div><span className="member-count">{activeAdvisors.length} ACTIVE ADVISORS</span></div><div className="advisor-list">{advisors.filter((advisor) => advisor.active).map((advisor,index) => <article className="advisor-row" key={advisor.id}><div className="advisor-identity"><span className="advisor-avatar">{initials(advisor.name)}</span><span><b>{advisor.name}</b><small>{advisor.email}</small></span></div><div className="advisor-assigned"><span className="assigned-number">{students.filter((student) => student.advisor === advisor.name).length.toString().padStart(2,'0')}</span><span>ASSIGNED<br/>STUDENTS</span></div><div className="advisor-students">{students.filter((student) => student.advisor === advisor.name).slice(0,3).map((student) => <button key={student.id} className="assigned-student" onClick={() => {setSection('Students');setSelectedId(student.id);}} title={`View ${student.name}`}><span className="mini-avatar">{initials(student.name)}</span>{student.name.split(' ')[0]}</button>)}{students.filter((student) => student.advisor === advisor.name).length === 0 && <span className="table-muted">No current assignments</span>}</div><button className="remove-button" onClick={() => setConfirmRemove(advisor)}><X size={14}/>Remove</button></article>)}</div></div>
           <p className="status-disclaimer"><Mail size={14}/> Advisor email notices are queued in this demo only; delivery needs the agreed backend notification service.</p>
         </section>}
+
+        {section === 'Advising' && <AdvisingStudents/>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
       </div>
     </main>

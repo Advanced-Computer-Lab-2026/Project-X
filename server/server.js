@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import connectDB from './config/db.js';
+import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
@@ -14,6 +15,8 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', (_req, res) => {
   res.json({ success: true, data: { status: 'ok' } });
 });
+
+app.use('/api/advising-students', advisingStudentRoutes);
 
 async function startServer() {
   await connectDB();
