@@ -3,9 +3,15 @@ import {
   Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid,
   Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun,
-  UserRound, Users, X,
+  UserRound, Users, X, Calendar,
 } from 'lucide-react';
 import { createAcademicTerm as createAcademicTermRequest, createCourse as createCourseRequest, deleteCourse as deleteCourseRequest, getAcademicTerms, getCourses, importCourses as importCoursesRequest, updateAcademicTerm as updateAcademicTermRequest, updateCourse as updateCourseRequest } from './api.js';
+import BrandMark from './components/BrandMark.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import SignedInPage from './pages/SignedInPage.jsx';
+import { useAuth } from './hooks/useAuth.js';
+import AdvisingStudents from './advising/AdvisingStudents.jsx';
+import CourseOfferings from './offerings/CourseOfferings.jsx';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -17,7 +23,7 @@ const seedStudents = [
   { id:'s7', studentId:'63-02398', name:'Lina Ashraf', email:'lina.ashraf@student.guc.edu.eg', type:'Normal', major:'MET', semester:7, standing:'Good Academic Standing', advisor:'—', workflow:'Schedule Assigned', blocker:'—', updated:'2026-09-29T10:14:00', active:true, reason:'—', gpa:'3.07', courses:19, history:['Schedule assigned · 29 Sep, 10:14'] },
   { id:'s8', studentId:'62-03177', name:'Adam Hany', email:'adam.hany@student.guc.edu.eg', type:'Advising', major:'DMET', semester:5, standing:'Probation', advisor:'Dr. Noura Hassan', workflow:'Change Request Pending', blocker:'Advisor response', updated:'2026-09-28T16:39:00', active:true, reason:'More than two failed courses', gpa:'1.92', courses:22, history:['Change request submitted · 28 Sep, 16:39'] },
   { id:'s9', studentId:'65-11062', name:'Farah Magdy', email:'farah.magdy@student.guc.edu.eg', type:'Normal', major:'MET', semester:3, standing:'Good Academic Standing', advisor:'—', workflow:'Schedule Assigned', blocker:'—', updated:'2026-09-27T13:03:00', active:true, reason:'—', gpa:'3.62', courses:21, history:['Schedule assigned · 27 Sep, 13:03'] },
-  { id:'s10', studentId:'61-07420', name:'Tarek Emad', email:'t.emad@student.guc.edu.eg', type:'Advising', major:'MET', semester:8, standing:'Good Academic Standing', advisor:'Dr. Salma Adel', workflow:'Processed', blocker:'—', updated:'2026-09-26T08:30:00', active:true, reason:'Unattended courses', gpa:'2.33', courses:17, history:['Schedule processed · 26 Sep, 08:30'] },
+  // { id:'s10', studentId:'61-07420', name:'Tarek Emad', email:'t.emad@student.guc.edu.eg', type:'Advising', major:'MET', semester:8, standing:'Good Academic Standing', advisor:'Dr. Salma Adel', workflow:'Processed', blocker:'—', updated:'2026-09-26T08:30:00', active:true, reason:'Unattended courses', gpa:'2.33', courses:17, history:['Schedule processed · 26 Sep, 08:30'] },
 ];
 
 const seedAdvisors = [
@@ -56,11 +62,17 @@ const parseCsv = (text) => {
   return rows.filter((items) => items.some((item) => item.trim()));
 };
 
-function BrandMark() {
-  return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>;
+function App() {
+  return <ProtectedRoute><AuthenticatedWorkspace/></ProtectedRoute>;
 }
 
-function App() {
+function AuthenticatedWorkspace() {
+  const { user } = useAuth();
+  if (['ADMINISTRATOR', 'COORDINATOR'].includes(user.role)) return <RegistryApp key={user.id} user={user}/>;
+  return <SignedInPage/>;
+}
+
+function RegistryApp({ user }) {
   const [students, setStudents] = useState(() => {
     try { return JSON.parse(localStorage.getItem('projectx-students')) || seedStudents; } catch { return seedStudents; }
   });
@@ -70,7 +82,7 @@ function App() {
   const [academicTerms, setAcademicTerms] = useState([]);
   const [courses, setCourses] = useState([]);
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [role, setRole] = useState('Administrator');
+  const role = user.role === 'ADMINISTRATOR' ? 'Administrator' : 'Coordinator';
   const [section, setSection] = useState('Students');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({type:'All types',advisor:'All advisors',major:'All majors',semester:'All semesters',workflow:'All statuses',account:'All accounts',standing:'All standings',blocker:'All steps'});
@@ -330,9 +342,11 @@ function App() {
         <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Overview')}><LayoutGrid size={16}/>Overview</button>
         <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Students');setSelectedId(null);}}><Users size={16}/>Students</button>
         <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advisors');setSelectedId(null);}}><UserRound size={16}/>Advisors</button>
+        <button className={section === 'Advising' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Advising');setSelectedId(null);}}><GraduationCap size={16}/>Advising</button>
+        <button className={section === 'Offerings' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Offerings');setSelectedId(null);}}><Calendar size={16}/>Offerings</button>
         <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Academic');setAcademicView('Terms');setSelectedId(null);}}><BookOpen size={16}/>Academic</button>
       </nav>
-      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">H</span><span className="user-name">Hicham</span><ChevronDown size={14}/></div></div>
+      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><ChevronDown size={14}/></div></div>
     </header>
 
     <main id="home">
@@ -354,10 +368,10 @@ function App() {
           <div className="strip-note">One record.<br/><em>A complete picture.</em></div>
         </section>
 
-        {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Good morning, Hicham.</h2><p>Choose Students or Advisors to manage the records in your module.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
+        {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Welcome, {user.fullName}.</h2><p>Choose Students or Advisors to manage the records in your module.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
 
         {(section === 'Students' || section === 'Overview') && <section className="directory-section" aria-labelledby="directory-title">
-          <div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search the register, review the current workflow, and open a student's file.</p></div><div className="heading-actions"><label className="role-picker"><ShieldCheck size={14}/><span>Viewing as</span><select value={role} onChange={(event) => setRole(event.target.value)} aria-label="Preview permissions as role"><option>Administrator</option><option>Coordinator</option></select><ChevronDown size={13}/></label><button className="subtle-button" onClick={() => setToast('Export will be available when the student API is connected.')}><ArrowDownUp size={15}/>Export</button></div></div>
+          <div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search the register, review the current workflow, and open a student's file.</p></div><div className="heading-actions"><span className="role-picker"><ShieldCheck size={14}/><span>{role}</span></span><button className="subtle-button" onClick={() => setToast('Export will be available when the student API is connected.')}><ArrowDownUp size={15}/>Export</button></div></div>
           <div className="directory-panel">
             <div className="directory-toolbar"><label className="search-input"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, student ID, or GUC email" aria-label="Search students"/><kbd><Command size={11}/> K</kbd></label><div className="toolbar-side"><span className="results-count">{filteredStudents.length} <span>results</span></span><button className="filter-toggle" onClick={() => document.getElementById('filters')?.classList.toggle('expanded')}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button></div></div>
             <div className="filterbar" id="filters"><div className="filterbar-label">REFINE BY <span>{Object.values(filters).filter((value) => !value.startsWith('All ')).length || ''}</span></div>{allFilterOptions.slice(0,5).map(([key,label,options]) => <label className="filter-select-wrap" key={key}><span className="sr-only">Filter by {key}</span><select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}><option>{label}</option>{options.map((option) => <option key={option}>{option}</option>)}</select><ChevronDown size={12}/></label>)}<button className="more-filters" onClick={() => document.getElementById('extra-filters')?.classList.toggle('visible')}>More <MoreHorizontal size={15}/></button><button className="clear-filters" onClick={clearFilters}>Clear</button></div>
@@ -390,6 +404,8 @@ function App() {
           {coursesLoadError && <p className="status-disclaimer"><ShieldCheck size={14}/>{coursesLoadError}</p>}
           {role === 'Coordinator' && <p className="status-disclaimer"><ShieldCheck size={14}/>Course catalogue changes are restricted to Administrators. You are viewing this catalogue read-only.</p>}
         </section>}
+        {section === 'Advising' && <AdvisingStudents/>}
+        {section === 'Offerings' && <CourseOfferings/>}
         <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services') }><CircleHelp size={14}/>Help desk</button></footer>
       </div>
     </main>

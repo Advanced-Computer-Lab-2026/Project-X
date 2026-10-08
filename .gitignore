@@ -68,6 +68,7 @@ web_modules/
 # dotenv environment variable files
 .env
 
+requirements.xlsx
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache
@@ -135,6 +136,10 @@ dist
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Course documents (local reference only)
+CSEN704 - ACL Course Information (Project).pdf
+CSEN704 - University Scheduling System Requirements (Project).xlsx
 
 # Vite files
 vite.config.js.timestamp-*
