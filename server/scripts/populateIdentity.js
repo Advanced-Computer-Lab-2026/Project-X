@@ -1,10 +1,10 @@
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { randomInt } from 'node:crypto';
-import { User } from '../src/models/User.js';
-import { Student } from '../src/models/Student.js';
-import { ROLES, ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../src/constants/identity.js';
-import { hashPassword, comparePassword } from '../src/utils/password.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
+import { ROLES, ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
+import { hashPassword, comparePassword } from '../utils/password.js';
 
 const staff = [
   { fullName: 'Evaluation Coordinator', email: 'evaluation.coordinator@guc.edu.eg', role: ROLES.COORDINATOR },

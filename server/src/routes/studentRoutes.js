@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { Student } from '../models/Student.js';
-import { ROLES } from '../constants/identity.js';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { Student } from '../../models/Student.js';
+import { ROLES } from '../../constants/identity.js';
+import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
 router.get('/me/advisor', requireAuth, requireRoles(ROLES.ADVISING_STUDENT), async (req, res, next) => {

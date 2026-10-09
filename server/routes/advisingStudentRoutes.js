@@ -1,6 +1,6 @@
 import express from 'express';
-import { ROLES } from '../src/constants/identity.js';
-import { requireAuth, requireRoles } from '../src/middleware/auth.js';
+import { ROLES } from '../constants/identity.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
 import {
     getAdvisingStudents,
     getAdvisingStudentFilters,

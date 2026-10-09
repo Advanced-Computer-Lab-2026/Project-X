@@ -1,0 +1,194 @@
+import React, { useState } from 'react';
+import { X, BookPlus, AlertCircle } from 'lucide-react';
+import { createCourseOffering } from './api.js';
+
+export default function CreateOfferingModal({ courses = [], terms = [], staff = [], onClose, onCreated }) {
+  const [courseId, setCourseId] = useState(courses[0]?._id || '');
+  const [academicTermId, setAcademicTermId] = useState(terms[0]?._id || '');
+  const [capacity, setCapacity] = useState(60);
+  const [status, setStatus] = useState('Open');
+  const [coordinatorId, setCoordinatorId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [eligibleMajors, setEligibleMajors] = useState('');
+  const [eligibleSemesters, setEligibleSemesters] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!courseId || !academicTermId) {
+      setError('Please select both a course and an academic term.');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await createCourseOffering({
+        courseId,
+        academicTermId,
+        capacity: Number(capacity),
+        status,
+        coordinatorId: coordinatorId || null,
+        notes,
+        eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
+        eligibleSemesters: eligibleSemesters.split(',').map(s => Number(s.trim())).filter(Boolean),
+      });
+      onCreated(res.data);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to create course offering.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={{ maxWidth: '520px', width: '92%' }}>
+        <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+          <X size={17} />
+        </button>
+
+        <div className="modal-icon">
+          <BookPlus size={18} />
+        </div>
+        <div className="eyebrow">COURSE OFFERING SETUP · FR-22</div>
+        <h2>Create Course Offering</h2>
+        <p style={{ marginBottom: '1.25rem' }}>
+          Open a catalog course for registration in an academic term.
+        </p>
+
+        {error && (
+          <div className="field-hint" style={{ color: '#ef4444', marginBottom: '1rem', display: 'flex', gap: '6px' }}>
+            <AlertCircle size={15} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
+            <div>
+              <label className="field-label">Select Course</label>
+              <select
+                value={courseId}
+                onChange={(e) => setCourseId(e.target.value)}
+                required
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+              >
+                {courses.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.code} — {c.name} ({c.major}, Sem {c.recommendedSemester})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="field-label">Academic Term</label>
+              <select
+                value={academicTermId}
+                onChange={(e) => setAcademicTermId(e.target.value)}
+                required
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+              >
+                {terms.map((t) => (
+                  <option key={t._id} value={t._id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Initial Capacity</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={capacity}
+                  onChange={(e) => setCapacity(e.target.value)}
+                  required
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                />
+              </div>
+
+              <div>
+                <label className="field-label">Status</label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                >
+                  <option value="Open">Open</option>
+                  <option value="Closed">Closed</option>
+                  <option value="Draft">Draft</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="field-label">Course Coordinator</label>
+              <select
+                value={coordinatorId}
+                onChange={(e) => setCoordinatorId(e.target.value)}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+              >
+                <option value="">— Select Coordinator (Optional) —</option>
+                {staff.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.fullName || s.email} ({s.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Eligible Majors (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleMajors}
+                  onChange={(e) => setEligibleMajors(e.target.value)}
+                  placeholder="e.g. CS, IT"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                />
+              </div>
+
+              <div>
+                <label className="field-label">Eligible Semesters (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleSemesters}
+                  onChange={(e) => setEligibleSemesters(e.target.value)}
+                  placeholder="e.g. 1, 2, 3"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="field-label">Notes</label>
+              <textarea
+                rows="2"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Optional notes or prerequisites..."
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button type="button" className="subtle-button" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={loading}>
+              {loading ? 'Creating...' : 'Create Offering'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
-import { Student } from '../models/Student.js';
-import { ActivityEvent } from '../models/ActivityEvent.js';
-import { ACCOUNT_STATUS, ROLES } from '../constants/identity.js';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { Student } from '../../models/Student.js';
+import { ActivityEvent } from '../../models/ActivityEvent.js';
+import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
+import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
 router.use(requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR));
@@ -54,7 +54,7 @@ router.get('/students', async (req, res, next) => {
       Student.find(filter).populate('advisor', 'fullName email advisingStatus accountStatus role').sort({ fullName: 1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
       Student.countDocuments(filter), Student.distinct('type'), Student.distinct('advisor'), Student.distinct('major'), Student.distinct('semester'), Student.distinct('standing'), Student.distinct('workflowStatus'), Student.distinct('blockingStep'), Student.distinct('accountStatus'),
     ]);
-    const advisorDocs = await (await import('../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean();
+    const advisorDocs = await (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean();
     const facets = {
       types: types.filter(Boolean).sort(), advisors: [...advisorDocs.map((a) => ({ id: String(a._id), fullName: a.fullName })), { id: 'unassigned', fullName: 'Unassigned' }],
       majors: majors.filter(Boolean).sort(), semesters: semesters.filter((n) => Number.isFinite(n)).sort((a, b) => a - b),

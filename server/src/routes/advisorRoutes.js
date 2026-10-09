@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
-import { User } from '../models/User.js';
-import { Student } from '../models/Student.js';
-import { ActivityEvent } from '../models/ActivityEvent.js';
-import { ACCOUNT_STATUS, ROLES } from '../constants/identity.js';
+import { User } from '../../models/User.js';
+import { Student } from '../../models/Student.js';
+import { ActivityEvent } from '../../models/ActivityEvent.js';
+import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { notifyAdvisorMembership } from '../services/advisorEmail.js';
-import { requireAuth, requireRoles } from '../middleware/auth.js';
+import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
 router.use(requireAuth, requireRoles(ROLES.COORDINATOR));

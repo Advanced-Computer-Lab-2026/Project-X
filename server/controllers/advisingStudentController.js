@@ -7,7 +7,7 @@ import Student, {
 } from '../models/Student.js';
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
-import { ROLES, ACCOUNT_STATUS } from '../src/constants/identity.js';
+import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
 const ADVISOR_FIELDS = 'fullName email accountStatus';

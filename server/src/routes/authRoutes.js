@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { User } from '../models/User.js';
-import { Student } from '../models/Student.js';
-import { Session } from '../models/Session.js';
-import { ACCOUNT_STATUS } from '../constants/identity.js';
+import { User } from '../../models/User.js';
+import { Student } from '../../models/Student.js';
+import { Session } from '../../models/Session.js';
+import { ACCOUNT_STATUS } from '../../constants/identity.js';
 import { comparePassword } from '../utils/password.js';
-import { clearLoginCookie, createLoginSession, requireAuth, SESSION_COOKIE, tokenHashForCookie } from '../middleware/auth.js';
+import { clearLoginCookie, createLoginSession, requireAuth, SESSION_COOKIE, tokenHashForCookie } from '../../middleware/auth.js';
 
 const router = Router();
 const publicIdentity = (identity, identityType) => ({
