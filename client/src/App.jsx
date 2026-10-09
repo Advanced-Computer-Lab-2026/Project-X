@@ -12,6 +12,7 @@ import SignedInPage from './pages/SignedInPage.jsx';
 import { useAuth } from './hooks/useAuth.js';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
+import AdvisingDetails from './advising/AdvisingDetails.jsx';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -68,7 +69,31 @@ function App() {
 
 function AuthenticatedWorkspace() {
   const { user } = useAuth();
-  if (['ADMINISTRATOR', 'COORDINATOR'].includes(user.role)) return <RegistryApp key={user.id} user={user}/>;
+  
+  // 1. Allow Advisors into the Registry/Staff Portal
+  if (['ADMINISTRATOR', 'COORDINATOR', 'ADVISOR'].includes(user.role)) {
+      return <RegistryApp key={user.id} user={user}/>;
+  }
+
+  // 2. Route Advising Students directly to the details page we built
+  if (user.role === 'ADVISING_STUDENT') {
+      return (
+        <div className="app">
+          <header className="topbar">
+             <BrandMark />
+             <div className="header-actions">
+               <span className="user-name">{user.fullName}</span>
+             </div>
+          </header>
+          <main className="portal-content" style={{ marginTop: '40px' }}>
+             {/* user.id is passed to load their specific academic data */}
+             <AdvisingDetails studentId={user.id} onBack={() => window.location.reload()} />
+          </main>
+        </div>
+      );
+  }
+
+  // Normal students stay on the placeholder until their module is built
   return <SignedInPage/>;
 }
 
