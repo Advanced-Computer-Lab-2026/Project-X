@@ -5,6 +5,7 @@ import { readTargetAcademicTermId, saveTargetAcademicTermId } from './academicTe
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
 import AdvisingDetails from './advising/AdvisingDetails.jsx';
+
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
 const timeLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '';
@@ -21,103 +22,8 @@ function LoginScreen({ onLogin }) {
 }
 
 function App() {
-  return <ProtectedRoute><AuthenticatedWorkspace/></ProtectedRoute>;
-}
-
-function AuthenticatedWorkspace() {
-  const { user } = useAuth();
-  
-  // Staff Portal
-  if (['ADMINISTRATOR', 'COORDINATOR', 'ADVISOR'].includes(user.role)) {
-      return <RegistryApp key={user.id} user={user}/>;
-  }
-  
-  // Student Portal
-  if (user.role === 'ADVISING_STUDENT') {
-      return <StudentApp key={user.id} user={user}/>;
-  }
-
-  return <SignedInPage/>;
-}
-
-function StudentApp({ user }) {
-  const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [scrolled, setScrolled] = useState(0);
-  const [activeTab, setActiveTab] = useState('overview'); // <-- Tab state lifted to App
-
-  useEffect(() => { 
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light'; 
-      localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); 
-  }, [dark]);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  return (
-    <div className={`app ${dark ? 'dark' : ''}`}>
-      <header className="topbar">
-        <a className="brand" href="#home" aria-label="Project-X campus registry home">
-            <BrandMark/>
-            <span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span>
-        </a>
-        <nav className="main-nav" aria-label="Main navigation">
-          {/* Tabs moved to the top bar using native visual consistency */}
-          <button className={activeTab === 'overview' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('overview')}><LayoutGrid size={16}/>Overview</button>
-          <button className={activeTab === 'history' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('history')}><BookOpen size={16}/>History</button>
-          <button className={activeTab === 'transcript' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('transcript')}><GraduationCap size={16}/>Transcript</button>
-          <button className={activeTab === 'preferences' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('preferences')}><SlidersHorizontal size={16}/>Preferences</button>
-        </nav>
-        <div className="header-actions">
-          <span className="term-chip"><span className="online-dot"/>Winter 2026</span>
-          <button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>
-              {dark ? <Sun size={17}/> : <Moon size={17}/>}
-          </button>
-          <button className="icon-button" aria-label="Notifications">
-              <Bell size={17}/><i className="notification-dot"/>
-          </button>
-          <div className="user-menu">
-              <span className="user-avatar">{initials(user.fullName)}</span>
-              <span className="user-name">{user.fullName}</span>
-              <ChevronDown size={14}/>
-          </div>
-        </div>
-      </header>
-
-      <main id="home">
-        <section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{'--parallax':`${Math.min(scrolled*.16,70)}px`}}>
-          <div className="hero-grain"/><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/>
-          <div className="hero-inner">
-            <div className="breadcrumb"><span>STUDENT SERVICES</span><i>/</i><span>MY RECORD</span></div>
-            <div className="hero-copy">
-              <div className="hero-kicker"><span className="kicker-line"/>A campus in motion · Fall 2026</div>
-              <h1>Your university.<br/><em>Your next step.</em></h1>
-              <p>Review your academic history, transcript, and manage your scheduling preferences.</p>
-            </div>
-          </div>
-          <div className="hero-bottom"><span>STUDENT PORTAL</span><span>31° 26′ N · 30° 01′ E</span></div>
-        </section>
-
-        <div className="portal-content" style={{ marginTop: '30px' }}>
-          {/* Pass the activeTab down, and tell the component to hide its internal pill tabs */}
-          <AdvisingDetails studentId={user.id} onBack={null} activeTab={activeTab} hideInternalTabs={true} />
-        </div>
-      </main>
-    </div>
-  );
-}
-
-function RegistryApp({ user }) {
-  const [students, setStudents] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('projectx-students')) || seedStudents; } catch { return seedStudents; }
-  });
-  const [advisors, setAdvisors] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('projectx-advisors')) || seedAdvisors; } catch { return seedAdvisors; }
-  });
-  const [academicTerms, setAcademicTerms] = useState([]);
-  const [courses, setCourses] = useState([]);
+  const [user, setUser] = useState(null), [authLoading, setAuthLoading] = useState(true);
+  const [academicTerms, setAcademicTerms] = useState([]), [targetTermId, setTargetTermId] = useState(''), [termsLoading, setTermsLoading] = useState(false), [termsError, setTermsError] = useState('');
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
   const [section, setSection] = useState('Students'), [studentView, setStudentView] = useState('directory'), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
   const [advisors, setAdvisors] = useState([]), [myAdvisor, setMyAdvisor] = useState(null), [query, setQuery] = useState('');
@@ -236,6 +142,7 @@ function RegistryApp({ user }) {
         <p className="status-disclaimer"><Mail size={14}/> Email delivery requires SMTP settings in the local server environment; the API reports whether each notice was sent.</p></section>}
       <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services')}><CircleHelp size={14}/>Help desk</button></footer></div></main>}
 
+    {user.role === 'ADVISING_STUDENT' && <div className="portal-content"><AdvisingDetails self/></div>}
     {user.role === 'ADVISING_STUDENT' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">ADVISING STUDENT · FR-15</div><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
     {!isDirectoryRole(user.role) && user.role !== 'ADVISING_STUDENT' && user.role !== 'ADVISOR' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
