@@ -5,8 +5,15 @@ import { updateOfferingSlots } from './api.js';
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
 const PERIODS = [1, 2, 3, 4, 5];
+const SLOT_TIMES = {
+  1: { start: '08:15', end: '09:45' },
+  2: { start: '10:00', end: '11:30' },
+  3: { start: '11:45', end: '13:15' },
+  4: { start: '13:45', end: '15:15' },
+  5: { start: '15:45', end: '17:15' },
+};
 
-export default function SlotManagerModal({ offering, onClose, onSaved }) {
+export default function SlotManagerModal({ offering, staff = [], onClose, onSaved }) {
   const [capacity, setCapacity] = useState(offering.capacity || 60);
   const [slots, setSlots] = useState(offering.scheduleSlots || []);
   const [loading, setLoading] = useState(false);
@@ -32,10 +39,15 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
 
   const updateSlot = (index, field, value) => {
     const updated = [...slots];
-    updated[index] = {
-      ...updated[index],
-      [field]: field === 'period' || field === 'capacity' ? Number(value) : value,
-    };
+    const updates = { [field]: field === 'period' || field === 'capacity' ? Number(value) : value };
+    if (field === 'period') {
+      const p = Number(value);
+      if (SLOT_TIMES[p]) {
+        updates.startTime = SLOT_TIMES[p].start;
+        updates.endTime = SLOT_TIMES[p].end;
+      }
+    }
+    updated[index] = { ...updated[index], ...updates };
     setSlots(updated);
   };
 
@@ -101,7 +113,7 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                 width: '100px',
                 padding: '6px 10px',
                 background: 'var(--bg-main)',
-                border: '1px solid var(--border-color)',
+                border: '1px solid #cbd5e1',
                 borderRadius: '6px',
                 color: 'inherit',
               }}
@@ -131,19 +143,19 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                   key={index}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '90px 90px 80px 75px 75px 85px 65px 1fr 65px 60px 34px',
+                    gridTemplateColumns: '95px 95px 145px 85px 75px 1fr 65px 60px 34px',
                     gap: '6px',
                     alignItems: 'center',
                     background: 'var(--surface-subtle)',
                     padding: '8px 10px',
                     borderRadius: '6px',
-                    border: '1px solid var(--border-color)',
+                    border: '1px solid #cbd5e1',
                   }}
                 >
                   <select
                     value={slot.type}
                     onChange={(e) => updateSlot(index, 'type', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {TYPES.map((t) => (
                       <option key={t} value={t}>{t}</option>
@@ -153,7 +165,7 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                   <select
                     value={slot.day}
                     onChange={(e) => updateSlot(index, 'day', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {DAYS.map((d) => (
                       <option key={d} value={d}>{d}</option>
@@ -163,28 +175,12 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                   <select
                     value={slot.period}
                     onChange={(e) => updateSlot(index, 'period', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {PERIODS.map((p) => (
-                      <option key={p} value={p}>Slot {p}</option>
+                      <option key={p} value={p}>Slot {p} ({SLOT_TIMES[p].start}-{SLOT_TIMES[p].end})</option>
                     ))}
                   </select>
-
-                  <input
-                    type="time"
-                    value={slot.startTime || ''}
-                    onChange={(e) => updateSlot(index, 'startTime', e.target.value)}
-                    title="Start Time"
-                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}
-                  />
-
-                  <input
-                    type="time"
-                    value={slot.endTime || ''}
-                    onChange={(e) => updateSlot(index, 'endTime', e.target.value)}
-                    title="End Time"
-                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)', fontSize: '0.8rem' }}
-                  />
 
                   <input
                     type="text"
@@ -193,7 +189,7 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                     onChange={(e) => updateSlot(index, 'location', e.target.value)}
                     title="Room / Lab / Hall"
                     required
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
                   <input
@@ -202,16 +198,20 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                     value={slot.group || ''}
                     onChange={(e) => updateSlot(index, 'group', e.target.value)}
                     title="Group (e.g. T11, All)"
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
-                  <input
-                    type="text"
-                    placeholder="Instructor / TA"
+                  <select
                     value={slot.instructor || ''}
                     onChange={(e) => updateSlot(index, 'instructor', e.target.value)}
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
-                  />
+                    title="Instructor / TA"
+                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  >
+                    <option value="">— Instructor —</option>
+                    {staff.map(s => (
+                      <option key={s._id} value={s.fullName || s.email}>{s.fullName || s.email}</option>
+                    ))}
+                  </select>
 
                   <input
                     type="number"
@@ -219,7 +219,7 @@ export default function SlotManagerModal({ offering, onClose, onSaved }) {
                     value={slot.capacity || 30}
                     onChange={(e) => updateSlot(index, 'capacity', e.target.value)}
                     title="Slot Capacity"
-                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
                   <div style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 500, color: (slot.capacity || 30) - (slot.enrolledCount || 0) < 5 ? '#ef4444' : 'inherit' }} title="Remaining Capacity">
