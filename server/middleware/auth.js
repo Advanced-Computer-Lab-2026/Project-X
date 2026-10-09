@@ -25,7 +25,7 @@ export async function requireAuth(req, res, next) {
 
   try {
     const Model = isStudent ? Student : User;
-    const account = await Model.findById(payload.id).select('fullName email role accountStatus');
+    const account = await Model.findById(payload.id).select('fullName email role accountStatus advisingStatus');
     if (!account) return res.status(401).json({ message: 'Account no longer exists. Please contact an Administrator.' });
     if (account.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
       return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
@@ -39,9 +39,27 @@ export async function requireAuth(req, res, next) {
     req.user = {
       id: account._id.toString(), fullName: account.fullName,
       email: account.email, role: account.role, accountStatus: account.accountStatus,
+      advisingStatus: account.advisingStatus,
     };
+    req.auth = { id: req.user.id, role: req.user.role, advisingStatus: req.user.advisingStatus, identity: req.user, identityType: isStudent ? 'Student' : 'User' };
     return next();
   } catch (error) { return next(error); }
 }
 
 export const requireRoles = (...roles) => (req,res,next) => { if(!req.auth||!roles.includes(req.auth.role)) return res.status(403).json({success:false,error:{code:'FORBIDDEN',message:'You do not have permission to perform this action.',hint:'Sign in with an account that has the required role.'}}); return next(); };
+
+export const requireAdvisingMembership = (req, res, next) => {
+  // Older advisor documents have no membership field and remain active. New or
+  // explicitly removed advisors must be active members to access advising work.
+  if (req.auth?.role === 'ADVISOR' && req.auth.advisingStatus === 'REMOVED') {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADVISOR_MEMBERSHIP_REMOVED',
+        message: 'Your advising-system membership is inactive.',
+        hint: 'Ask the Coordinator to add you back to the advising system.',
+      },
+    });
+  }
+  return next();
+};
