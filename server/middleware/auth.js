@@ -4,6 +4,7 @@ import { RevokedToken } from '../models/RevokedToken.js';
 import { getAuthConfig } from '../config/jwt.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
+import { isAllowedIdentityEmail } from '../config/identityEmail.js';
 import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
 
 export async function requireAuth(req, res, next) {
@@ -44,8 +45,7 @@ export async function requireAuth(req, res, next) {
       return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
     }
     const roles = isStudent ? STUDENT_ROLES : STAFF_ROLES;
-    const domain = isStudent ? /^[^\s@]+@student\.guc\.edu\.eg$/ : /^[^\s@]+@guc\.edu\.eg$/;
-    if (!roles.includes(account.role) || typeof account.email !== 'string' || !domain.test(account.email)) {
+    if (!roles.includes(account.role) || !isAllowedIdentityEmail(account.email, isStudent, account.role)) {
       return res.status(403).json({ message: 'Your account role and GUC email do not match. Contact an Administrator to correct your account.' });
     }
     // Current database values, rather than potentially outdated role/name claims.

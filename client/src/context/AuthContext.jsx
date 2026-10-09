@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useEffect, useState } from 'react';
-import { api } from '../api.js';
+import { api, onSessionInvalid } from '../api.js';
 
 export const AuthContext = createContext(null);
 
@@ -17,6 +17,14 @@ export function AuthProvider({ children }) {
     setLoading(false);
     setSessionToken(null);
   }, []);
+
+  useEffect(() => onSessionInvalid((token) => {
+    // A delayed response from an older login must not clear a newer session.
+    if (localStorage.getItem('token') !== token) return;
+    localStorage.removeItem('token');
+    clearSession();
+    setError('Your session is no longer valid. Please sign in again.');
+  }), [clearSession]);
 
   useEffect(() => {
     function syncSession(event) {

@@ -5,6 +5,8 @@ import { getAuthConfig } from '../config/jwt.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { comparePassword } from '../utils/password.js';
+import { readProfileScheduleStatus, ProfileScheduleError } from '../services/profileScheduleStatus.js';
+import { isStudentEmail, isLoginEmail, isAllowedIdentityEmail } from '../config/identityEmail.js';
 import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
 
 // POST /api/auth/login
@@ -13,7 +15,7 @@ export async function login(req, res, next) {
     const { value, error } = validateLoginInput(req.body);
     if (error) return res.status(400).json({ message: error });
 
-    const isStudent = value.email.endsWith('@student.guc.edu.eg');
+    const isStudent = isStudentEmail(value.email);
     const Model = isStudent ? Student : User;
     const account = await Model.findOne({ email: value.email }).select('+passwordHash');
     if (!account) {
@@ -27,10 +29,8 @@ export async function login(req, res, next) {
       return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
     }
     const allowedRoles = isStudent ? STUDENT_ROLES : STAFF_ROLES;
-    const expectedDomain = isStudent ? 'student.guc.edu.eg' : 'guc.edu.eg';
-    const parts = typeof account.email === 'string' ? account.email.split('@') : [];
-    if (!allowedRoles.includes(account.role) || parts.length !== 2 ||
-        !/^[^\s@]+$/.test(parts[0]) || parts[1] !== expectedDomain || account.email !== value.email) {
+    if (!allowedRoles.includes(account.role) ||
+        !isAllowedIdentityEmail(account.email, isStudent, account.role) || account.email !== value.email) {
       return res.status(403).json({ message: 'Your account role and GUC email do not match. Contact an Administrator to correct your account.' });
     }
 
@@ -92,6 +92,7 @@ export async function profile(req, res, next) {
     if (student.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
       return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
     }
+    const scheduleStatus = await readProfileScheduleStatus(student, req.query.academicTermId);
     return res.json({ user: {
       ...publicUser(student),
       studentId: student.studentId,
@@ -100,9 +101,14 @@ export async function profile(req, res, next) {
       semester: student.semester,
       standing: student.standing,
       advisor: student.advisor ? { fullName: student.advisor.fullName, email: student.advisor.email } : null,
-      workflowStatus: student.workflowStatus,
+      ...scheduleStatus,
     } });
-  } catch (error) { return next(error); }
+  } catch (error) {
+    if (error instanceof ProfileScheduleError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return next(error);
+  }
 }
 
 // Same validation -> lookup -> comparison structure as the reference, without a new validation package.
@@ -112,7 +118,7 @@ function validateLoginInput(body) {
     return { error: 'Enter your GUC email and password as text.' };
   }
   const normalizedEmail = email.trim().toLowerCase();
-  if (!/^[^\s@]+@(student\.guc\.edu\.eg|guc\.edu\.eg)$/.test(normalizedEmail)) {
+  if (!isLoginEmail(normalizedEmail)) {
     return { error: 'Use your GUC email: @student.guc.edu.eg for students or @guc.edu.eg for staff.' };
   }
   return { value: { email: normalizedEmail, password } };

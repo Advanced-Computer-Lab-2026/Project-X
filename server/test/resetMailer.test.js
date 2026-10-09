@@ -6,6 +6,7 @@ import { resetMailer } from '../services/resetMailer.js';
 import { getPasswordResetConfig } from '../config/passwordReset.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
+import { buildPasswordResetEmail } from '../services/passwordResetEmail.js';
 
 // Disposable local SMTP sink: captures mail in memory; no external recipients,
 // credentials, shared database writes or logged OTPs.
@@ -44,7 +45,25 @@ test('SMTP sink receives a one-time code and expiry instruction through Nodemail
     assert.match(read(), /123456/); assert.match(read(), /10 minutes/);
     assert.match(read(), /Subject: Project-X password reset code/);
     assert.match(read(), /To: owner@student.guc.edu.eg/);
+    assert.match(read(), /multipart\/alternative/);
+    assert.match(read(), /text\/plain/);
+    assert.match(read(), /text\/html/);
   });
+});
+
+test('reset email has matching HTML/text instructions and rejects invalid code content', () => {
+  const message = buildPasswordResetEmail('012345');
+  for (const body of [message.text, message.html]) {
+    assert.match(body, /012345/);
+    assert.match(body, /10 minutes/);
+    assert.match(body, /newest code/);
+    assert.match(body, /password will stay unchanged/);
+    assert.match(body, /Keep this code private/);
+  }
+  assert.ok(!message.html.includes('https://'), 'No external tracking assets or unconfigured links');
+  for (const invalid of ['<script>', '12345', 123456, '123456\n']) {
+    assert.throws(() => buildPasswordResetEmail(invalid));
+  }
 });
 
 test('SMTP recipient rejection is a delivery failure', async () => {

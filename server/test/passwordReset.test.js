@@ -70,6 +70,40 @@ async function addAccount(role = 'ADVISOR', extra = {}) {
 }
 const newPassword = ' New Password 123 ';
 
+test('verify rejects wrong codes and a correct fifth check can reset once with its proof', async () => {
+  const account = await addAccount();
+  await invoke(handlers.request, { email: account.email });
+  const otp = sent[0].otp;
+  const wrong = otp === '000000' ? '111111' : '000000';
+  for (let index = 0; index < 4; index++) {
+    const res = await invoke(handlers.verify, { email: account.email, otp: wrong });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.verificationToken, undefined);
+  }
+  const verified = await invoke(handlers.verify, { email: account.email, otp });
+  assert.equal(verified.statusCode, 200);
+  assert.equal(account.passwordReset.attempts, 5);
+  assert.equal(await comparePassword('Old Password 123', account.passwordHash), true);
+  const body = { email: account.email, otp, verificationToken: verified.body.verificationToken, newPassword };
+  assert.equal((await invoke(handlers.confirm, body)).statusCode, 200);
+  assert.equal((await invoke(handlers.confirm, body)).statusCode, 400);
+});
+
+test('verification proof cannot survive resend, expiry, tampering or an email change', async () => {
+  const account = await addAccount();
+  await invoke(handlers.request, { email: account.email });
+  const otp = sent[0].otp;
+  const verified = await invoke(handlers.verify, { email: account.email, otp });
+  const body = { email: account.email, otp, verificationToken: verified.body.verificationToken, newPassword };
+  assert.equal((await invoke(handlers.confirm, { ...body, verificationToken: body.verificationToken + 'x' })).statusCode, 400);
+  assert.equal((await invoke(handlers.confirm, { ...body, email: 'other@guc.edu.eg' })).statusCode, 400);
+  time = new Date(time.getTime() + 600000);
+  assert.equal((await invoke(handlers.confirm, body)).statusCode, 400);
+  await invoke(handlers.request, { email: account.email });
+  assert.equal((await invoke(handlers.confirm, body)).statusCode, 400);
+  assert.equal(await comparePassword('Old Password 123', account.passwordHash), true);
+});
+
 beforeEach(() => {
   records = { User: [], Student: [] }; counters = new Map(); sent = []; time = new Date('2026-10-09T12:00:00Z'); failMail = false; failWrite = false;
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';
@@ -101,6 +135,21 @@ beforeEach(() => {
   handlers = createPasswordResetHandlers({ now: () => new Date(time) });
 });
 afterEach(() => { while (restorations.length) restorations.pop()(); });
+
+test('personal Gmail identities cannot login, authenticate or request and confirm resets', async () => {
+  for (const email of ['alyallam708@gmail.com', 'rasha33abbas@gmail.com']) {
+    await addAccount('NORMAL_STUDENT', { email });
+    assert.equal((await invoke(login, { email, password: 'Old Password 123' })).statusCode, 400);
+    assert.equal((await invoke(handlers.request, { email })).statusCode, 400);
+    assert.equal((await invoke(handlers.confirm, { email, otp: '123456', newPassword })).statusCode, 400);
+    const token = jwt.sign({ id, role: 'NORMAL_STUDENT' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const blocked = response();
+    await requireAuth({ headers: { authorization: `Bearer ${token}` } }, blocked, () => assert.fail('Personal email token accepted'));
+    assert.equal(blocked.statusCode, 403);
+    records.Student.length = 0;
+  }
+  assert.equal(sent.length, 0);
+});
 
 test('request normalizes emails, hides account eligibility and stores only a keyed challenge', async () => {
   const account = await addAccount();

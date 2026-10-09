@@ -7,17 +7,33 @@ import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { RevokedToken } from '../models/RevokedToken.js';
+import AcademicTerm from '../models/AcademicTerm.js';
+import StudentSchedule from '../models/StudentSchedule.js';
 import authRoutes from '../routes/auth.js';
 import { errorHandler } from '../middleware/errorHandler.js';
 
 const id = '64b000000000000000000001';
 const otherId = '64b000000000000000000002';
-const originals = [User.findById, Student.findById, RevokedToken.exists];
+const originals = [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne];
 before(() => {
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRES_IN = '1h';
 });
-afterEach(() => { [User.findById, Student.findById, RevokedToken.exists] = originals; });
+afterEach(() => { [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne] = originals; });
+
+function stubTerm({ missing = false, fail = false, assigned = false } = {}) {
+  AcademicTerm.findById = (target) => {
+    assert.equal(target, otherId);
+    return { select: () => ({ lean: async () => {
+      if (fail) throw new Error('private term database error');
+      return missing ? null : { _id: otherId, name: 'Winter' };
+    } }) };
+  };
+  StudentSchedule.findOne = (filter) => {
+    assert.deepEqual(filter, { student: id, academicTerm: otherId });
+    return { select: () => ({ lean: async () => assigned ? { _id: otherId } : null }) };
+  };
+}
 
 async function withServer(run) {
   const app = express();
@@ -73,7 +89,7 @@ test('profile is protected, current, self-only and safe for all five roles; me s
       const common = { id, fullName: account.fullName, email: account.email, role };
       const expected = role.endsWith('_STUDENT') ? { ...common, studentId: account.studentId,
         type: account.type, major: account.major, semester: account.semester, standing: account.standing,
-        advisor: { fullName: 'Assigned Advisor', email: 'advisor@guc.edu.eg' }, workflowStatus: account.workflowStatus } : common;
+        advisor: { fullName: 'Assigned Advisor', email: 'advisor@guc.edu.eg' }, workflowStatus: null, academicTerm: null } : common;
       assert.deepEqual(await response.json(), { user: expected });
       assert.deepEqual(await (await fetch(`${base}/me`, { headers: headers(role) })).json(), { user: common });
       assert.equal((await fetch(`${base}/profile/${otherId}`, { headers: headers(role) })).status, 404);
@@ -85,13 +101,51 @@ test('profile is protected, current, self-only and safe for all five roles; me s
 test('student profile supports absent advisor and reads changed academic/workflow values', async () => {
   await withServer(async (base) => {
     const account = stubAccount('ADVISING_STUDENT');
-    const get = async () => (await (await fetch(`${base}/profile`, { headers: headers(account.role) })).json()).user;
+    stubTerm();
+    const get = async () => (await (await fetch(`${base}/profile?academicTermId=${otherId}`, { headers: headers(account.role) })).json()).user;
     assert.equal((await get()).advisor, null);
     account.semester = 7;
     account.workflowStatus = 'Ready for Student Review';
     const updated = await get();
     assert.equal(updated.semester, 7);
     assert.equal(updated.workflowStatus, 'Ready for Student Review');
+  });
+});
+
+test('profile reads selected-term assignment only for the authenticated student', async () => {
+  await withServer(async (base) => {
+    const account = stubAccount('NORMAL_STUDENT');
+    stubTerm({ assigned: true });
+    const url = `${base}/profile?academicTermId=${otherId}&studentId=${otherId}&id=${otherId}`;
+    const get = async () => (await (await fetch(url, { headers: headers(account.role) })).json()).user;
+    const assigned = await get();
+    assert.equal(assigned.id, id);
+    assert.equal(assigned.workflowStatus, 'Schedule Assigned');
+    assert.deepEqual(assigned.academicTerm, { id: otherId, name: 'Winter' });
+    account.workflowStatus = 'Schedule Assigned';
+    stubTerm();
+    assert.equal((await get()).workflowStatus, null);
+  });
+});
+
+test('profile validates supplied terms, ignores them for staff, and hides database errors', async () => {
+  await withServer(async (base) => {
+    stubAccount('NORMAL_STUDENT');
+    for (const query of ['academicTermId=', 'academicTermId=invalid', `academicTermId=${otherId}&academicTermId=${id}`]) {
+      const response = await fetch(`${base}/profile?${query}`, { headers: headers('NORMAL_STUDENT') });
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).message, /Choose a term/);
+    }
+    stubTerm({ missing: true });
+    const url = `${base}/profile?academicTermId=${otherId}`;
+    assert.equal((await fetch(url, { headers: headers('NORMAL_STUDENT') })).status, 404);
+    stubTerm({ fail: true });
+    const response = await fetch(url, { headers: headers('NORMAL_STUDENT') });
+    assert.equal(response.status, 500);
+    assert.ok(!JSON.stringify(await response.json()).includes('private term database error'));
+    stubAccount('ADVISOR');
+    AcademicTerm.findById = () => assert.fail('Staff profiles must not query academic terms');
+    assert.equal((await fetch(url, { headers: headers('ADVISOR') })).status, 200);
   });
 });
 

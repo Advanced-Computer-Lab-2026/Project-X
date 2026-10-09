@@ -1,4 +1,5 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { ResetRateLimit } from '../models/ResetRateLimit.js';
@@ -6,6 +7,7 @@ import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identit
 import { hashPassword } from '../utils/password.js';
 import { getPasswordResetConfig } from '../config/passwordReset.js';
 import { resetMailer } from '../services/resetMailer.js';
+import { isLoginEmail, isStudentEmail } from '../config/identityEmail.js';
 
 const MINUTE = 60000;
 const ACK = 'If this is an eligible active GUC account, a reset code will be sent. Check your inbox and spam folder. If no code arrives, wait at least 60 seconds before trying again.';
@@ -13,12 +15,13 @@ const INVALID = 'The reset code is invalid, expired, already used, or has reache
 function parseEmail(value) {
   if (typeof value !== 'string') return null;
   const email = value.trim().toLowerCase();
-  return email.length <= 254 && /^[^\s@]+@(student\.guc\.edu\.eg|guc\.edu\.eg)$/.test(email) ? email : null;
+  return email.length <= 254 && isLoginEmail(email) ? email : null;
 }
 function accountFor(email) {
-  const student = email.endsWith('@student.guc.edu.eg');
+  const student = isStudentEmail(email);
   return { Model: student ? Student : User,
-    filter: { email, accountStatus: ACCOUNT_STATUS.ACTIVE, role: { $in: student ? STUDENT_ROLES : STAFF_ROLES } } };
+    filter: { email, accountStatus: ACCOUNT_STATUS.ACTIVE,
+      role: { $in: student ? STUDENT_ROLES : STAFF_ROLES } } };
 }
 export function otpDigest(secret, email, challengeId, otp) {
   return createHmac('sha256', secret).update(JSON.stringify([email, challengeId, otp])).digest('hex');
@@ -82,19 +85,28 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
     }
   }
 
-  async function confirm(req, res, next) {
+  async function verify(req, res, next) { return confirm(req, res, next, true); }
+
+  async function confirm(req, res, next, verificationOnly = false) {
     try {
       res.set('Cache-Control', 'no-store');
       const email = parseEmail(req.body?.email);
-      const { otp, newPassword } = req.body || {};
+      const { otp, newPassword, verificationToken } = req.body || {};
       if (!email || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) {
         return fail(res, 400, 'Enter your GUC email and the six-digit code from your email.');
       }
       // bcrypt only uses the first 72 bytes. Do not silently truncate passwords.
-      if (typeof newPassword !== 'string' || newPassword.length < 12 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      if (!verificationOnly && (typeof newPassword !== 'string' || newPassword.length < 12 || Buffer.byteLength(newPassword, 'utf8') > 72)) {
         return fail(res, 400, 'Use a password of at least 12 characters and at most 72 UTF-8 bytes. Spaces are preserved.');
       }
       const config = getConfig();
+      let proof;
+      if (!verificationOnly && verificationToken !== undefined) {
+        try {
+          proof = jwt.verify(verificationToken, config.secret, { algorithms: ['HS256'], clockTimestamp: Math.floor(now().getTime() / 1000) });
+          if (proof.purpose !== 'password-reset' || proof.email !== email || typeof proof.challengeId !== 'string') return fail(res, 400, INVALID);
+        } catch { return fail(res, 400, INVALID); }
+      }
       const time = now();
       if (await limited('confirm-ip', req.ip, 100, 10 * MINUTE, time, config.secret)) {
         res.set('Retry-After', String(Math.ceil((10 * MINUTE - time.getTime() % (10 * MINUTE)) / 1000)));
@@ -104,14 +116,24 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
       const activeChallenge = { ...filter, 'passwordReset.delivered': true,
         'passwordReset.consumedAt': null, 'passwordReset.expiresAt': { $gt: time } };
       // Reserve an attempt atomically, before comparing; concurrent requests cannot bypass five attempts.
-      const account = await Model.findOneAndUpdate({ ...activeChallenge, 'passwordReset.attempts': { $lt: 5 } },
-        { $inc: { 'passwordReset.attempts': 1 } }, { new: true }).select('+passwordReset authVersion');
+      const account = proof
+        ? await Model.findOne({ ...activeChallenge, _id: proof.id,
+          'passwordReset.challengeId': proof.challengeId, 'passwordReset.attempts': { $lte: 5 } }).select('+passwordReset authVersion')
+        : await Model.findOneAndUpdate({ ...activeChallenge, 'passwordReset.attempts': { $lt: 5 } },
+          { $inc: { 'passwordReset.attempts': 1 } }, { new: true }).select('+passwordReset authVersion');
       if (!account) return fail(res, 400, INVALID);
       const challenge = account.passwordReset;
       const digest = otpDigest(config.secret, email, challenge.challengeId, otp);
       const stored = Buffer.from(challenge.digest, 'hex');
       const candidate = Buffer.from(digest, 'hex');
       if (stored.length !== candidate.length || !timingSafeEqual(stored, candidate)) return fail(res, 400, INVALID);
+      if (verificationOnly) {
+        const verificationToken = jwt.sign({ purpose: 'password-reset', email,
+          id: String(account._id), challengeId: challenge.challengeId,
+          exp: Math.floor(new Date(challenge.expiresAt).getTime() / 1000),
+        }, config.secret, { algorithm: 'HS256', noTimestamp: true });
+        return res.json({ verificationToken, message: 'Code verified. Choose your new password.' });
+      }
       const passwordHash = await hashPassword(newPassword);
       const result = await Model.updateOne({ ...activeChallenge, _id: account._id,
         'passwordReset.challengeId': challenge.challengeId, 'passwordReset.digest': digest,
@@ -124,9 +146,10 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
       return next(error);
     }
   }
-  return { request, confirm };
+  return { request, verify, confirm };
 }
 
 const handlers = createPasswordResetHandlers();
 export const requestPasswordReset = handlers.request;
 export const confirmPasswordReset = handlers.confirm;
+export const verifyPasswordReset = handlers.verify;
