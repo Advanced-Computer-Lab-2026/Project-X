@@ -64,7 +64,7 @@ function AdvisingStudents() {
     <section className="directory-section" aria-labelledby="advising-title">
       <div className="section-heading">
         <div>
-          <div className="eyebrow">ADVISING <span className="eyebrow-dot">·</span> FR-50—53</div>
+          <div className="eyebrow" aria-hidden="true">&nbsp;</div>
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
           <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
         </div>
