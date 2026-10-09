@@ -4,6 +4,7 @@ import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import { ROLES } from '../constants/identity.js';
 
 const serverError = (res, error, action) => {
     console.error(`Error while trying to ${action}: ${error.message}`);
@@ -1031,5 +1032,182 @@ export const getSwapDestinationGroups = async (req, res) => {
 
     } catch (error) {
         serverError(res, error, 'get swap destination groups');
+    }
+};
+
+export const getMyProcessedSchedule = async (req, res) => {
+    try {
+        const { termId } = req.query;
+
+        // 1. Authorization (the student always comes from the verified token, never from the request)
+        if (!req.user || req.user.role !== ROLES.NORMAL_STUDENT) {
+            return res.status(403).json({
+                message: 'Only normal students can view and print a processed schedule.',
+                hint: 'Sign in with your normal student account to open your schedule.',
+            });
+        }
+
+        // 2. Validation
+        if (!termId || !mongoose.isValidObjectId(termId)) {
+            return res.status(400).json({
+                message: 'A valid academic term ID is required as a query parameter.',
+                hint: 'Please choose an academic term from the list and try again.',
+            });
+        }
+
+        // 3. Resolve Student from the authenticated identity
+        const student = await Student.findById(req.user.id);
+        if (!student || student.type !== 'Normal') {
+            return res.status(403).json({
+                message: 'Your account is not linked to a normal student record.',
+                hint: 'Please contact the scheduling office to have your student record corrected.',
+            });
+        }
+
+        // 4. Resolve Academic Term
+        const term = await AcademicTerm.findById(termId);
+        if (!term) {
+            return res.status(404).json({
+                message: 'Academic term not found.',
+                hint: 'Please choose an academic term from the list and try again.',
+            });
+        }
+        const resolvedTermId = term._id.toString();
+
+        // 5. Resolve Student's Schedule Assignment
+        const assignment = await StudentSchedule.findOne({
+            student: student._id,
+            academicTerm: term._id,
+        });
+
+        if (!assignment) {
+            return res.status(404).json({
+                message: 'No schedule is assigned to you for the selected term.',
+                hint: 'Please contact the scheduling office to have a template assigned.',
+            });
+        }
+
+        // 6. Resolve Assigned Template
+        const template = await ScheduleTemplate.findById(assignment.template);
+        if (!template) {
+            return serverError(res, new Error('Assigned schedule template is missing from the database.'), 'resolve the schedule template');
+        }
+
+        if (!template.academicTerm || template.academicTerm.toString() !== resolvedTermId) {
+            return serverError(
+                res,
+                new Error(`Assigned template ${template._id} does not belong to academic term ${resolvedTermId} of assignment ${assignment._id}.`),
+                'verify the processed schedule'
+            );
+        }
+
+        // 7. Resolve Template Offerings
+        const templateOfferings = await ScheduleTemplateOffering.find({ template: template._id })
+            .sort({ _id: 1 })
+            .populate({
+                path: 'courseOffering',
+                populate: { path: 'course' }
+            });
+
+        // 8. Build Registered Courses (once per course) and Flatten Schedule Slots
+        const coursesByCode = new Map();
+        const schedule = [];
+
+        for (const entry of templateOfferings) {
+            const offering = entry.courseOffering;
+            let problem = null;
+            if (!offering) {
+                problem = `template offering ${entry._id} has a missing CourseOffering reference`;
+            } else if (!offering.academicTerm || offering.academicTerm.toString() !== resolvedTermId) {
+                problem = `offering ${offering._id} does not belong to academic term ${resolvedTermId}`;
+            } else if (!offering.course) {
+                problem = `offering ${offering._id} has a missing Course reference`;
+            }
+
+            if (problem) {
+                return serverError(
+                    res,
+                    new Error(`Assigned template ${template._id} cannot be printed: ${problem}.`),
+                    'verify the processed schedule'
+                );
+            }
+
+            const course = offering.course;
+            if (!coursesByCode.has(course.code)) {
+                coursesByCode.set(course.code, {
+                    courseCode: course.code,
+                    courseName: course.name,
+                    creditHours: course.creditHours,
+                });
+            }
+
+            if (offering.scheduleSlots && Array.isArray(offering.scheduleSlots)) {
+                for (const slot of offering.scheduleSlots) {
+                    schedule.push({
+                        courseCode: course.code,
+                        courseName: course.name,
+                        offeringId: offering._id,
+                        day: slot.day,
+                        period: slot.period,
+                        startTime: slot.startTime,
+                        endTime: slot.endTime,
+                        location: slot.location,
+                        type: slot.type,
+                    });
+                }
+            }
+        }
+
+        const registeredCourses = [...coursesByCode.values()]
+            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+        const totalCreditHours = registeredCourses
+            .reduce((total, course) => total + (course.creditHours || 0), 0);
+
+        // 9. Deterministic Sorting (same order as the weekly schedule view)
+        const dayOrder = {
+            'Saturday': 1,
+            'Sunday': 2,
+            'Monday': 3,
+            'Tuesday': 4,
+            'Wednesday': 5,
+            'Thursday': 6
+        };
+
+        schedule.sort((a, b) => {
+            const dayDiff = (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99);
+            if (dayDiff !== 0) return dayDiff;
+
+            const periodDiff = a.period - b.period;
+            if (periodDiff !== 0) return periodDiff;
+
+            return a.courseCode.localeCompare(b.courseCode);
+        });
+
+        // 10. Build Response
+        res.json({
+            success: true,
+            data: {
+                student: {
+                    studentId: student.studentId,
+                    fullName: student.fullName,
+                    major: student.major,
+                    semester: student.semester,
+                },
+                academicTerm: {
+                    termId: term._id,
+                    name: term.name,
+                },
+                group: {
+                    templateId: template._id,
+                    name: template.name,
+                },
+                registeredCourses: registeredCourses,
+                totalCreditHours: totalCreditHours,
+                schedule: schedule,
+            }
+        });
+
+    } catch (error) {
+        serverError(res, error, 'get your processed schedule');
     }
 };

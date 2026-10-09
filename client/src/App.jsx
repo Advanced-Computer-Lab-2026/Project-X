@@ -12,6 +12,7 @@ import SignedInPage from './pages/SignedInPage.jsx';
 import { useAuth } from './hooks/useAuth.js';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
+import ProcessedSchedule from './scheduling/ProcessedSchedule.jsx';
 
 const seedStudents = [
   { id:'s1', studentId:'64-12345', name:'Mira Salim', email:'mira.salim@student.guc.edu.eg', type:'Advising', major:'MET', semester:6, standing:'Good Academic Standing', advisor:'Dr. Noura Hassan', workflow:'Draft', blocker:'Advisor review', updated:'2026-10-02T10:42:00', active:true, reason:'Probation', gpa:'2.81', courses:28, history:['Draft updated · 2 Oct, 10:42','Advisor assigned · 28 Sep, 14:06'] },
@@ -69,6 +70,7 @@ function App() {
 function AuthenticatedWorkspace() {
   const { user } = useAuth();
   if (['ADMINISTRATOR', 'COORDINATOR'].includes(user.role)) return <RegistryApp key={user.id} user={user}/>;
+  if (user.role === 'NORMAL_STUDENT') return <ProcessedSchedule key={user.id}/>;
   return <SignedInPage/>;
 }
 

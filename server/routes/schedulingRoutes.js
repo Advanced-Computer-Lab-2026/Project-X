@@ -1,5 +1,6 @@
 import express from 'express';
-import { createTemplate, updateTemplate, assignStudent, reassignStudent, getStudentWeeklySchedule, getRegisteredCourses, getCourseDetails, getSwapDestinationGroups } from '../controllers/schedulingController.js';
+import { createTemplate, updateTemplate, assignStudent, reassignStudent, getStudentWeeklySchedule, getRegisteredCourses, getCourseDetails, getSwapDestinationGroups, getMyProcessedSchedule } from '../controllers/schedulingController.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -24,5 +25,8 @@ router.get('/student/:studentId/course/:courseCode', getCourseDetails);
 
 // FR34: Eligible Whole-Schedule Swap Destination Groups
 router.get('/student/:studentId/swap-destinations', getSwapDestinationGroups);
+
+// FR49: Download/Print Processed Schedule (signed-in normal student only)
+router.get('/my/processed-schedule', requireAuth, getMyProcessedSchedule);
 
 export default router;
