@@ -20,11 +20,14 @@ dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '.
 const refresh = process.argv.includes('--refresh');
 const writeOperator = refresh ? '$set' : '$setOnInsert';
 const advisors = [
-    { fullName: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg' },
-    { fullName: 'Dr. Salma Adel', email: 'salma.adel@guc.edu.eg' },
-    { fullName: 'Dr. Karim Mansour', email: 'karim.mansour@guc.edu.eg' },
-    { fullName: 'Dr. Mariam Zaki', email: 'mariam.zaki@guc.edu.eg' },
-    { fullName: 'Dr. Ahmed El-Sayed', email: 'ahmed.elsayed@guc.edu.eg' },
+    { fullName: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg', advisingStatus: 'ACTIVE' },
+    { fullName: 'Dr. Salma Adel', email: 'salma.adel@guc.edu.eg', advisingStatus: 'ACTIVE' },
+    { fullName: 'Dr. Karim Mansour', email: 'karim.mansour@guc.edu.eg', advisingStatus: 'ACTIVE' },
+    { fullName: 'Dr. Mariam Zaki', email: 'mariam.zaki@guc.edu.eg', advisingStatus: 'ACTIVE' },
+    { fullName: 'Dr. Ahmed El-Sayed', email: 'ahmed.elsayed@guc.edu.eg', advisingStatus: 'ACTIVE' },
+    // Existing staff account that is not yet a member of the advising system.
+    // Coordinators can use it to exercise FR-11 without creating accounts in the UI.
+    { fullName: 'Dr. Hadeer Sameh', email: 'hadeer.sameh@guc.edu.eg', advisingStatus: 'REMOVED' },
 ];
 
 // Code: [name, credit hours, curriculum semester]. Taken from the MET and DMET curriculum sheet.
@@ -243,7 +246,7 @@ const seed = async () => {
         updateOne: { filter: { student, courseCode, academicYear, term }, update: { [writeOperator]: fields }, upsert: true },
     })));
 
-    console.log(`Advisors:       ${advisorResult.upsertedCount} added, ${advisorDocs.length - advisorResult.upsertedCount} already there`);
+    console.log(`Advisor users:  ${advisorResult.upsertedCount} added, ${advisorDocs.length - advisorResult.upsertedCount} already there`);
     console.log(`Students:       ${studentResult.upsertedCount} added, ${studentDocs.length - studentResult.upsertedCount} already there`);
     console.log(`Course records: ${recordResult.upsertedCount} added, ${recordDocs.length - recordResult.upsertedCount} already there`);
 };

@@ -38,6 +38,7 @@ const userSchema = new mongoose.Schema(
       enum: Object.values(ACCOUNT_STATUS),
       default: ACCOUNT_STATUS.ACTIVE,
     },
+    advisingStatus: { type: String, enum: ['ACTIVE', 'REMOVED'], default: 'REMOVED' },
   },
   {
     timestamps: true,
