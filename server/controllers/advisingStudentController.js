@@ -7,6 +7,8 @@ import Student, {
 } from '../models/Student.js';
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';             
+import AcademicTerm from '../models/AcademicTerm.js'; 
 import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
@@ -131,25 +133,35 @@ export const getAdvisingStudentById = async (req, res) => {
         const { student, status, body } = await findAdvisingStudent(req.params.id);
         if (!student) return res.status(status).json(body);
 
-        // FR54: Fetch completed (passed) courses for the student
+        // Fetch completed courses
         const completedCourses = await CourseRecord.find({
             student: student._id,
             status: 'passed'
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean();
 
-        // Calculate total completed credit hours
         const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
+        const completedCodes = completedCourses.map(c => c.courseCode);
 
-        // Attach academic history data to the student object
+        // FR54: Fetch Remaining Courses from the Course Catalogue
+        // We find courses belonging to the student's major that they haven't passed yet
+        const catalogCourses = await Course.find({ major: student.major }).lean();
+        
+        const remaining = catalogCourses
+            .filter(course => !completedCodes.includes(course.code))
+            .map(course => ({
+                courseCode: course.code,
+                courseName: course.name,
+                creditHours: course.creditHours,
+                prerequisites: course.prerequisites,
+                offeringSeason: course.offeringSeason
+            }))
+            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+
         student.completedHours = completedHours;
         student.courseRecord = {
             completed: completedCourses,
-            
-            // TODO: 'current' requires active term registration/course offerings (FR22)
-            current: [], 
-            
-            // TODO: 'remaining' requires the Course Catalogue for prerequisites & offering seasons (FR18)
-            remaining: [] 
+            current: [], // Requires a future Enrollment/Schedule model to track active slots
+            remaining: remaining 
         };
 
         res.json({ student });
@@ -212,7 +224,22 @@ export const updatePreferences = async (req, res) => {
         const { student, status, body } = await findAdvisingStudent(req.params.id);
         if (!student) return res.status(status).json(body);
 
-        // TODO: FR16/17 - Block submission if the current date is after the advising deadline for the active term.
+        // FR57: Enforce advising deadline
+        const now = new Date();
+        const activeTerm = await AcademicTerm.findOne({
+            termStart: { $lte: now },
+            termEnd: { $gte: now }
+        }).sort({ createdAt: -1 });
+
+        // Fallback to the latest term if we are currently outside any active term brackets
+        const latestTerm = activeTerm || await AcademicTerm.findOne().sort({ createdAt: -1 });
+
+        if (latestTerm && now > latestTerm.advisingDeadline) {
+            return res.status(400).json({
+                message: "The advising deadline has passed.",
+                hint: `The deadline for this term was ${latestTerm.advisingDeadline.toDateString()}.`
+            });
+        }
 
         const { preferences } = req.body;
         if (!Array.isArray(preferences)) {
