@@ -5,6 +5,7 @@ import { readTargetAcademicTermId, saveTargetAcademicTermId } from './academicTe
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
 import ProcessedSchedule from './scheduling/ProcessedSchedule.jsx';
+import AdvisingDetails from './advising/AdvisingDetails.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
@@ -142,6 +143,7 @@ function App() {
         <p className="status-disclaimer"><Mail size={14}/> Email delivery requires SMTP settings in the local server environment; the API reports whether each notice was sent.</p></section>}
       <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services')}><CircleHelp size={14}/>Help desk</button></footer></div></main>}
 
+    {user.role === 'ADVISING_STUDENT' && <div className="portal-content"><AdvisingDetails self/></div>}
     {user.role === 'ADVISING_STUDENT' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">ADVISING STUDENT · FR-15</div><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
     {user.role === 'NORMAL_STUDENT' && <ProcessedSchedule key={user.id}/>}
     {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}

@@ -4,22 +4,29 @@ import Student, {
     ADVISING_REASONS,
     WORKFLOW_STATUSES,
     PENDING_REQUEST_TYPES,
+    PREFERENCE_CATEGORIES,
 } from '../models/Student.js';
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';
+import AcademicTerm from '../models/AcademicTerm.js';
 import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
 const ADVISOR_FIELDS = 'fullName email accountStatus';
+const MAX_PREFERENCES = 20;
+const MAX_PREFERENCE_LENGTH = 200;
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Same error shape as the rest of the API, so the client can show the hint.
+const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
+
 const serverError = (res, error, action) => {
     console.error(`Error while trying to ${action}: ${error.message}`);
-    res.status(500).json({
-        message: `Something went wrong on the server and we could not ${action}.`,
-        hint: 'Please try again in a moment. If it keeps happening, check that the server is connected to MongoDB.',
-    });
+    fail(res, 500, 'SERVER_ERROR',
+        `Something went wrong on the server and we could not ${action}.`,
+        'Please try again in a moment. If it keeps happening, check that the server is connected to MongoDB.');
 };
 
 // Accepts either the MongoDB _id or the student ID (for example 64-12345).
@@ -31,10 +38,9 @@ const findAdvisingStudent = async (idParam) => {
     else {
         return {
             status: 400,
-            body: {
-                message: `"${id}" is not a valid student identifier.`,
-                hint: 'Use the student ID in the XX-XXXXX format (for example 64-12345) or the record id returned by the list.',
-            },
+            code: 'INVALID_STUDENT_ID',
+            message: `"${id}" is not a valid student identifier.`,
+            hint: 'Use the student ID in the XX-XXXXX format (for example 64-12345) or the record id returned by the list.',
         };
     }
 
@@ -42,10 +48,9 @@ const findAdvisingStudent = async (idParam) => {
     if (!student) {
         return {
             status: 404,
-            body: {
-                message: `No advising student was found for "${id}".`,
-                hint: 'Check the student ID, or go back to the advising students list and open the student from there.',
-            },
+            code: 'ADVISING_STUDENT_NOT_FOUND',
+            message: `No advising student was found for "${id}".`,
+            hint: 'Check the student ID, or go back to the advising students list and open the student from there.',
         };
     }
     return { student };
@@ -66,10 +71,9 @@ export const getAdvisingStudents = async (req, res) => {
         for (const [name, value, allowed] of enumFilters) {
             if (value === undefined || value === '') continue;
             if (typeof value !== 'string' || !allowed.includes(value)) {
-                return res.status(400).json({
-                    message: `"${value}" is not a valid value for the ${name} filter.`,
-                    hint: `Use one of: ${allowed.join(', ')}.`,
-                });
+                return fail(res, 400, 'INVALID_FILTER',
+                    `"${value}" is not a valid value for the ${name} filter.`,
+                    `Use one of: ${allowed.join(', ')}.`);
             }
             filter[name] = value;
         }
@@ -78,18 +82,16 @@ export const getAdvisingStudents = async (req, res) => {
             if (advisor === 'unassigned') filter.advisor = null;
             else if (typeof advisor === 'string' && mongoose.isValidObjectId(advisor)) filter.advisor = advisor;
             else {
-                return res.status(400).json({
-                    message: `"${advisor}" is not a valid value for the advisor filter.`,
-                    hint: 'Use an advisor id from /api/advising-students/filters, or "unassigned".',
-                });
+                return fail(res, 400, 'INVALID_FILTER',
+                    `"${advisor}" is not a valid value for the advisor filter.`,
+                    'Use an advisor id from /api/advising-students/filters, or "unassigned".');
             }
         }
 
         if (q !== undefined && typeof q !== 'string') {
-            return res.status(400).json({
-                message: 'The search text is not valid.',
-                hint: 'Send a single q value containing a student ID, full name or GUC email.',
-            });
+            return fail(res, 400, 'INVALID_SEARCH',
+                'The search text is not valid.',
+                'Send a single q value containing a student ID, full name or GUC email.');
         }
         const terms = (q || '').trim();
         if (terms) {
@@ -124,32 +126,41 @@ export const getAdvisingStudentFilters = async (req, res) => {
     }
 };
 
-// GET /api/advising-students/:id
-// GET /api/advising-students/:id
+// GET /api/advising-students/:id (staff) and /me (the signed-in advising student)
 export const getAdvisingStudentById = async (req, res) => {
     try {
-        const { student, status, body } = await findAdvisingStudent(req.params.id);
-        if (!student) return res.status(status).json(body);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        if (!student) return fail(res, status, code, message, hint);
 
-        // FR54: Fetch completed (passed) courses for the student
+        // Fetch completed courses
         const completedCourses = await CourseRecord.find({
             student: student._id,
             status: 'passed'
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean();
 
-        // Calculate total completed credit hours
         const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
+        const completedCodes = completedCourses.map(c => c.courseCode);
 
-        // Attach academic history data to the student object
+        // FR54: Fetch Remaining Courses from the Course Catalogue
+        // We find courses belonging to the student's major that they haven't passed yet
+        const catalogCourses = await Course.find({ major: student.major }).lean();
+
+        const remaining = catalogCourses
+            .filter(course => !completedCodes.includes(course.code))
+            .map(course => ({
+                courseCode: course.code,
+                courseName: course.name,
+                creditHours: course.creditHours,
+                prerequisites: course.prerequisites,
+                offeringSeason: course.offeringSeason
+            }))
+            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+
         student.completedHours = completedHours;
         student.courseRecord = {
             completed: completedCourses,
-            
-            // TODO: 'current' requires active term registration/course offerings (FR22)
-            current: [], 
-            
-            // TODO: 'remaining' requires the Course Catalogue for prerequisites & offering seasons (FR18)
-            remaining: [] 
+            current: [], // Requires a future Enrollment/Schedule model to track active slots
+            remaining: remaining
         };
 
         res.json({ student });
@@ -161,8 +172,8 @@ export const getAdvisingStudentById = async (req, res) => {
 // GET /api/advising-students/:id/mandatory-candidates
 export const getMandatoryCandidates = async (req, res) => {
     try {
-        const { student, status, body } = await findAdvisingStudent(req.params.id);
-        if (!student) return res.status(status).json(body);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        if (!student) return fail(res, status, code, message, hint);
 
         const candidates = await CourseRecord.find({
             student: student._id,
@@ -183,10 +194,12 @@ export const getMandatoryCandidates = async (req, res) => {
         serverError(res, error, 'load the mandatory course candidates');
     }
 };
+
+// GET /api/advising-students/:id/transcript (staff) and /me/transcript
 export const getTranscript = async (req, res) => {
     try {
-        const { student, status, body } = await findAdvisingStudent(req.params.id);
-        if (!student) return res.status(status).json(body);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        if (!student) return fail(res, status, code, message, hint);
 
         // Fetch all course records for the student and sort by latest academic year
         const records = await CourseRecord.find({ student: student._id })
@@ -206,25 +219,63 @@ export const getTranscript = async (req, res) => {
         serverError(res, error, 'load the student transcript');
     }
 };
-// PUT /api/advising-students/:id/preferences
+
+// PUT /api/advising-students/me/preferences
 export const updatePreferences = async (req, res) => {
     try {
-        const { student, status, body } = await findAdvisingStudent(req.params.id);
-        if (!student) return res.status(status).json(body);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        if (!student) return fail(res, status, code, message, hint);
 
-        // TODO: FR16/17 - Block submission if the current date is after the advising deadline for the active term.
+        // FR57: Enforce advising deadline
+        const now = new Date();
+        const activeTerm = await AcademicTerm.findOne({
+            termStart: { $lte: now },
+            termEnd: { $gte: now }
+        }).sort({ createdAt: -1 });
 
-        const { preferences } = req.body;
+        // Fallback to the latest term if we are currently outside any active term brackets
+        const latestTerm = activeTerm || await AcademicTerm.findOne().sort({ createdAt: -1 });
+
+        if (latestTerm && now > latestTerm.advisingDeadline) {
+            return fail(res, 400, 'ADVISING_DEADLINE_PASSED',
+                'The advising deadline has passed, so preferences can no longer be changed.',
+                `The deadline for ${latestTerm.name} was ${latestTerm.advisingDeadline.toDateString()}. Contact your advisor if you still need a change.`);
+        }
+
+        const preferences = req.body?.preferences;
         if (!Array.isArray(preferences)) {
-            return res.status(400).json({ message: "Preferences must be an array." });
+            return fail(res, 400, 'INVALID_PREFERENCES',
+                'The preferences could not be read.',
+                'Send the preferences as a list, ordered from highest to lowest priority.');
+        }
+        if (preferences.length > MAX_PREFERENCES) {
+            return fail(res, 400, 'TOO_MANY_PREFERENCES',
+                `You can save at most ${MAX_PREFERENCES} preferences.`,
+                'Remove the preferences that matter least, then save again.');
         }
 
         // Apply implicit ranking based on array order
-        const rankedPreferences = preferences.map((p, index) => ({
-            category: p.category,
-            value: p.value,
-            priority: index + 1
-        }));
+        const rankedPreferences = [];
+        for (const [index, preference] of preferences.entries()) {
+            const category = preference?.category;
+            const value = typeof preference?.value === 'string' ? preference.value.trim() : '';
+            if (!PREFERENCE_CATEGORIES.includes(category)) {
+                return fail(res, 400, 'INVALID_PREFERENCE',
+                    `Preference ${index + 1} has a category that is not allowed.`,
+                    `Use one of: ${PREFERENCE_CATEGORIES.join(', ')}.`);
+            }
+            if (!value) {
+                return fail(res, 400, 'INVALID_PREFERENCE',
+                    `Preference ${index + 1} (${category}) has no detail.`,
+                    'Fill in the detail, or remove that preference, then save again.');
+            }
+            if (value.length > MAX_PREFERENCE_LENGTH) {
+                return fail(res, 400, 'INVALID_PREFERENCE',
+                    `Preference ${index + 1} (${category}) is too long.`,
+                    `Keep each detail to ${MAX_PREFERENCE_LENGTH} characters or fewer.`);
+            }
+            rankedPreferences.push({ category, value, priority: index + 1 });
+        }
 
         const updatedStudent = await Student.findByIdAndUpdate(
             student._id,
@@ -234,10 +285,10 @@ export const updatePreferences = async (req, res) => {
                     preferencesUpdatedAt: new Date()
                 }
             },
-            { new: true }
-        ).populate('advisor', ADVISOR_FIELDS).lean();
+            { new: true, runValidators: true }
+        ).select('preferences preferencesUpdatedAt').lean();
 
-        res.json({ student: updatedStudent });
+        res.json({ preferences: updatedStudent.preferences, preferencesUpdatedAt: updatedStudent.preferencesUpdatedAt });
     } catch (error) {
         serverError(res, error, 'update scheduling preferences');
     }
