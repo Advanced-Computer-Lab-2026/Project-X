@@ -42,7 +42,7 @@ test('keeps server error messages and HTTP status for authentication handling', 
 
 test('reports connection failures and preserves cancellation', async () => {
   globalThis.fetch = async () => { throw new TypeError('network'); };
-  await assert.rejects(api.get('/auth/me'), /Cannot reach the server/);
+  await assert.rejects(api.get('/auth/me'), (error) => /The server could not be reached/.test(error.message) && error.code === 'NETWORK_ERROR');
   const cancellation = new Error('Cancelled'); cancellation.name = 'AbortError';
   globalThis.fetch = async () => { throw cancellation; };
   await assert.rejects(api.get('/auth/me'), (error) => error === cancellation);
