@@ -2,7 +2,7 @@ export function errorHandler(error, _req, res, next) {
   if (res.headersSent) return next(error);
 
   if (error.type === 'entity.parse.failed') {
-    return res.status(400).json({ message: 'Invalid JSON. Send a valid JSON object containing email and password.' });
+    return res.status(400).json({ message: 'Invalid JSON. Send a valid JSON object containing the fields required by this endpoint.' });
   }
   if (error.type === 'entity.too.large') {
     return res.status(413).json({ message: 'Request is too large. Send only the fields needed for this operation.' });

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { passwordResetFields } from './passwordResetFields.js';
 import {
   ACCOUNT_STATUS,
   STAFF_ROLES,
@@ -6,6 +7,7 @@ import {
 
 const userSchema = new mongoose.Schema(
   {
+    ...passwordResetFields,
     fullName: {
       type: String,
       required: true,
@@ -44,6 +46,8 @@ const userSchema = new mongoose.Schema(
     toJSON: {
       transform(_document, result) {
         delete result.passwordHash;
+        delete result.passwordReset;
+        delete result.authVersion;
         delete result.__v;
         return result;
       },

@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import { createAcademicTerm as createAcademicTermRequest, createCourse as createCourseRequest, deleteCourse as deleteCourseRequest, getAcademicTerms, getCourses, importCourses as importCoursesRequest, updateAcademicTerm as updateAcademicTermRequest, updateCourse as updateCourseRequest } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
+import LogoutButton from './components/LogoutButton.jsx';
+import ProfileButton from './components/ProfileButton.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import SignedInPage from './pages/SignedInPage.jsx';
 import { useAuth } from './hooks/useAuth.js';
@@ -346,7 +348,7 @@ function RegistryApp({ user }) {
         <button className={section === 'Offerings' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Offerings');setSelectedId(null);}}><Calendar size={16}/>Offerings</button>
         <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => {setSection('Academic');setAcademicView('Terms');setSelectedId(null);}}><BookOpen size={16}/>Academic</button>
       </nav>
-      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><ChevronDown size={14}/></div></div>
+      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Winter 2026</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><button className="icon-button" aria-label="Notifications"><Bell size={17}/><i className="notification-dot"/></button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><ChevronDown size={14}/></div><ProfileButton/><LogoutButton/></div>
     </header>
 
     <main id="home">

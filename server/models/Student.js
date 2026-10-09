@@ -1,8 +1,10 @@
 import mongoose from 'mongoose';
+import { passwordResetFields } from './passwordResetFields.js';
 import { ROLES, ACCOUNT_STATUS, STUDENT_ROLES } from '../constants/identity.js';
 
 // Keep academic field names used by the existing student records.
 const studentSchema = new mongoose.Schema({
+  ...passwordResetFields,
   fullName: { type: String, required: true, trim: true },
   email: {
     type: String, required: true, trim: true, lowercase: true, unique: true,
@@ -33,6 +35,8 @@ const studentSchema = new mongoose.Schema({
   toJSON: {
     transform(_document, result) {
       delete result.passwordHash;
+      delete result.passwordReset;
+      delete result.authVersion;
       delete result.__v;
       return result;
     },

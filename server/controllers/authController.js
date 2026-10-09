@@ -1,4 +1,6 @@
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
+import { RevokedToken } from '../models/RevokedToken.js';
 import { getAuthConfig } from '../config/jwt.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
@@ -41,8 +43,24 @@ export async function login(req, res, next) {
 
 function signToken(account) {
   const { secret, expiresIn } = getAuthConfig();
-  const payload = { id: account._id.toString(), role: account.role };
-  return jwt.sign(payload, secret, { expiresIn, algorithm: 'HS256' });
+  const payload = { id: account._id.toString(), role: account.role, authVersion: account.authVersion ?? 0 };
+  return jwt.sign(payload, secret, { expiresIn, algorithm: 'HS256', jwtid: randomUUID() });
+}
+
+// Only the current token is revoked; other devices remain signed in.
+export async function logout(req, res, next) {
+  try {
+    await RevokedToken.updateOne(
+      { tokenId: req.auth.tokenId },
+      { $setOnInsert: { expiresAt: req.auth.expiresAt } },
+      { upsert: true },
+    );
+    return res.status(204).end();
+  } catch (error) {
+    // Two simultaneous logout requests may race to insert the same unique token.
+    if (error.code === 11000) return res.status(204).end();
+    return next(error);
+  }
 }
 
 function publicUser(account) {
@@ -57,6 +75,34 @@ function publicUser(account) {
 // GET /api/auth/me — requireAuth has already loaded the current account.
 export function me(req, res) {
   return res.json({ user: publicUser(req.user) });
+}
+
+// GET /api/auth/profile — never accept a target account from the client.
+export async function profile(req, res, next) {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (!STUDENT_ROLES.includes(req.user.role)) {
+      return res.json({ user: publicUser(req.user) });
+    }
+    const student = await Student.findById(req.user.id)
+      .select('fullName email role studentId type major semester standing advisor workflowStatus accountStatus')
+      .populate('advisor', 'fullName email -_id')
+      .lean();
+    if (!student) return res.status(401).json({ message: 'Account no longer exists. Contact an Administrator about account access.' });
+    if (student.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
+      return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
+    }
+    return res.json({ user: {
+      ...publicUser(student),
+      studentId: student.studentId,
+      type: student.type,
+      major: student.major,
+      semester: student.semester,
+      standing: student.standing,
+      advisor: student.advisor ? { fullName: student.advisor.fullName, email: student.advisor.email } : null,
+      workflowStatus: student.workflowStatus,
+    } });
+  } catch (error) { return next(error); }
 }
 
 // Same validation -> lookup -> comparison structure as the reference, without a new validation package.
