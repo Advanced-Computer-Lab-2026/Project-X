@@ -471,12 +471,14 @@ function SchedulingPreferences({ student }) {
   );
 }
 
-// Ensure your TabContent does not pass setStudent down anymore, as it's read-only here
-function TabContent({ tab, student }) {
+function TabContent({ tab, student, setStudent, hideInternalTabs }) {
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={student._id}/>;
-  if (tab.id === 'preferences') return <SchedulingPreferences student={student}/>;
+  
+  if (tab.id === 'preferences') return hideInternalTabs ? 
+      <SchedulingPreferencesEditor student={student} setStudent={setStudent}/> : 
+      <SchedulingPreferences student={student}/>;
   
   return (
     <div className="directory-panel">
@@ -485,12 +487,13 @@ function TabContent({ tab, student }) {
   );
 }
 
-function AdvisingDetails({ studentId, onBack }) {
+function AdvisingDetails({ studentId, onBack, activeTab, hideInternalTabs }) {
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [tabId, setTabId] = useState('overview');
+  const [localTabId, setLocalTabId] = useState('overview'); // Step A: rename to localTabId
   const top = useRef(null);
+  const currentTabId = activeTab || localTabId;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -504,11 +507,11 @@ function AdvisingDetails({ studentId, onBack }) {
 
   useEffect(() => { top.current?.scrollIntoView({ block: 'start' }); }, [studentId]);
 
-  const tab = tabs.find((item) => item.id === tabId);
+  const tab = tabs.find((item) => item.id === currentTabId);
 
   return (
     <section className="directory-section" aria-labelledby="advising-details-title" ref={top}>
-      <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>Advising students</button>
+      {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>Advising students</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
           <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>
@@ -528,12 +531,22 @@ function AdvisingDetails({ studentId, onBack }) {
         </div>
       ) : (
         <>
-          <div role="tablist" aria-label="Advising details sections" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            {tabs.map((item) => (
-              <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
-            ))}
-          </div>
-          <TabContent tab={tab} student={student} setStudent={setStudent}/>
+          {!hideInternalTabs && (
+            <div role="tablist" aria-label="Advising details sections" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+              {tabs.map((item) => (
+                <button 
+                  key={item.id} 
+                  role="tab" 
+                  aria-selected={item.id === currentTabId} 
+                  className={item.id === currentTabId ? 'btn-primary' : 'subtle-button'} 
+                  onClick={() => setLocalTabId(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <TabContent tab={tab} student={student} setStudent={setStudent} hideInternalTabs={hideInternalTabs}/>
         </>
       )}
     </section>

@@ -70,31 +70,86 @@ function App() {
 function AuthenticatedWorkspace() {
   const { user } = useAuth();
   
-  // 1. Allow Advisors into the Registry/Staff Portal
+  // Staff Portal
   if (['ADMINISTRATOR', 'COORDINATOR', 'ADVISOR'].includes(user.role)) {
       return <RegistryApp key={user.id} user={user}/>;
   }
-
-  // 2. Route Advising Students directly to the details page we built
+  
+  // Student Portal
   if (user.role === 'ADVISING_STUDENT') {
-      return (
-        <div className="app">
-          <header className="topbar">
-             <BrandMark />
-             <div className="header-actions">
-               <span className="user-name">{user.fullName}</span>
-             </div>
-          </header>
-          <main className="portal-content" style={{ marginTop: '40px' }}>
-             {/* user.id is passed to load their specific academic data */}
-             <AdvisingDetails studentId={user.id} onBack={() => window.location.reload()} />
-          </main>
-        </div>
-      );
+      return <StudentApp key={user.id} user={user}/>;
   }
 
-  // Normal students stay on the placeholder until their module is built
   return <SignedInPage/>;
+}
+
+function StudentApp({ user }) {
+  const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
+  const [scrolled, setScrolled] = useState(0);
+  const [activeTab, setActiveTab] = useState('overview'); // <-- Tab state lifted to App
+
+  useEffect(() => { 
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'; 
+      localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); 
+  }, [dark]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  return (
+    <div className={`app ${dark ? 'dark' : ''}`}>
+      <header className="topbar">
+        <a className="brand" href="#home" aria-label="Project-X campus registry home">
+            <BrandMark/>
+            <span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span>
+        </a>
+        <nav className="main-nav" aria-label="Main navigation">
+          {/* Tabs moved to the top bar using native visual consistency */}
+          <button className={activeTab === 'overview' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('overview')}><LayoutGrid size={16}/>Overview</button>
+          <button className={activeTab === 'history' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('history')}><BookOpen size={16}/>History</button>
+          <button className={activeTab === 'transcript' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('transcript')}><GraduationCap size={16}/>Transcript</button>
+          <button className={activeTab === 'preferences' ? 'nav-item current' : 'nav-item'} onClick={() => setActiveTab('preferences')}><SlidersHorizontal size={16}/>Preferences</button>
+        </nav>
+        <div className="header-actions">
+          <span className="term-chip"><span className="online-dot"/>Winter 2026</span>
+          <button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>
+              {dark ? <Sun size={17}/> : <Moon size={17}/>}
+          </button>
+          <button className="icon-button" aria-label="Notifications">
+              <Bell size={17}/><i className="notification-dot"/>
+          </button>
+          <div className="user-menu">
+              <span className="user-avatar">{initials(user.fullName)}</span>
+              <span className="user-name">{user.fullName}</span>
+              <ChevronDown size={14}/>
+          </div>
+        </div>
+      </header>
+
+      <main id="home">
+        <section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{'--parallax':`${Math.min(scrolled*.16,70)}px`}}>
+          <div className="hero-grain"/><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/>
+          <div className="hero-inner">
+            <div className="breadcrumb"><span>STUDENT SERVICES</span><i>/</i><span>MY RECORD</span></div>
+            <div className="hero-copy">
+              <div className="hero-kicker"><span className="kicker-line"/>A campus in motion · Fall 2026</div>
+              <h1>Your university.<br/><em>Your next step.</em></h1>
+              <p>Review your academic history, transcript, and manage your scheduling preferences.</p>
+            </div>
+          </div>
+          <div className="hero-bottom"><span>STUDENT PORTAL</span><span>31° 26′ N · 30° 01′ E</span></div>
+        </section>
+
+        <div className="portal-content" style={{ marginTop: '30px' }}>
+          {/* Pass the activeTab down, and tell the component to hide its internal pill tabs */}
+          <AdvisingDetails studentId={user.id} onBack={null} activeTab={activeTab} hideInternalTabs={true} />
+        </div>
+      </main>
+    </div>
+  );
 }
 
 function RegistryApp({ user }) {
