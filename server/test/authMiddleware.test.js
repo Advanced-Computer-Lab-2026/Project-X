@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { once } from 'node:events';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { RevokedToken } from '../models/RevokedToken.js';
@@ -23,7 +23,7 @@ function stub(Model, account) {
   Model.findById = (value) => {
     assert.equal(value, id);
     return { select: (selection) => {
-      assert.equal(selection, 'fullName email role accountStatus authVersion');
+      assert.equal(selection, 'fullName email role accountStatus authVersion advisingStatus');
       return Promise.resolve(account);
     } };
   };
@@ -33,7 +33,7 @@ async function invoke(authorization) {
   const result = { status: 200, nextCalls: 0 };
   const res = { status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; } };
   await requireAuth(req, res, (error) => { result.nextCalls++; result.error = error; });
-  return { ...result, user: req.user };
+  return { ...result, user: req.user, auth: req.auth };
 }
 
 test('rejects missing/malformed, expired, tampered and invalid-identity tokens without database access', async () => {
@@ -63,6 +63,12 @@ test('supports all five roles and loads their current database identity from the
     assert.equal(result.user.fullName, 'Current Name');
     assert.equal(result.user.role, role);
     assert.equal(result.user.passwordHash, undefined);
+    assert.equal(result.auth.id, id);
+    assert.equal(result.auth.role, role);
+    assert.equal(result.auth.identityType, student ? 'Student' : 'User');
+    assert.match(result.auth.tokenId, /^sha256:/);
+    assert.ok(result.auth.expiresAt instanceof Date);
+    assert.equal(result.auth.identity, result.user);
   }
   stub(User, { _id: id, role: 'COORDINATOR', fullName: 'Updated', email: 'c@guc.edu.eg', accountStatus: 'ACTIVE' });
   assert.equal((await invoke(`Bearer ${token({ id, role: 'ADVISOR' })}`)).user.role, 'COORDINATOR');
@@ -88,6 +94,36 @@ test('forwards database failures instead of reporting an invalid token', async (
   assert.equal(result.nextCalls, 1);
 });
 
+
+test('role guards read the identity populated by requireAuth', () => {
+  const invokeGuard = (auth, allowed) => {
+    const result = { status: 200, nextCalls: 0 };
+    const req = { auth };
+    const res = { status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; } };
+    requireRoles(...allowed)(req, res, () => { result.nextCalls++; });
+    return result;
+  };
+  const coordinator = { id, role: 'COORDINATOR' };
+  assert.equal(invokeGuard(coordinator, ['COORDINATOR', 'ADMINISTRATOR']).nextCalls, 1);
+  const denied = invokeGuard({ id, role: 'ADVISOR' }, ['COORDINATOR', 'ADMINISTRATOR']);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.nextCalls, 0);
+});
+
+test('removed advisors are denied advising membership while legacy advisors remain compatible', () => {
+  const check = (advisingStatus) => {
+    const result = { status: 200, nextCalls: 0 };
+    const req = { auth: { role: 'ADVISOR', advisingStatus } };
+    const res = { status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; } };
+    requireAdvisingMembership(req, res, () => { result.nextCalls++; });
+    return result;
+  };
+  assert.equal(check('ACTIVE').nextCalls, 1);
+  assert.equal(check(undefined).nextCalls, 1);
+  const removed = check('REMOVED');
+  assert.equal(removed.status, 403);
+  assert.equal(removed.body.error.code, 'ADVISOR_MEMBERSHIP_REMOVED');
+});
 test('/auth/me is protected and returns safe current identity over HTTP', async () => {
   const app = express();
   app.use('/api/auth', authRoutes);

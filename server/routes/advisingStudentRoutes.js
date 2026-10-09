@@ -1,4 +1,6 @@
 import express from 'express';
+import { ROLES } from '../constants/identity.js';
+import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import {
     getAdvisingStudents,
     getAdvisingStudentFilters,
@@ -10,12 +12,22 @@ import {
 
 const router = express.Router();
 
-// TODO: add the Advisor/Coordinator role check here once login (FR1) exists.
+// An advising student may only reach their own record (FR54-57), so the id always
+// comes from the login token and never from the URL.
+const selfOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
+const ownRecord = (handler) => (req, res) => {
+    req.params.id = req.auth.id;
+    return handler(req, res);
+};
+router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
+router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
+router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
+
+router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
 router.get('/:id/mandatory-candidates', getMandatoryCandidates);
 router.get('/:id/transcript', getTranscript);
-router.put('/:id/preferences', updatePreferences);
 
 export default router;

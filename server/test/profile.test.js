@@ -46,7 +46,7 @@ function stubAccount(role, { advisor = null, missingProfile = false, failProfile
     assert.equal(target, id, 'Must use authenticated ID, never query/body target');
     return { select(selection) {
       assert.ok(!selection.includes('password'));
-      if (selection === 'fullName email role accountStatus authVersion') return Promise.resolve(account);
+      if (selection === 'fullName email role accountStatus authVersion advisingStatus') return Promise.resolve(account);
       assert.ok(isStudent);
       return { populate(path, fields) {
         assert.equal(path, 'advisor');

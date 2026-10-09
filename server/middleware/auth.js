@@ -35,7 +35,7 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ message: 'You have logged out. Please log in again.' });
     }
     const Model = isStudent ? Student : User;
-    const account = await Model.findById(payload.id).select('fullName email role accountStatus authVersion');
+    const account = await Model.findById(payload.id).select('fullName email role accountStatus authVersion advisingStatus');
     if (!account) return res.status(401).json({ message: 'Account no longer exists. Please contact an Administrator.' });
     if ((payload.authVersion ?? 0) !== (account.authVersion ?? 0)) {
       return res.status(401).json({ message: 'Your password has changed. Please log in again.' });
@@ -52,8 +52,31 @@ export async function requireAuth(req, res, next) {
     req.user = {
       id: account._id.toString(), fullName: account.fullName,
       email: account.email, role: account.role, accountStatus: account.accountStatus,
+      advisingStatus: account.advisingStatus,
     };
-    req.auth = { tokenId, expiresAt: new Date(payload.exp * 1000) };
+    req.auth = {
+      tokenId, expiresAt: new Date(payload.exp * 1000),
+      id: req.user.id, role: req.user.role, advisingStatus: req.user.advisingStatus,
+      identity: req.user, identityType: isStudent ? 'Student' : 'User',
+    };
     return next();
   } catch (error) { return next(error); }
 }
+
+export const requireRoles = (...roles) => (req,res,next) => { if(!req.auth||!roles.includes(req.auth.role)) return res.status(403).json({success:false,error:{code:'FORBIDDEN',message:'You do not have permission to perform this action.',hint:'Sign in with an account that has the required role.'}}); return next(); };
+
+export const requireAdvisingMembership = (req, res, next) => {
+  // Older advisor documents have no membership field and remain active. New or
+  // explicitly removed advisors must be active members to access advising work.
+  if (req.auth?.role === 'ADVISOR' && req.auth.advisingStatus === 'REMOVED') {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: 'ADVISOR_MEMBERSHIP_REMOVED',
+        message: 'Your advising-system membership is inactive.',
+        hint: 'Ask the Coordinator to add you back to the advising system.',
+      },
+    });
+  }
+  return next();
+};

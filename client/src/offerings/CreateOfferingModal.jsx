@@ -10,6 +10,8 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
   const [coordinatorId, setCoordinatorId] = useState('');
   const [notes, setNotes] = useState('');
   const [eligibleMajors, setEligibleMajors] = useState('');
+  const [instructors, setInstructors] = useState([]);
+  const [teachingAssistants, setTeachingAssistants] = useState('');
   const [eligibleSemesters, setEligibleSemesters] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -30,6 +32,8 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
         capacity: Number(capacity),
         status,
         coordinatorId: coordinatorId || null,
+        instructors: instructors.length > 0 ? instructors : undefined,
+        teachingAssistants: teachingAssistants.split(',').map(m => m.trim()).filter(Boolean),
         notes,
         eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
         eligibleSemesters: eligibleSemesters.split(',').map(s => Number(s.trim())).filter(Boolean),
@@ -45,7 +49,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '520px', width: '92%' }}>
+      <div className="modal" style={{ maxWidth: '520px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -74,7 +78,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                 value={courseId}
                 onChange={(e) => setCourseId(e.target.value)}
                 required
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               >
                 {courses.map((c) => (
                   <option key={c._id} value={c._id}>
@@ -90,7 +94,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                 value={academicTermId}
                 onChange={(e) => setAcademicTermId(e.target.value)}
                 required
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               >
                 {terms.map((t) => (
                   <option key={t._id} value={t._id}>
@@ -109,7 +113,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                   value={capacity}
                   onChange={(e) => setCapacity(e.target.value)}
                   required
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
 
@@ -118,7 +122,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 >
                   <option value="Open">Open</option>
                   <option value="Closed">Closed</option>
@@ -132,7 +136,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
               <select
                 value={coordinatorId}
                 onChange={(e) => setCoordinatorId(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               >
                 <option value="">— Select Coordinator (Optional) —</option>
                 {staff.map((s) => (
@@ -145,13 +149,42 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
+                <label className="field-label">Other Instructors</label>
+                <select
+                  multiple
+                  value={instructors}
+                  onChange={(e) => setInstructors(Array.from(e.target.selectedOptions, option => option.value))}
+                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                >
+                  {staff.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.fullName || s.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="field-label">Teaching Assistants (comma separated)</label>
+                <textarea
+                  rows="2"
+                  value={teachingAssistants}
+                  onChange={(e) => setTeachingAssistants(e.target.value)}
+                  placeholder="e.g. TA Ahmed, TA Sara"
+                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
                 <label className="field-label">Eligible Majors (comma separated)</label>
                 <input
                   type="text"
                   value={eligibleMajors}
                   onChange={(e) => setEligibleMajors(e.target.value)}
                   placeholder="e.g. CS, IT"
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
 
@@ -162,7 +195,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                   value={eligibleSemesters}
                   onChange={(e) => setEligibleSemesters(e.target.value)}
                   placeholder="e.g. 1, 2, 3"
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
             </div>
@@ -174,7 +207,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Optional notes or prerequisites..."
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               />
             </div>
           </div>
