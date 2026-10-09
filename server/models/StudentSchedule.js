@@ -9,6 +9,7 @@ const studentScheduleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Compound unique constraint: a student can only have one schedule per academic term
 studentScheduleSchema.index({ student: 1, academicTerm: 1 }, { unique: true });
 
 const StudentSchedule = mongoose.model('StudentSchedule', studentScheduleSchema);

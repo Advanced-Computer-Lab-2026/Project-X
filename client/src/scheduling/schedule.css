@@ -1,0 +1,41 @@
+/* FR49 — "My schedule" page. Everything here is scoped to .schedule-page so no other screen changes. */
+.schedule-page .schedule-summary { margin-bottom:19px;padding:0 17px 14px; }
+.schedule-page .schedule-summary .detail-grid { grid-template-columns:repeat(3,1fr); }
+.schedule-page .schedule-block { margin-bottom:19px; }
+.schedule-page .schedule-table { min-width:520px; }
+.schedule-page .schedule-table td { height:40px; }
+/* Rows here are read-only, unlike the clickable directory rows. */
+.schedule-page .schedule-table tbody tr,.schedule-page .schedule-table tbody tr:hover { background:transparent;cursor:default; }
+.schedule-page .schedule-table td.schedule-wrap { white-space:normal; }
+.schedule-page .schedule-table tfoot td { background:var(--paper); }
+.schedule-page .schedule-print-note { display:none; }
+@media (max-width:640px) { .schedule-page .schedule-summary .detail-grid { grid-template-columns:1fr 1fr; } }
+
+/* Print / Save as PDF. Builds on the shared FR56 print rules (.print-hide, .topbar, .directory-panel). */
+@page schedule { margin:14mm; }
+@media print {
+  /* The sheet behind the page takes the theme colour from html/body, and the shared print rules force
+     exact colours, so dark theme would print a dark sheet. The class is only present while this page is mounted. */
+  html.schedule-print-root,html.schedule-print-root body { background:#fff !important;color:#111 !important; }
+  .schedule-page {
+    page:schedule;
+    /* Dark theme must still print as dark text on white paper. */
+    --ink:#111;--muted:#444;--paper:#fff;--surface:#fff;--line:#8f8f88;--teal:#174e48;
+    background:#fff !important;color:#111 !important;
+  }
+  .schedule-page .directory-panel { border-color:#8f8f88 !important;background:#fff !important; }
+  .schedule-page .academic-panel-head h3,.schedule-page .schedule-table td,.schedule-page .schedule-table b { color:#111; }
+  .schedule-page .member-count { border-color:#8f8f88;color:#111; }
+  .schedule-page .section-heading { margin-bottom:12px; }
+  .schedule-page .section-heading p { color:#444; }
+  .schedule-page .student-table-wrap { overflow:visible; }
+  .schedule-page .schedule-table { min-width:0; }
+  .schedule-page .schedule-table thead { display:table-header-group; }
+  .schedule-page .schedule-table tr { break-inside:avoid; }
+  .schedule-page .schedule-table th,.schedule-page .schedule-table td { font-size:10pt; }
+  .schedule-page .schedule-table th { color:#111; }
+  .schedule-page .schedule-table td { height:auto;padding-top:5px;padding-bottom:5px; }
+  .schedule-page .detail-grid small { font-size:8pt; }
+  .schedule-page .detail-grid b { font-size:11pt; }
+  .schedule-page .schedule-print-note { display:block;margin:10px 0 0;color:#444;font-size:9pt; }
+}
