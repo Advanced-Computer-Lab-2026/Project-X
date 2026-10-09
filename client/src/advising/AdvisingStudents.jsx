@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
@@ -7,7 +7,7 @@ import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
-function AdvisingStudents() {
+function AdvisingStudents({ onBack }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
@@ -68,6 +68,7 @@ function AdvisingStudents() {
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
           <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
         </div>
+        {onBack && <div className="heading-actions"><button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button></div>}
       </div>
 
       <div className="directory-panel">

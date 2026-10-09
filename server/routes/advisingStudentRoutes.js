@@ -1,4 +1,6 @@
 import express from 'express';
+import { ROLES } from '../constants/identity.js';
+import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import {
     getAdvisingStudents,
     getAdvisingStudentFilters,
@@ -10,7 +12,7 @@ import {
 
 const router = express.Router();
 
-// TODO: add the Advisor/Coordinator role check here once login (FR1) exists.
+router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);

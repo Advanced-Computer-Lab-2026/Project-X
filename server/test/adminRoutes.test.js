@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { afterEach, before, test } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import express from 'express';
+import { once } from 'node:events';
+import adminRoutes from '../src/routes/adminRoutes.js';
+import { User } from '../models/User.js';
+import { Student } from '../models/Student.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import AcademicTerm from '../models/AcademicTerm.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import { errorHandler } from '../middleware/errorHandler.js';
+
+const coordinatorId = '64b000000000000000000011';
+const adminId = '64b000000000000000000012';
+const studentId = '64b000000000000000000013';
+const advisorId = '64b000000000000000000014';
+const academicTermId = '64b000000000000000000016';
+const original = {
+  userFindById: User.findById, studentFindById: Student.findById,
+  studentFind: Student.find, studentCount: Student.countDocuments,
+  studentDistinct: Student.distinct, userFind: User.find,
+  eventFind: ActivityEvent.find, eventCreate: ActivityEvent.create,
+  academicTermFindById: AcademicTerm.findById, scheduleFind: StudentSchedule.find, scheduleFindOne: StudentSchedule.findOne, scheduleDistinct: StudentSchedule.distinct,
+};
+
+before(() => { process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h'; });
+afterEach(() => {
+  User.findById = original.userFindById; Student.findById = original.studentFindById;
+  Student.find = original.studentFind; Student.countDocuments = original.studentCount;
+  Student.distinct = original.studentDistinct; User.find = original.userFind;
+  ActivityEvent.find = original.eventFind; ActivityEvent.create = original.eventCreate;
+  AcademicTerm.findById = original.academicTermFindById; StudentSchedule.find = original.scheduleFind; StudentSchedule.findOne = original.scheduleFindOne; StudentSchedule.distinct = original.scheduleDistinct;
+});
+
+const token = (role) => jwt.sign({ id: role === 'ADMINISTRATOR' ? adminId : coordinatorId, role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+function setActorLookup() {
+  User.findById = (id) => ({ select: () => Promise.resolve({ _id: id, fullName: 'Test actor', email: 'actor@guc.edu.eg', role: id === adminId ? 'ADMINISTRATOR' : 'COORDINATOR', accountStatus: 'ACTIVE' }) });
+}
+async function serve(run) {
+  const app = express(); app.use(express.json()); app.use('/api/admin', adminRoutes); app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  try { await run(`http://127.0.0.1:${server.address().port}/api/admin`); }
+  finally { server.closeAllConnections(); await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())); }
+}
+const headers = (role = 'COORDINATOR') => ({ Authorization: `Bearer ${token(role)}` });
+const student = {
+  _id: studentId, studentId: '64-12345', fullName: 'Mira Salim', email: 'mira.salim@student.guc.edu.eg',
+  type: 'Advising', faculty: 'MET', major: 'CS', semester: 6, standing: 'Probation', gpa: 3.82,
+  advisor: { _id: advisorId, fullName: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg' },
+  workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', pendingRequestType: 'Slot Change',
+  accountStatus: 'ACTIVE', updatedAt: new Date('2026-10-08T12:00:00Z'), createdAt: new Date('2026-10-01T12:00:00Z'),
+};
+
+test('FR-6 to FR-8 list includes directory fields and applies search plus all required filters', async () => {
+  setActorLookup();
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  StudentSchedule.distinct = async () => [];
+  StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [] });
+  let filterSeen;
+  Student.find = (filter) => { filterSeen = filter; return { populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] }; };
+  Student.countDocuments = async () => 1;
+  Student.distinct = async (field) => ({ type: ['Advising'], advisor: [advisorId], major: ['CS'], semester: [6], standing: ['Probation'], workflowStatus: ['Pending Approval'], blockingStep: ['Coordinator approval'], accountStatus: ['ACTIVE'] })[field] || [];
+  User.find = () => ({ select() { return this; }, lean: async () => [{ _id: advisorId, fullName: 'Dr. Noura Hassan' }] });
+  const params = new URLSearchParams({ academicTermId, q: '64-12345', type: 'Advising', advisorId, major: 'CS', semester: '6', standing: 'Probation', workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', accountStatus: 'ACTIVE' });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?${params}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    const payload = await response.json(); const row = payload.data.students[0];
+    assert.deepEqual([row.fullName, row.email, row.studentId, row.type, row.major, row.semester, row.standing], ['Mira Salim', student.email, student.studentId, 'Advising', 'CS', 6, 'Probation']);
+    assert.equal(row.workflowStatus, 'Pending Approval'); assert.equal(row.blockingStep, 'Coordinator approval');
+    assert.equal(row.accountStatus, 'ACTIVE'); assert.equal(row.advisor.fullName, 'Dr. Noura Hassan');
+    assert.ok(filterSeen.$or[0].studentId.test('64-12345'));
+    assert.equal(filterSeen.type, 'Advising'); assert.equal(String(filterSeen.advisor), advisorId);
+    assert.equal(filterSeen.major, 'CS'); assert.equal(filterSeen.semester, 6); assert.equal(filterSeen.standing, 'Probation');
+    assert.equal(filterSeen.workflowStatus, 'Pending Approval'); assert.equal(filterSeen.blockingStep, 'Coordinator approval'); assert.equal(filterSeen.accountStatus, 'ACTIVE');
+  });
+});
+
+test('FR-6 requires a valid explicit target academic term and never chooses one implicitly', async () => {
+  setActorLookup();
+  await serve(async (base) => {
+    const missing = await fetch(`${base}/students`, { headers: headers() });
+    assert.equal(missing.status, 400);
+    assert.equal((await missing.json()).error.code, 'TARGET_TERM_REQUIRED');
+    const invalid = await fetch(`${base}/students?academicTermId=not-an-id`, { headers: headers() });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error.code, 'INVALID_TARGET_TERM');
+  });
+});
+
+test('FR-6 marks Schedule Assigned only when StudentSchedule matches the selected target term', async () => {
+  setActorLookup();
+  const normalStudent = { ...student, type: 'Normal', workflowStatus: 'Not Started', advisor: null };
+  const assignedAt = new Date('2026-10-08T15:00:00Z');
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  StudentSchedule.distinct = async () => [studentId];
+  StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [{ student: studentId, updatedAt: assignedAt }] });
+  Student.find = () => ({ populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] });
+  Student.countDocuments = async () => 1;
+  Student.distinct = async (field) => ({ type: ['Normal'], advisor: [], major: ['CS'], semester: [6], standing: ['Good Academic Standing'], workflowStatus: ['Not Started'], blockingStep: [], accountStatus: ['ACTIVE'] })[field] || [];
+  User.find = () => ({ select() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?academicTermId=${academicTermId}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.data.students[0].workflowStatus, 'Schedule Assigned');
+    assert.equal(payload.data.students[0].scheduleAssigned, true);
+    assert.equal(new Date(payload.data.students[0].lastUpdated).toISOString(), assignedAt.toISOString());
+    assert.ok(payload.data.facets.workflowStatuses.includes('Schedule Assigned'));
+  });
+});
+
+test('FR-8 rejects invalid filter input with a corrective API error', async () => {
+  setActorLookup();
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  StudentSchedule.distinct = async () => [];
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?academicTermId=${academicTermId}&semester=zero`, { headers: headers() });
+    assert.equal(response.status, 400);
+    const payload = await response.json(); assert.equal(payload.error.code, 'INVALID_SEMESTER_FILTER'); assert.ok(payload.error.hint);
+  });
+});
+
+test('FR-9 opens the selected student and returns that student’s activity history', async () => {
+  setActorLookup();
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  const history = [{ _id: '64b000000000000000000015', action: 'ADVISOR_REASSIGNED', details: { advisorName: 'Dr. Noura Hassan' }, createdAt: new Date(), actorRole: 'COORDINATOR' }];
+  Student.findById = () => ({ populate() { return this; }, lean: async () => student });
+  ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => history });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students/${studentId}?academicTermId=${academicTermId}`, { headers: headers() });
+    assert.equal(response.status, 200); const payload = await response.json();
+    assert.equal(payload.data.student.id, studentId); assert.equal(payload.data.student.fullName, student.fullName);
+    assert.equal(payload.data.history[0].action, 'ADVISOR_REASSIGNED');
+  });
+});
+
+test('FR-9 student details use the same selected term for schedule assignment status', async () => {
+  setActorLookup();
+  const normalStudent = { ...student, type: 'Normal', workflowStatus: 'Not Started', advisor: null };
+  const assignedAt = new Date('2026-10-08T16:00:00Z');
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  Student.findById = () => ({ populate() { return this; }, lean: async () => normalStudent });
+  StudentSchedule.findOne = (filter) => {
+    assert.equal(String(filter.student), studentId);
+    assert.equal(String(filter.academicTerm), academicTermId);
+    return { select() { return this; }, lean: async () => ({ student: studentId, updatedAt: assignedAt }) };
+  };
+  ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students/${studentId}?academicTermId=${academicTermId}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.data.student.workflowStatus, 'Schedule Assigned');
+    assert.equal(payload.data.student.scheduleAssigned, true);
+    assert.equal(new Date(payload.data.student.lastUpdated).toISOString(), assignedAt.toISOString());
+  });
+});
+
+test('FR-10 administrator activation changes access, records audit events, and preserves student data', async () => {
+  setActorLookup();
+  const stored = { ...student, async save() { this.persisted = true; } }; const events = [];
+  Student.findById = async () => stored;
+  ActivityEvent.create = async (value) => { events.push(value); return value; };
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADMINISTRATOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'INACTIVE' }) });
+    assert.equal(response.status, 200); assert.equal((await response.json()).data.student.accountStatus, 'INACTIVE');
+    assert.equal(stored.persisted, true); assert.equal(stored.workflowStatus, 'Pending Approval'); assert.equal(stored.advisor._id, advisorId);
+    assert.equal(events[0].action, 'ACCOUNT_DEACTIVATED'); assert.equal(events[0].details.previousStatus, 'ACTIVE');
+    const reactivated = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADMINISTRATOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'ACTIVE' }) });
+    assert.equal(reactivated.status, 200); assert.equal((await reactivated.json()).data.student.accountStatus, 'ACTIVE');
+    assert.equal(events[1].action, 'ACCOUNT_ACTIVATED'); assert.equal(events[1].details.previousStatus, 'INACTIVE');
+    assert.equal(stored.workflowStatus, 'Pending Approval'); assert.equal(stored.advisor._id, advisorId);
+  });
+});
+
+test('FR-10 blocks coordinators and rejects invalid account-state changes', async () => {
+  setActorLookup();
+  await serve(async (base) => {
+    const forbidden = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'INACTIVE' }) });
+    assert.equal(forbidden.status, 403);
+    const invalid = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADMINISTRATOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'DISABLED' }) });
+    assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'INVALID_ACCOUNT_STATUS');
+  });
+});

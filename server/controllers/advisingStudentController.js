@@ -101,7 +101,7 @@ export const getAdvisingStudents = async (req, res) => {
 
         const [students, total] = await Promise.all([
             Student.find(filter).populate('advisor', ADVISOR_FIELDS).sort({ updatedAt: -1 }).lean(),
-            Student.countDocuments({ type: 'Advising' }),
+            Student.countDocuments(filter),
         ]);
 
         res.json({ count: students.length, total, students });

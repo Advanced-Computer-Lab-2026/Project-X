@@ -51,18 +51,14 @@ This project MUST use the MERN stack as its core technology stack:
 7. When generating or modifying code, always preserve the MERN architecture unless explicitly instructed otherwise.
 
 8. Before introducing a new framework, database, ORM/ODM, backend runtime, or frontend framework, verify that it does not replace or bypass any required MERN component.
+## Additional team workflow rules
 
-## UI Consistency
+### Branch safety
+- Before editing files or running commands that change the repository, check the current Git branch and working tree.
+- If the current branch is `main`, tell the user they are on `main` before making changes there.
+- Keep feature work on its feature branch and use pull requests to merge it into `main`.
 
-All frontend work must preserve the existing Project-X visual system in `client/src/App.jsx` and `client/src/styles.css`.
-
-Reuse the current GUC Germany-color mark, dark campus-inspired palette, typography, spacing, buttons, tables, dialogs, and responsive patterns. Reuse existing components/styles where practical. Do not redesign shared pages or introduce a separate visual system.
-
-Keep UI changes scoped to the assigned module. Avoid modifying shared navigation or global styles unless necessary, and coordinate with the team before changing shared UI files.
-## UI Consistency
-
-All frontend work must preserve the existing Project-X visual system in client/src/App.jsx and client/src/styles.css.
-
-Reuse the current GUC Germany-color mark, dark campus-inspired palette, typography, spacing, buttons, tables, dialogs, and responsive patterns. Reuse existing components/styles where practical. Do not redesign shared pages or introduce a separate visual system.
-
-Keep UI changes scoped to the assigned module. Avoid modifying shared navigation or global styles unless necessary, and coordinate with the team before changing shared UI files.
+### API errors and user feedback
+- Every API must validate input and handle expected and unexpected errors.
+- Return a clear, consistent error response with an appropriate HTTP status; never expose secrets or stack traces to the client.
+- Show users what failed and a practical next step to correct or retry the action.

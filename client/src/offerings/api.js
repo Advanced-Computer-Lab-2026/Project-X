@@ -17,9 +17,10 @@ const request = async (urlStr, { params = {}, signal, method = 'GET', body } = {
 
   let response;
   try {
-    const options = { method, signal };
+    const token = localStorage.getItem('token');
+    const options = { method, signal, headers: token ? { Authorization: `Bearer ${token}` } : {} };
     if (body) {
-      options.headers = { 'Content-Type': 'application/json' };
+      options.headers = { ...(options.headers || {}), 'Content-Type': 'application/json' };
       options.body = JSON.stringify(body);
     }
     response = await fetch(url, options);
