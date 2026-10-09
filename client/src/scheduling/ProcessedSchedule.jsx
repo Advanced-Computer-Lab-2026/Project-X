@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, ChevronDown, LoaderCircle, Printer, RotateCw, TriangleAlert } from 'lucide-react';
 import { getAcademicTerms } from '../api.js';
-import { useAuth } from '../hooks/useAuth.js';
-import BrandMark from '../components/BrandMark.jsx';
 import { getMyProcessedSchedule } from './api.js';
 import './schedule.css';
 
@@ -18,8 +16,9 @@ function StatePanel({ icon, title, text, onRetry }) {
 }
 
 // FR49: Download/Print Processed Schedule
+// Rendered inside the signed-in app shell, which owns the header, theme and sign-out. The student shown
+// is the one the server resolves from the login token, so no user is passed in.
 export default function ProcessedSchedule() {
-  const { user } = useAuth();
   const [terms, setTerms] = useState([]);
   const [termsError, setTermsError] = useState('');
   const [termsLoading, setTermsLoading] = useState(true);
@@ -30,7 +29,6 @@ export default function ProcessedSchedule() {
   const [scheduleAttempt, setScheduleAttempt] = useState(0);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = localStorage.getItem('projectx-theme') === 'dark' ? 'dark' : 'light';
     // Lets schedule.css whiten the sheet behind this page when printing, without touching other pages.
     document.documentElement.classList.add('schedule-print-root');
     return () => document.documentElement.classList.remove('schedule-print-root');
@@ -66,13 +64,7 @@ export default function ProcessedSchedule() {
   const schedule = result.data;
   const hasCourses = Boolean(schedule && schedule.registeredCourses.length);
 
-  return <div className="app schedule-page">
-    <header className="topbar">
-      <div className="brand"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></div>
-      <div className="header-actions"><div className="user-menu"><span>{user.fullName}</span></div></div>
-    </header>
-
-    <main className="portal-content">
+  return <main className="portal-content self-service schedule-page">
       <section className="directory-section" aria-labelledby="schedule-title">
         <div className="section-heading">
           <div>
@@ -140,6 +132,5 @@ export default function ProcessedSchedule() {
           <p className="schedule-print-note">Printed from Project-X on {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.</p>
         </>}
       </section>
-    </main>
-  </div>;
+  </main>;
 }

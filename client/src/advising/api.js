@@ -16,7 +16,7 @@ const request = async (path, { params = {}, signal, method = 'GET', body } = {})
 
   let response;
   try {
-    const options = { method, signal };
+    const options = { method, signal, credentials: 'include' };
     if (body) {
         options.headers = { 'Content-Type': 'application/json' };
         options.body = body;
@@ -29,9 +29,10 @@ const request = async (path, { params = {}, signal, method = 'GET', body } = {})
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const error = data?.error || {};
     throw new ApiError(
-      data?.message || `The server answered with an error (${response.status}).`,
-      data?.hint || 'Please try again in a moment.',
+      error.message || data?.message || `The server answered with an error (${response.status}).`,
+      error.hint || data?.hint || 'Please try again in a moment.',
     );
   }
   return data;

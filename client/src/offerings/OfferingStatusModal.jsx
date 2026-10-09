@@ -8,6 +8,10 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
   const [status, setStatus] = useState(offering.status || 'Open');
   const [capacity, setCapacity] = useState(offering.capacity || 60);
   const [coordinatorId, setCoordinatorId] = useState(offering.coordinator?._id || offering.coordinator || '');
+  const [instructors, setInstructors] = useState(offering.instructors?.map(i => i._id || i) || []);
+  const [teachingAssistants, setTeachingAssistants] = useState(offering.teachingAssistants?.join(', ') || '');
+  const [eligibleMajors, setEligibleMajors] = useState(offering.eligibleMajors?.join(', ') || '');
+  const [eligibleSemesters, setEligibleSemesters] = useState(offering.eligibleSemesters?.join(', ') || '');
   const [notes, setNotes] = useState(offering.notes || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -22,6 +26,10 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         status,
         capacity: Number(capacity),
         coordinatorId: coordinatorId || null,
+        instructors: instructors.length > 0 ? instructors : undefined,
+        teachingAssistants: teachingAssistants.split(',').map(m => m.trim()).filter(Boolean),
+        eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
+        eligibleSemesters: eligibleSemesters.split(',').map(s => Number(s.trim())).filter(Boolean),
         notes,
       });
       onUpdated(res.data);
@@ -49,7 +57,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '540px', width: '92%' }}>
+      <div className="modal" style={{ maxWidth: '540px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -72,29 +80,31 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
         <form onSubmit={handleSave}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
-            <div>
-              <label className="field-label">Offering Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
-              >
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Offering Status</label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                >
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="field-label">Total Student Capacity</label>
-              <input
-                type="number"
-                min="1"
-                value={capacity}
-                onChange={(e) => setCapacity(e.target.value)}
-                required
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
-              />
+              <div>
+                <label className="field-label">Total Student Capacity</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={capacity}
+                  onChange={(e) => setCapacity(e.target.value)}
+                  required
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                />
+              </div>
             </div>
 
             <div>
@@ -102,7 +112,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
               <select
                 value={coordinatorId}
                 onChange={(e) => setCoordinatorId(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               >
                 <option value="">— None assigned —</option>
                 {staffList.map((s) => (
@@ -113,14 +123,67 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
               </select>
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Other Instructors</label>
+                <select
+                  multiple
+                  value={instructors}
+                  onChange={(e) => setInstructors(Array.from(e.target.selectedOptions, option => option.value))}
+                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                >
+                  {staffList.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.fullName || s.email}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="field-label">Teaching Assistants (comma separated)</label>
+                <textarea
+                  rows="2"
+                  value={teachingAssistants}
+                  onChange={(e) => setTeachingAssistants(e.target.value)}
+                  placeholder="e.g. TA Ahmed, TA Sara"
+                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="field-label">Eligible Majors (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleMajors}
+                  onChange={(e) => setEligibleMajors(e.target.value)}
+                  placeholder="e.g. CS, IT"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div>
+                <label className="field-label">Eligible Semesters (comma separated)</label>
+                <input
+                  type="text"
+                  value={eligibleSemesters}
+                  onChange={(e) => setEligibleSemesters(e.target.value)}
+                  placeholder="e.g. 1, 2, 3"
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+            </div>
+
             <div>
               <label className="field-label">Coordinator Notes / Advising Remarks</label>
               <textarea
-                rows="3"
+                rows="2"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Optional notes regarding this offering..."
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid var(--border-color)' }}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
               />
             </div>
           </div>

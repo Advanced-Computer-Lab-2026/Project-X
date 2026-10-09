@@ -98,7 +98,7 @@ export const getOfferingById = async (req, res) => {
  */
 export const createOffering = async (req, res) => {
   try {
-    const { courseId, academicTermId, capacity, status, coordinatorId, instructorIds, scheduleSlots, notes, eligibleMajors, eligibleSemesters } = req.body;
+    const { courseId, academicTermId, capacity, status, coordinatorId, instructors, teachingAssistants, scheduleSlots, notes, eligibleMajors, eligibleSemesters } = req.body;
 
     if (!courseId || !academicTermId) {
       return res.status(400).json({
@@ -135,7 +135,8 @@ export const createOffering = async (req, res) => {
       capacity: capacity || 60,
       status: status || 'Open',
       coordinator: coordinatorId || null,
-      instructors: instructorIds || [],
+      instructors: instructors || [],
+      teachingAssistants: teachingAssistants || [],
       scheduleSlots: scheduleSlots || [],
       notes: notes || '',
       eligibleMajors: eligibleMajors || [],
@@ -188,7 +189,96 @@ export const updateOfferingSlots = async (req, res) => {
             message: 'Each schedule slot requires type, day, period (1-5), and location.',
           });
         }
+        
+        // Constraint: Must not reduce capacity below assigned-student count
+        if (slot.capacity !== undefined && slot.enrolledCount !== undefined && slot.capacity < slot.enrolledCount) {
+           return res.status(400).json({
+             success: false,
+             message: `Cannot reduce capacity (${slot.capacity}) below assigned-student count (${slot.enrolledCount}) for ${slot.type} ${slot.group}.`
+           });
+        }
       }
+
+      // Constraint: Missing slots that had enrolled students cannot be deleted
+      const newSlotIds = scheduleSlots.filter(s => s._id).map(s => s._id.toString());
+      const droppedEnrolledSlots = offering.scheduleSlots.filter(s => 
+        s.enrolledCount > 0 && (!s._id || !newSlotIds.includes(s._id.toString()))
+      );
+      if (droppedEnrolledSlots.length > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cannot remove slots that have students actively assigned to them.',
+        });
+      }
+
+      // Timetable conflict check
+      const termId = offering.academicTerm;
+      // We populate course to get the course code for error messages
+      const termOfferings = await CourseOffering.find({ academicTerm: termId, _id: { $ne: offering._id } }).populate('course');
+      
+      for (const slot of scheduleSlots) {
+        for (const otherOffering of termOfferings) {
+          for (const otherSlot of otherOffering.scheduleSlots) {
+            if (otherSlot.day === slot.day && otherSlot.period === slot.period) {
+              if (otherSlot.location.toLowerCase() === slot.location.toLowerCase()) {
+                return res.status(400).json({
+                  success: false,
+                  message: `Timetable conflict: Room ${slot.location} is already booked on ${slot.day} Period ${slot.period} by ${otherOffering.course?.code || 'another course'}.`,
+                });
+              }
+              if (slot.instructor && otherSlot.instructor && otherSlot.instructor.toLowerCase() === slot.instructor.toLowerCase()) {
+                return res.status(400).json({
+                  success: false,
+                  message: `Timetable conflict: Instructor ${slot.instructor} is already teaching on ${slot.day} Period ${slot.period} for ${otherOffering.course?.code || 'another course'}.`,
+                });
+              }
+              
+              // Group conflict across courses: if they share the exact same specific group (e.g. T11)
+              const g1 = (slot.group || 'All').toLowerCase();
+              const g2 = (otherSlot.group || 'All').toLowerCase();
+              if (g1 !== 'all' && g1 === g2) {
+                return res.status(400).json({
+                  success: false,
+                  message: `Timetable conflict: Group ${slot.group} already has a slot on ${slot.day} Period ${slot.period} for ${otherOffering.course?.code || 'another course'}.`,
+                });
+              }
+            }
+          }
+        }
+
+        // Internal conflicts within the new array itself
+        for (const s of scheduleSlots) {
+          if (s === slot) continue;
+          if (s.day !== slot.day || s.period !== slot.period) continue;
+
+          // 1. Location conflict
+          if (s.location.toLowerCase() === slot.location.toLowerCase()) {
+            return res.status(400).json({
+              success: false,
+              message: `Internal conflict: Room ${slot.location} is double-booked on ${slot.day} Period ${slot.period}.`,
+            });
+          }
+
+          // 2. Instructor conflict
+          if (slot.instructor && s.instructor && slot.instructor.toLowerCase() === s.instructor.toLowerCase()) {
+            return res.status(400).json({
+              success: false,
+              message: `Internal conflict: Instructor ${slot.instructor} is double-booked on ${slot.day} Period ${slot.period}.`,
+            });
+          }
+
+          // 3. Group conflict
+          const g1 = (slot.group || 'All').toLowerCase();
+          const g2 = (s.group || 'All').toLowerCase();
+          if (g1 === g2 || g1 === 'all' || g2 === 'all') {
+            return res.status(400).json({
+              success: false,
+              message: `Internal conflict: Group ${slot.group || 'All'} has an overlapping slot on ${slot.day} Period ${slot.period}.`,
+            });
+          }
+        }
+      }
+
       offering.scheduleSlots = scheduleSlots;
     }
 
@@ -231,7 +321,7 @@ export const updateOfferingSlots = async (req, res) => {
 export const updateOfferingStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, coordinatorId, instructorIds, notes, capacity } = req.body;
+    const { status, coordinatorId, instructors, teachingAssistants, eligibleMajors, eligibleSemesters, notes, capacity } = req.body;
 
     const offering = await CourseOffering.findById(id);
     if (!offering) {
@@ -249,11 +339,25 @@ export const updateOfferingStatus = async (req, res) => {
           message: `Status must be one of: ${allowed.join(', ')}`,
         });
       }
+
+      if (['Draft', 'Cancelled'].includes(status)) {
+        const hasEnrolled = offering.enrolledCount > 0 || offering.scheduleSlots.some(s => s.enrolledCount > 0);
+        if (hasEnrolled) {
+          return res.status(400).json({
+            success: false,
+            message: 'Cannot unpublish or cancel this offering because students are actively assigned to it.',
+          });
+        }
+      }
+
       offering.status = status;
     }
 
     if (coordinatorId !== undefined) offering.coordinator = coordinatorId || null;
-    if (instructorIds !== undefined) offering.instructors = instructorIds;
+    if (instructors !== undefined) offering.instructors = instructors;
+    if (teachingAssistants !== undefined) offering.teachingAssistants = teachingAssistants;
+    if (eligibleMajors !== undefined) offering.eligibleMajors = eligibleMajors;
+    if (eligibleSemesters !== undefined) offering.eligibleSemesters = eligibleSemesters;
     if (notes !== undefined) offering.notes = notes;
     if (capacity !== undefined) offering.capacity = Number(capacity);
 
@@ -286,14 +390,25 @@ export const updateOfferingStatus = async (req, res) => {
 export const deleteOffering = async (req, res) => {
   try {
     const { id } = req.params;
-    const offering = await CourseOffering.findByIdAndDelete(id);
-
-    if (!offering) {
+    
+    const offeringCheck = await CourseOffering.findById(id);
+    if (!offeringCheck) {
       return res.status(404).json({
         success: false,
         message: 'Course offering not found.',
       });
     }
+
+    // Constraint: Cannot delete an offering with assigned students
+    const hasEnrolled = offeringCheck.enrolledCount > 0 || offeringCheck.scheduleSlots.some(s => s.enrolledCount > 0);
+    if (hasEnrolled) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete offering: Students are currently assigned to it. Please remove student assignments first.',
+      });
+    }
+
+    await CourseOffering.findByIdAndDelete(id);
 
     res.json({
       success: true,
