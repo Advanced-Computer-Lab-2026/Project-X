@@ -7,7 +7,7 @@ import { Student } from '../models/Student.js';
 import { comparePassword } from '../utils/password.js';
 import { readProfileScheduleStatus, ProfileScheduleError } from '../services/profileScheduleStatus.js';
 import { isStudentEmail, isLoginEmail, isAllowedIdentityEmail } from '../config/identityEmail.js';
-import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
+import { ACCOUNT_STATUS, ROLES, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
 
 // POST /api/auth/login
 export async function login(req, res, next) {
@@ -15,9 +15,13 @@ export async function login(req, res, next) {
     const { value, error } = validateLoginInput(req.body);
     if (error) return res.status(400).json({ message: error });
 
-    const isStudent = isStudentEmail(value.email);
+    const studentDomain = isStudentEmail(value.email);
+    const advisor = studentDomain
+      ? await User.findOne({ email: value.email, role: ROLES.ADVISOR }).select('+passwordHash')
+      : null;
+    const isStudent = studentDomain && !advisor;
     const Model = isStudent ? Student : User;
-    const account = await Model.findOne({ email: value.email }).select('+passwordHash');
+    const account = advisor || await Model.findOne({ email: value.email }).select('+passwordHash');
     if (!account) {
       return res.status(401).json({ message: 'Invalid credentials. Check your email and password.' });
     }
@@ -29,8 +33,10 @@ export async function login(req, res, next) {
       return res.status(403).json({ message: 'Your account is not active. Contact an Administrator about account access.' });
     }
     const allowedRoles = isStudent ? STUDENT_ROLES : STAFF_ROLES;
-    if (!allowedRoles.includes(account.role) ||
-        !isAllowedIdentityEmail(account.email, isStudent, account.role) || account.email !== value.email) {
+    const emailMatchesRole = account.role === ROLES.ADVISOR
+      ? isLoginEmail(account.email)
+      : isAllowedIdentityEmail(account.email, isStudent, account.role);
+    if (!allowedRoles.includes(account.role) || !emailMatchesRole || account.email !== value.email) {
       return res.status(403).json({ message: 'Your account role and GUC email do not match. Contact an Administrator to correct your account.' });
     }
 

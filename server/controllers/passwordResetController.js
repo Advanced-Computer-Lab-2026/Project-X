@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { ResetRateLimit } from '../models/ResetRateLimit.js';
-import { ACCOUNT_STATUS, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
+import { ACCOUNT_STATUS, ROLES, STAFF_ROLES, STUDENT_ROLES } from '../constants/identity.js';
 import { hashPassword } from '../utils/password.js';
 import { getPasswordResetConfig } from '../config/passwordReset.js';
 import { resetMailer } from '../services/resetMailer.js';
@@ -17,11 +17,21 @@ function parseEmail(value) {
   const email = value.trim().toLowerCase();
   return email.length <= 254 && isLoginEmail(email) ? email : null;
 }
-function accountFor(email) {
-  const student = isStudentEmail(email);
-  return { Model: student ? Student : User,
-    filter: { email, accountStatus: ACCOUNT_STATUS.ACTIVE,
-      role: { $in: student ? STUDENT_ROLES : STAFF_ROLES } } };
+async function accountFor(email) {
+  // Advisor accounts may use a student-domain GUC address. Match the identity
+  // model used by login before falling back to the student collection.
+  if (isStudentEmail(email)) {
+    const advisor = await User.findOne({ email, role: ROLES.ADVISOR }).select('_id').lean();
+    if (advisor) return { Model: User, filter: {
+      _id: advisor._id, email, role: ROLES.ADVISOR, accountStatus: ACCOUNT_STATUS.ACTIVE,
+    } };
+    return { Model: Student, filter: {
+      email, accountStatus: ACCOUNT_STATUS.ACTIVE, role: { $in: STUDENT_ROLES },
+    } };
+  }
+  return { Model: User, filter: {
+    email, accountStatus: ACCOUNT_STATUS.ACTIVE, role: { $in: STAFF_ROLES },
+  } };
 }
 export function otpDigest(secret, email, challengeId, otp) {
   return createHmac('sha256', secret).update(JSON.stringify([email, challengeId, otp])).digest('hex');
@@ -56,7 +66,7 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
         res.set('Retry-After', String(Math.ceil((60 * MINUTE - time.getTime() % (60 * MINUTE)) / 1000)));
         return fail(res, 429, 'Too many reset requests. Wait until the request limit resets, then try again.');
       }
-      const { Model, filter } = accountFor(email);
+      const { Model, filter } = await accountFor(email);
       const otp = makeOtp();
       const challengeId = randomUUID();
       const account = await Model.findOneAndUpdate({ ...filter, $or: [
@@ -112,7 +122,7 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
         res.set('Retry-After', String(Math.ceil((10 * MINUTE - time.getTime() % (10 * MINUTE)) / 1000)));
         return fail(res, 429, 'Too many code checks. Wait until the verification limit resets, then try again.');
       }
-      const { Model, filter } = accountFor(email);
+      const { Model, filter } = await accountFor(email);
       const activeChallenge = { ...filter, 'passwordReset.delivered': true,
         'passwordReset.consumedAt': null, 'passwordReset.expiresAt': { $gt: time } };
       // Reserve an attempt atomically, before comparing; concurrent requests cannot bypass five attempts.
