@@ -1,12 +1,16 @@
 import mongoose from 'mongoose';
+import { passwordResetFields } from './passwordResetFields.js';
+import { isAllowedIdentityEmail } from '../config/identityEmail.js';
 import { ROLES, ACCOUNT_STATUS, STUDENT_ROLES } from '../constants/identity.js';
 
 // Keep academic field names used by the existing student records.
 const studentSchema = new mongoose.Schema({
+  ...passwordResetFields,
   fullName: { type: String, required: true, trim: true },
   email: {
     type: String, required: true, trim: true, lowercase: true, unique: true,
-    match: [/^[^\s@]+@student\.guc\.edu\.eg$/, 'Students require an email ending in @student.guc.edu.eg'],
+    validate: { validator(value) { return isAllowedIdentityEmail(value, true, this.role); },
+      message: 'Students require an email ending in @student.guc.edu.eg' },
   },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, required: true, enum: STUDENT_ROLES },
@@ -33,6 +37,8 @@ const studentSchema = new mongoose.Schema({
   toJSON: {
     transform(_document, result) {
       delete result.passwordHash;
+      delete result.passwordReset;
+      delete result.authVersion;
       delete result.__v;
       return result;
     },

@@ -15,10 +15,12 @@ const request = (path, { params = {}, signal, method = 'GET', body } = {}) => {
 // filters: { q, advisor, major, advisingReason, workflowStatus, pendingRequestType }
 export const getAdvisingStudents = (filters, signal) => request('', { params: filters, signal });
 export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
+// For the next two, pass 'me' as the id to load the signed-in advising student's own record.
 export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
-export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
-export const updatePreferences = (id, preferences, signal) => request(`/${encodeURIComponent(id)}/preferences`, {
+export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
+// Only the advising student can change their own preferences (FR57).
+export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',
   body: { preferences },
   signal,
