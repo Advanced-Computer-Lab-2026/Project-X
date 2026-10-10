@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { afterEach, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import express from 'express';
 import { once } from 'node:events';
 import adminRoutes from '../src/routes/adminRoutes.js';
 import { User } from '../models/User.js';
+import { RevokedToken } from '../models/RevokedToken.js';
+const originalRevokedExists = RevokedToken.exists;
+before(() => { RevokedToken.exists = async () => null; });
+after(() => { RevokedToken.exists = originalRevokedExists; });
 import { Student } from '../models/Student.js';
 import { ActivityEvent } from '../src/models/ActivityEvent.js';
 import AcademicTerm from '../models/AcademicTerm.js';

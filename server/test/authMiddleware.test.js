@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import express from 'express';
@@ -7,20 +7,23 @@ import { once } from 'node:events';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
+import { RevokedToken } from '../models/RevokedToken.js';
 import authRoutes from '../routes/auth.js';
 import { errorHandler } from '../middleware/errorHandler.js';
 
 const id = '64b000000000000000000001';
 const originalUserFind = User.findById;
 const originalStudentFind = Student.findById;
-before(() => { process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h'; });
+const originalRevokedExists = RevokedToken.exists;
+before(() => { process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h'; RevokedToken.exists = async () => null; });
+after(() => { RevokedToken.exists = originalRevokedExists; });
 afterEach(() => { User.findById = originalUserFind; Student.findById = originalStudentFind; });
 const token = (payload = { id, role: 'ADVISOR' }, options = { expiresIn: '1h' }) => jwt.sign(payload, process.env.JWT_SECRET, options);
 function stub(Model, account) {
   Model.findById = (value) => {
     assert.equal(value, id);
     return { select: (selection) => {
-      assert.equal(selection, 'fullName email role accountStatus advisingStatus');
+      assert.equal(selection, 'fullName email role accountStatus authVersion advisingStatus');
       return Promise.resolve(account);
     } };
   };
@@ -63,6 +66,9 @@ test('supports all five roles and loads their current database identity from the
     assert.equal(result.auth.id, id);
     assert.equal(result.auth.role, role);
     assert.equal(result.auth.identityType, student ? 'Student' : 'User');
+    assert.match(result.auth.tokenId, /^sha256:/);
+    assert.ok(result.auth.expiresAt instanceof Date);
+    assert.equal(result.auth.identity, result.user);
   }
   stub(User, { _id: id, role: 'COORDINATOR', fullName: 'Updated', email: 'c@guc.edu.eg', accountStatus: 'ACTIVE' });
   assert.equal((await invoke(`Bearer ${token({ id, role: 'ADVISOR' })}`)).user.role, 'COORDINATOR');
