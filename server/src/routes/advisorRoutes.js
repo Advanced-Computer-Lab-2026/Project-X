@@ -8,7 +8,7 @@ import { notifyAdvisorMembership } from '../services/advisorEmail.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
-router.use(requireAuth, requireRoles(ROLES.COORDINATOR));
+router.use(requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR));
 const emailPattern = /^[^\s@]+@guc\.edu\.eg$/i;
 const advisorView = (advisor, assigned = 0) => ({ id: String(advisor._id), fullName: advisor.fullName, email: advisor.email, assignedStudents: assigned, advisingStatus: advisor.advisingStatus || 'ACTIVE' });
 const activeMembership = { role: ROLES.ADVISOR, accountStatus: ACCOUNT_STATUS.ACTIVE, $or: [{ advisingStatus: 'ACTIVE' }, { advisingStatus: { $exists: false } }] };
