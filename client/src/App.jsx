@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid, Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
+import BrandMark from './components/BrandMark.jsx';
+import LogoutButton from './components/LogoutButton.jsx';
+import ProfileButton from './components/ProfileButton.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import { useAuth } from './hooks/useAuth.js';
 import { readTargetAcademicTermId, saveTargetAcademicTermId } from './academicTermSelection.js';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
+import ProcessedSchedule from './scheduling/ProcessedSchedule.jsx';
+import AdvisingDetails from './advising/AdvisingDetails.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
@@ -12,19 +19,19 @@ const roleLabel = (role) => ({ ADMINISTRATOR: 'Administrator', COORDINATOR: 'Coo
 const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
 const isDirectoryRole = (role) => ['COORDINATOR', 'ADMINISTRATOR'].includes(role);
 
-function BrandMark() { return <div className="brand-mark" aria-label="GUC, Germany flag colors"><span>G</span><i className="flag black"/><i className="flag red"/><i className="flag gold"/></div>; }
-
-function LoginScreen({ onLogin }) {
-  const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const submit = async (event) => { event.preventDefault(); setBusy(true); setError(''); try { await onLogin(email, password); } catch (e) { setError(`${e.message} ${e.hint}`.trim()); } finally { setBusy(false); } };
-  return <main className="login-screen"><div className="login-art"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/><div className="login-art-copy"><span>GERMAN UNIVERSITY IN CAIRO</span><h1>Make room for<br/><em>every student.</em></h1><p>A considered workspace for the people guiding each student’s next step.</p></div><div className="login-art-footer">PROJECT-X <i>·</i> CAMPUS REGISTRY</div></div><form className="login-card" onSubmit={submit}><a className="brand login-brand" href="#home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>STUDENT &amp; ADVISOR SERVICES</small></span></a><div className="eyebrow">WELCOME BACK</div><h2>Sign in to continue<span className="title-period">.</span></h2><p>Use the GUC account already assigned to you.</p><label className="field-label" htmlFor="login-email">GUC email</label><input id="login-email" className="login-field" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@guc.edu.eg"/><label className="field-label" htmlFor="login-password">Password</label><input id="login-password" className="login-field" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password"/>{error && <div className="form-error" role="alert">{error}</div>}<button className="btn-primary login-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={16}/></button><div className="login-note"><ShieldCheck size={15}/>Only active GUC accounts can sign in. There is no self-registration.</div></form></main>;
+function App() {
+  return <ProtectedRoute><AuthenticatedWorkspace/></ProtectedRoute>;
 }
 
-function App() {
-  const [user, setUser] = useState(null), [authLoading, setAuthLoading] = useState(true);
+function AuthenticatedWorkspace() {
+  const { user } = useAuth();
+  return <RegistryApp key={user.id + ':' + user.role} user={user}/>;
+}
+
+function RegistryApp({ user }) {
   const [academicTerms, setAcademicTerms] = useState([]), [targetTermId, setTargetTermId] = useState(''), [termsLoading, setTermsLoading] = useState(false), [termsError, setTermsError] = useState('');
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [section, setSection] = useState('Students'), [studentView, setStudentView] = useState('directory'), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
+  const [section, setSection] = useState('Students'), [studentView, setStudentView] = useState(user.role === 'ADVISOR' ? 'advising' : 'directory'), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
   const [advisors, setAdvisors] = useState([]), [myAdvisor, setMyAdvisor] = useState(null), [query, setQuery] = useState('');
   const [advisorError, setAdvisorError] = useState(''), [filtersExpanded, setFiltersExpanded] = useState(false), [extraFiltersExpanded, setExtraFiltersExpanded] = useState(false);
   const dialogReturnFocus = useRef(null);
@@ -37,7 +44,6 @@ function App() {
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
   useEffect(() => { const onScroll = () => setScrolled(window.scrollY); const onMove = (e) => setCursor({ x: e.clientX, y: e.clientY, visible: true, active: Boolean(e.target.closest('button,a,input,select,[role="button"]')) }); window.addEventListener('scroll', onScroll, { passive: true }); window.addEventListener('pointermove', onMove, { passive: true }); return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('pointermove', onMove); }; }, []);
   useEffect(() => { if (!toast) return undefined; const timer = setTimeout(() => setToast(''), 4500); return () => clearTimeout(timer); }, [toast]);
-  useEffect(() => { request('/auth/me').then((data) => { setUser(data.user); if (data.user.role === 'ADVISOR') { setSection('Students'); setStudentView('advising'); } }).catch(() => setUser(null)).finally(() => setAuthLoading(false)); }, []);
 
   useEffect(() => {
     if (!user || !isDirectoryRole(user.role)) return undefined;
@@ -76,8 +82,6 @@ function App() {
   const setFilter = (key, value) => { setPage(1); setFilters((current) => ({ ...current, [key]: value })); };
   const selectTargetTerm = (nextId) => { const resolvedId = saveTargetAcademicTermId(academicTerms, nextId); setTargetTermId(resolvedId); setPage(1); setSelected(null); };
   const clearFilters = () => { setQuery(''); setPage(1); setFilters({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' }); };
-  const signIn = async (email, password) => { const data = await request('/auth/login', { method: 'POST', body: { email, password } }); localStorage.setItem('token', data.token); setUser(data.user); setSection(data.user.role === 'ADVISING_STUDENT' ? 'My advisor' : 'Students'); setStudentView(data.user.role === 'ADVISOR' ? 'advising' : 'directory'); };
-  const signOut = async () => { try { localStorage.removeItem('token'); } finally { setUser(null); setStudents([]); setAdvisors([]); setSelected(null); } };
   const selectStudent = async (student) => { dialogReturnFocus.current = document.activeElement; setSelected(student); setHistory([]); setDetailLoading(true); if (user.role === 'COORDINATOR') void loadAdvisors(); try { const data = await request(`/admin/students/${encodeURIComponent(student.id)}?academicTermId=${encodeURIComponent(targetTermId)}`); setSelected(data.student); setHistory(data.history); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } finally { setDetailLoading(false); } };
   const changeAccount = async () => { if (!selected) return; const accountStatus = selected.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; try { await request(`/admin/students/${encodeURIComponent(selected.id)}/account-status`, { method: 'PATCH', body: { accountStatus } }); setToast(`Account ${accountStatus === 'ACTIVE' ? 'activated' : 'deactivated'}. Academic and scheduling history was retained.`); await loadStudents(); await selectStudent({ ...selected, accountStatus, active: accountStatus === 'ACTIVE' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
   const setAssignment = async (advisorId) => { if (!selected) return; try { const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, { method: 'PATCH', body: { advisorId: advisorId || null } }); setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.'); await Promise.all([loadStudents(), loadAdvisors()]); await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
@@ -101,8 +105,6 @@ function App() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [selected, advisorDialog, removeDialog]);
   const removeAdvisor = async (event) => { event.preventDefault(); const email = removeEmail.trim().toLowerCase(); if (!email) { setRemoveError('Enter the advisor’s GUC email.'); return; } try { const data = await request(`/coordinator/advisors?email=${encodeURIComponent(email)}`, { method: 'DELETE' }); setRemoveDialog(false); setRemoveEmail(''); setRemoveError(''); await loadAdvisors(); setToast(data.notification?.sent ? 'Advisor removed and notified by email. Past activity remains.' : `Advisor removed. ${data.notification?.message || 'Email notification needs SMTP configuration.'}`); } catch (e) { setRemoveError(`${e.message} ${e.hint}`.trim()); } };
-  if (authLoading) return <main className="auth-loading"><BrandMark/><p>Checking your GUC session…</p></main>;
-  if (!user) return <LoginScreen onLogin={signIn}/>;
   const filtersConfig = [
     ['type', 'All types', facets.types || []], ['advisorId', 'All advisors', facets.advisors || [], 'advisor'],
     ['major', 'All majors', facets.majors || []], ['semester', 'All semesters', facets.semesters || []],
@@ -116,7 +118,7 @@ function App() {
     <div className={`cursor-glow ${cursor.visible ? 'visible' : ''} ${cursor.active ? 'active' : ''}`} style={{ transform: `translate3d(${cursor.x}px,${cursor.y}px,0)` }} aria-hidden="true"><span/></div>
     <header className="topbar"><a className="brand" href="#home" aria-label="Project-X home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></a>
       <nav className="main-nav" aria-label="Main navigation">{(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Students'); setStudentView(user.role === 'ADVISOR' ? 'advising' : 'directory'); setSelected(null); }}><Users size={16}/>Students</button>}{['COORDINATOR','ADMINISTRATOR'].includes(user.role) && <button className={section === 'Offerings' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Offerings'); setSelected(null); }}><BookOpen size={16}/>Offerings</button>}{user.role === 'COORDINATOR' && <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Advisors'); setSelected(null); }}><UserRound size={16}/>Advisors</button>}{user.role === 'ADVISING_STUDENT' && <button className="nav-item current"><UserRound size={16}/>My advisor</button>}</nav>
-      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Live database</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><span className="user-role-label">{roleLabel(user.role)}</span></div><button className="subtle-button signout-button" onClick={signOut}>Sign out</button></div>
+      <div className="header-actions"><span className="term-chip"><span className="online-dot"/>Live database</span><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><span className="user-role-label">{roleLabel(user.role)}</span></div><ProfileButton/><LogoutButton/></div>
     </header>
 
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home"><section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{ '--parallax': `${Math.min(scrolled * .16, 70)}px` }}><div className="hero-grain"/><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-facet"/>
@@ -141,8 +143,10 @@ function App() {
         <p className="status-disclaimer"><Mail size={14}/> Email delivery requires SMTP settings in the local server environment; the API reports whether each notice was sent.</p></section>}
       <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services')}><CircleHelp size={14}/>Help desk</button></footer></div></main>}
 
+    {user.role === 'ADVISING_STUDENT' && <div className="portal-content"><AdvisingDetails self/></div>}
     {user.role === 'ADVISING_STUDENT' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">ADVISING STUDENT · FR-15</div><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
-    {!isDirectoryRole(user.role) && user.role !== 'ADVISING_STUDENT' && user.role !== 'ADVISOR' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
+    {user.role === 'NORMAL_STUDENT' && <ProcessedSchedule key={user.id}/>}
+    {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
     {selected && <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><aside className="student-drawer" role="dialog" aria-modal="true" aria-labelledby="student-drawer-title">
       <div className="drawer-top"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={15}/>Directory</button><button className="icon-button" aria-label="Close student record" onClick={() => setSelected(null)}><X size={17}/></button></div>
