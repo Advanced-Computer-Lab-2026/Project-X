@@ -1,0 +1,12 @@
+/* Scoped to the shared workspace: keep every role's navigation/account actions visible. */
+.workspace-header { height: auto; min-height: 72px; flex-wrap: wrap; gap: 12px; padding-top: 12px; padding-bottom: 8px; }
+.workspace-header .main-nav { order: 3; flex: 1 0 100%; height: auto; flex-wrap: wrap; }
+.workspace-header .nav-item { min-height: 40px; width: auto; font-size: 11px; padding: 0 12px; }
+.workspace-header .header-actions { flex-wrap: wrap; justify-content: flex-end; }
+.workspace-header .user-name { display: inline; }
+.workspace-header .user-menu { flex-wrap: wrap; }
+@media (max-width: 680px) {
+  .workspace-header .header-actions { flex: 1 0 100%; justify-content: flex-start; gap: 10px; }
+  .workspace-header .main-nav { gap: 4px; }
+  .workspace-header .nav-item { min-height: 36px; padding: 0 8px; }
+}
