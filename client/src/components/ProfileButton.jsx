@@ -130,7 +130,7 @@ function ProfileDialog({ onClose }) {
               {profile.type === 'Advising' && <p className="modal-note">Advising status reflects the existing student workflow record; term-specific advising status is not yet available.</p>}
             </>}
         </section>}
-        <p className="modal-note">These details are read-only. Contact an Administrator if your account information needs correction.</p>
+        {profile.role !== 'ADMINISTRATOR' && <p className="modal-note">These details are read-only. Contact an Administrator if your account information needs correction.</p>}
       </>}
     </section>
   </div>, document.body);

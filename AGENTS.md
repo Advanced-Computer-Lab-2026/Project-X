@@ -62,3 +62,11 @@ This project MUST use the MERN stack as its core technology stack:
 - Every API must validate input and handle expected and unexpected errors.
 - Return a clear, consistent error response with an appropriate HTTP status; never expose secrets or stack traces to the client.
 - Show users what failed and a practical next step to correct or retry the action.
+
+## UI Consistency
+
+All frontend work must preserve the existing Project-X visual system in `client/src/App.jsx` and `client/src/styles.css`.
+
+Reuse the current GUC Germany-color mark, dark campus-inspired palette, typography, spacing, buttons, tables, dialogs, and responsive patterns. Reuse existing components/styles where practical. Do not redesign shared pages or introduce a separate visual system.
+
+Keep UI changes scoped to the assigned module. Avoid modifying shared navigation or global styles unless necessary, and coordinate with the team before changing shared UI files.
