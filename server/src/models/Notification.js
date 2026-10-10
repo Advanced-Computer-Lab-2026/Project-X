@@ -9,4 +9,5 @@ const notificationSchema = new mongoose.Schema({
   sentAt: { type: Date, default: null },
 }, { timestamps: true });
 
-export const Notification = mongoose.models.Notification || mongoose.model('Notification', notificationSchema);
+// Keep advisor delivery records in the existing collection under a distinct schema/model.
+export const Notification = mongoose.models.AdvisorMembershipNotification || mongoose.model('AdvisorMembershipNotification', notificationSchema, 'notifications');
