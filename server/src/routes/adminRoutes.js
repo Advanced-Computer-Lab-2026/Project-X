@@ -28,10 +28,11 @@ const studentView = (student) => ({
 router.get('/students', async (req, res, next) => {
   try {
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
-    if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to view student schedule status.', hint: 'Choose a term from the Directory selector and try again.' } });
-    if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
-    const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
-    if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    if (academicTermId) {
+      if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
+      const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
+      if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    }
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 25));
     const filter = {};
@@ -57,8 +58,9 @@ router.get('/students', async (req, res, next) => {
         filter[field] = value;
       } else filter[field] = value;
     }
-    const targetScheduleStudentIds = await StudentSchedule.distinct('student', { academicTerm: academicTermId });
+    const targetScheduleStudentIds = academicTermId ? await StudentSchedule.distinct('student', { academicTerm: academicTermId }) : [];
     if (req.query.workflowStatus === 'Schedule Assigned') {
+      if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to filter by assigned schedule.', hint: 'Choose a term from the Directory selector, then retry the Schedule Assigned filter.' } });
       filter.type = 'Normal';
       filter._id = { $in: targetScheduleStudentIds };
       delete filter.workflowStatus;
@@ -69,7 +71,7 @@ router.get('/students', async (req, res, next) => {
     ]);
     const [advisorDocs, scheduleDocs] = await Promise.all([
       (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean(),
-      StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt').lean(),
+      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt').lean() : [],
     ]);
     const schedulesByStudent = new Map(scheduleDocs.map((schedule) => [String(schedule.student), schedule]));
     const facets = {
@@ -95,15 +97,16 @@ router.get('/students/:id', async (req, res, next) => {
   try {
     if (!validObjectId(req.params.id)) return res.status(400).json({ success: false, error: { code: 'INVALID_STUDENT_ID', message: 'The student record ID is invalid.', hint: 'Open a student from the directory and try again.' } });
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
-    if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to view student schedule status.', hint: 'Choose a term from the Directory selector and try again.' } });
-    if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
-    const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
-    if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    if (academicTermId) {
+      if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
+      const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
+      if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    }
     const student = await Student.findById(req.params.id).populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
     if (!student) return res.status(404).json({ success: false, error: { code: 'STUDENT_NOT_FOUND', message: 'Student record not found.', hint: 'Refresh the directory and select a current record.' } });
     const history = await ActivityEvent.find({ targetType: 'Student', targetId: student._id }).sort({ createdAt: -1 }).limit(20).lean();
     const result = studentView(student);
-    if (student.type === 'Normal') {
+    if (student.type === 'Normal' && academicTermId) {
       const schedule = await StudentSchedule.findOne({ student: student._id, academicTerm: academicTermId }).select('student updatedAt').lean();
       result.scheduleAssigned = Boolean(schedule);
       result.scheduleAssignedAt = schedule?.updatedAt || null;

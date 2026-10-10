@@ -82,12 +82,16 @@ test('FR-6 to FR-8 list includes directory fields and applies search plus all re
   });
 });
 
-test('FR-6 requires a valid explicit target academic term and never chooses one implicitly', async () => {
+test('FR-6 lists students without a selected target term and validates invalid term filters', async () => {
   setActorLookup();
+  Student.find = () => ({ populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] });
+  Student.countDocuments = async () => 1;
+  Student.distinct = async (field) => ({ type: ['Advising'], advisor: [advisorId], major: ['CS'], semester: [6], standing: ['Probation'], workflowStatus: ['Pending Approval'], blockingStep: ['Coordinator approval'], accountStatus: ['ACTIVE'] })[field] || [];
+  User.find = () => ({ select() { return this; }, lean: async () => [{ _id: advisorId, fullName: 'Dr. Noura Hassan' }] });
   await serve(async (base) => {
     const missing = await fetch(`${base}/students`, { headers: headers() });
-    assert.equal(missing.status, 400);
-    assert.equal((await missing.json()).error.code, 'TARGET_TERM_REQUIRED');
+    assert.equal(missing.status, 200);
+    assert.equal((await missing.json()).data.students.length, 1);
     const invalid = await fetch(`${base}/students?academicTermId=not-an-id`, { headers: headers() });
     assert.equal(invalid.status, 400);
     assert.equal((await invalid.json()).error.code, 'INVALID_TARGET_TERM');
