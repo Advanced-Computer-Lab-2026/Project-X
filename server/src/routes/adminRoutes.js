@@ -80,16 +80,20 @@ router.get('/students', async (req, res, next) => {
       standings: standings.filter(Boolean).sort(), workflowStatuses: [...new Set([...statuses.filter((status) => status && status !== 'Schedule Assigned'), ...(targetScheduleStudentIds.length ? ['Schedule Assigned'] : [])])].sort(),
       blockingSteps: blockers.filter(Boolean).sort(), accountStatuses: accountStatuses.filter(Boolean).sort(),
     };
-    return res.json({ success: true, data: { students: docs.map((student) => {
-      const row = studentView(student);
-      const schedule = schedulesByStudent.get(String(student._id));
-      if (student.type === 'Normal') {
-        row.scheduleAssigned = Boolean(schedule);
-        row.scheduleAssignedAt = schedule?.updatedAt || null;
-        if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
+    return res.json({
+      success: true, data: {
+        students: docs.map((student) => {
+          const row = studentView(student);
+          const schedule = schedulesByStudent.get(String(student._id));
+          if (student.type === 'Normal') {
+            row.scheduleAssigned = Boolean(schedule);
+            row.scheduleAssignedAt = schedule?.updatedAt || null;
+            if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
+          }
+          return row;
+        }), total, page, pageSize, facets
       }
-      return row;
-    }), total, page, pageSize, facets } });
+    });
   } catch (error) { return next(error); }
 });
 
@@ -129,6 +133,40 @@ router.patch('/students/:id/account-status', requireRoles(ROLES.ADMINISTRATOR), 
     await student.save();
     await ActivityEvent.create({ targetType: 'Student', targetId: student._id, action: status === 'ACTIVE' ? 'ACCOUNT_ACTIVATED' : 'ACCOUNT_DEACTIVATED', actorId: req.auth.id, actorRole: req.auth.role, details: { previousStatus, accountStatus: status } });
     return res.json({ success: true, data: { student: { id: String(student._id), accountStatus: student.accountStatus }, unchanged: false } });
+  } catch (error) { return next(error); }
+});
+
+router.get('/staff', requireRoles(ROLES.ADMINISTRATOR), async (req, res, next) => {
+  try {
+    const roleFilter = typeof req.query.role === 'string' && req.query.role.trim() ? req.query.role.trim() : null;
+    const filter = roleFilter ? { role: roleFilter } : {};
+    const User = (await import('../../models/User.js')).User;
+    const staff = await User.find(filter).select('-passwordHash').sort({ fullName: 1 }).lean();
+    return res.json({
+      success: true, data: {
+        staff: staff.map(s => ({
+          id: String(s._id), fullName: s.fullName, email: s.email, role: s.role, accountStatus: s.accountStatus, advisingStatus: s.advisingStatus
+        }))
+      }
+    });
+  } catch (error) { return next(error); }
+});
+
+router.patch('/staff/:id/account-status', requireRoles(ROLES.ADMINISTRATOR), async (req, res, next) => {
+  try {
+    if (!validObjectId(req.params.id)) return res.status(400).json({ success: false, error: { code: 'INVALID_STAFF_ID', message: 'The staff record ID is invalid.' } });
+    const status = req.body?.accountStatus;
+    if (!Object.values(ACCOUNT_STATUS).includes(status)) return res.status(400).json({ success: false, error: { code: 'INVALID_ACCOUNT_STATUS', message: 'Choose Active or Inactive.' } });
+    const User = (await import('../../models/User.js')).User;
+    const staffUser = await User.findById(req.params.id);
+    if (!staffUser) return res.status(404).json({ success: false, error: { code: 'STAFF_NOT_FOUND', message: 'Staff record not found.' } });
+
+    if (staffUser.accountStatus === status) return res.json({ success: true, data: { staff: { id: String(staffUser._id), accountStatus: status }, unchanged: true } });
+    const previousStatus = staffUser.accountStatus;
+    staffUser.accountStatus = status;
+    await staffUser.save();
+    await ActivityEvent.create({ targetType: 'Staff', targetId: staffUser._id, action: status === 'ACTIVE' ? 'ACCOUNT_ACTIVATED' : 'ACCOUNT_DEACTIVATED', actorId: req.auth.id, actorRole: req.auth.role, details: { previousStatus, accountStatus: status } });
+    return res.json({ success: true, data: { staff: { id: String(staffUser._id), accountStatus: staffUser.accountStatus }, unchanged: false } });
   } catch (error) { return next(error); }
 });
 
