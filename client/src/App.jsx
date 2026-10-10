@@ -9,6 +9,7 @@ import { useAuth } from './hooks/useAuth.js';
 import { readTargetAcademicTermId, saveTargetAcademicTermId } from './academicTermSelection.js';
 import AdvisingStudents from './advising/AdvisingStudents.jsx';
 import CourseOfferings from './offerings/CourseOfferings.jsx';
+import ProcessedSchedule from './scheduling/ProcessedSchedule.jsx';
 import AdvisingDetails from './advising/AdvisingDetails.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
@@ -144,7 +145,8 @@ function RegistryApp({ user }) {
 
     {user.role === 'ADVISING_STUDENT' && <div className="portal-content"><AdvisingDetails self/></div>}
     {user.role === 'ADVISING_STUDENT' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">ADVISING STUDENT · FR-15</div><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
-    {!isDirectoryRole(user.role) && user.role !== 'ADVISING_STUDENT' && user.role !== 'ADVISOR' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
+    {user.role === 'NORMAL_STUDENT' && <ProcessedSchedule key={user.id}/>}
+    {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
     {selected && <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><aside className="student-drawer" role="dialog" aria-modal="true" aria-labelledby="student-drawer-title">
       <div className="drawer-top"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={15}/>Directory</button><button className="icon-button" aria-label="Close student record" onClick={() => setSelected(null)}><X size={17}/></button></div>
