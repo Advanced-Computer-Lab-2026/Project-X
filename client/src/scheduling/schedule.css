@@ -1,4 +1,27 @@
 /* FR49 — "My schedule" page. Everything here is scoped to .schedule-page so no other screen changes. */
+.scheduling-workspace .schedule-controls { display:flex;flex-wrap:wrap;gap:16px;align-items:end;padding:16px;margin:16px 0; }
+.scheduling-workspace label { display:flex;flex-direction:column;gap:7px;font-size:12px; }
+.scheduling-workspace .filter-select { height:auto;min-height:38px; }
+.scheduling-workspace input:not([type=checkbox]),.scheduling-workspace select { background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px;max-width:100%; }
+.scheduling-workspace .schedule-editor,.scheduling-workspace .schedule-block { padding:18px;margin:18px 0; }
+.scheduling-workspace fieldset { min-width:0;border:0;padding:0; }
+.scheduling-workspace .schedule-offering { border:1px solid var(--line);border-radius:8px;margin:14px 0;padding:12px; }
+.scheduling-workspace .schedule-offering label { max-width:100%; }
+.scheduling-workspace .schedule-calendar { display:grid;grid-template-columns:repeat(7,minmax(120px,1fr));gap:8px;overflow-x:auto;margin:16px 0; }
+.scheduling-workspace .schedule-day { border:1px solid var(--line);border-radius:8px;padding:10px;min-width:0; }
+.scheduling-workspace .schedule-day h4 { margin:0 0 12px;font-size:12px; }
+.scheduling-workspace .schedule-slot { background:var(--paper);border-left:3px solid var(--teal);padding:9px;margin-bottom:9px;font-size:11px;overflow-wrap:anywhere; }
+.scheduling-workspace .schedule-slot>* { display:block;margin:4px 0; }
+.scheduling-workspace details { margin:14px 0; }
+@media(max-width:700px) { .scheduling-workspace .schedule-calendar { grid-template-columns:1fr;overflow:visible; } }
+@media print {
+  html.schedule-print-root body * { visibility:hidden; }
+  html.schedule-print-root .schedule-printable,html.schedule-print-root .schedule-printable * { visibility:visible; }
+  html.schedule-print-root .schedule-printable { position:absolute;left:0;top:0;width:100%; }
+  html.schedule-print-root .schedule-printable .print-hide { display:none !important; }
+  .scheduling-workspace .schedule-calendar { grid-template-columns:repeat(7,minmax(0,1fr));overflow:visible; }
+  .scheduling-workspace .schedule-slot { font-size:8pt;break-inside:avoid; }
+}
 .schedule-page .schedule-summary { margin-bottom:19px;padding:0 17px 14px; }
 .schedule-page .schedule-summary .detail-grid { grid-template-columns:repeat(3,1fr); }
 .schedule-page .schedule-block { margin-bottom:19px; }

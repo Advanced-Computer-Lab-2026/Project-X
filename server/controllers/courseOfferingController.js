@@ -181,6 +181,18 @@ export const updateOfferingSlots = async (req, res) => {
     }
 
     if (scheduleSlots !== undefined) {
+      if (!Array.isArray(scheduleSlots)) return res.status(400).json({ success: false, message: 'Slots must be an array.' });
+      // Selected slots are copied into processed schedules. Protect their identity and
+      // timing, and never accept client-supplied seat counts.
+      const fields = ['type', 'group', 'day', 'period', 'startTime', 'endTime', 'location'];
+      for (const slot of scheduleSlots) {
+        const old = offering.scheduleSlots.find(s => String(s._id) === String(slot._id));
+        if (old?.enrolledCount > 0 && fields.some(field => String(slot[field] ?? '') !== String(old[field] ?? ''))) {
+          return res.status(409).json({ success: false, message: 'An assigned slot cannot be changed. Move its students to another group first.' });
+        }
+        slot.enrolledCount = old?.enrolledCount || 0;
+        if (old && slot.capacity === undefined) slot.capacity = old.capacity;
+      }
       // Validate slot fields
       for (const slot of scheduleSlots) {
         if (!slot.type || !slot.day || !slot.period || !slot.location) {
@@ -283,10 +295,10 @@ export const updateOfferingSlots = async (req, res) => {
     }
 
     if (capacity !== undefined) {
-      if (Number(capacity) < 1) {
+      if (!Number.isInteger(Number(capacity)) || Number(capacity) < Math.max(1, offering.enrolledCount || 0)) {
         return res.status(400).json({
           success: false,
-          message: 'Offering capacity must be at least 1.',
+          message: 'Offering capacity must be a whole number and cannot be below its assigned-student count.',
         });
       }
       offering.capacity = Number(capacity);
@@ -359,7 +371,12 @@ export const updateOfferingStatus = async (req, res) => {
     if (eligibleMajors !== undefined) offering.eligibleMajors = eligibleMajors;
     if (eligibleSemesters !== undefined) offering.eligibleSemesters = eligibleSemesters;
     if (notes !== undefined) offering.notes = notes;
-    if (capacity !== undefined) offering.capacity = Number(capacity);
+    if (capacity !== undefined) {
+      if (!Number.isInteger(Number(capacity)) || Number(capacity) < Math.max(1, offering.enrolledCount || 0)) {
+        return res.status(400).json({ success: false, message: 'Capacity must be a whole number and cannot be below its assigned-student count.' });
+      }
+      offering.capacity = Number(capacity);
+    }
 
     await offering.save();
 
@@ -408,7 +425,9 @@ export const deleteOffering = async (req, res) => {
       });
     }
 
-    await CourseOffering.findByIdAndDelete(id);
+    const deleted = await CourseOffering.deleteOne({ _id: id, __v: offeringCheck.__v,
+      enrolledCount: { $in: [0, null] }, scheduleSlots: { $not: { $elemMatch: { enrolledCount: { $gt: 0 } } } } });
+    if (!deleted.deletedCount) return res.status(409).json({ success: false, message: 'This offering changed or received an assignment. Refresh before deleting it.' });
 
     res.json({
       success: true,

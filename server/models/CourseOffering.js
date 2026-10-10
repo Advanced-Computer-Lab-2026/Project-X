@@ -125,7 +125,7 @@ const courseOfferingSchema = new mongoose.Schema(
       trim: true,
     },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 // Prevent duplicate offerings for the same course in the same term
