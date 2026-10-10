@@ -5,5 +5,8 @@
  4. I added a course named CSEN 7010, then added it as a prerequisit for CSEN701. Deleted CSEN 7010 and still it exists as a prerequisit for CSEN701
  5. Should we be able to create a lecture group and a tutorial group?
  6. should adminstrators be able to add advisors?
+ 7. Can an admin directly edit their profile details, in the profile it syas contact an admin to edit the account fields.
+ 8. Add a light/dark mode in the login page
+ 
  
  
