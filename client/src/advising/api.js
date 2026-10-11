@@ -19,6 +19,7 @@ export const getAdvisingStudentFilters = (signal) => request('/filters', { signa
 export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
+export const getMyWallet = (signal) => request('/me/wallet', { signal });
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',
