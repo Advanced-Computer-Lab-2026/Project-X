@@ -8,7 +8,8 @@ import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
-router.use(requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR));
+router.use(requireAuth);
+const directoryAccess = requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR, ROLES.ADVISOR);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 const studentView = (student) => ({
@@ -25,7 +26,7 @@ const studentView = (student) => ({
   updated: student.updatedAt, createdAt: student.createdAt,
 });
 
-router.get('/students', async (req, res, next) => {
+router.get('/students', directoryAccess, async (req, res, next) => {
   try {
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
     if (academicTermId) {
@@ -58,6 +59,9 @@ router.get('/students', async (req, res, next) => {
         filter[field] = value;
       } else filter[field] = value;
     }
+    // Advisor directory access is read-only and limited to normal students.
+    const directoryScope = req.auth.role === ROLES.ADVISOR ? { type: 'Normal' } : {};
+    Object.assign(filter, directoryScope);
     const targetScheduleStudentIds = academicTermId ? await StudentSchedule.distinct('student', { academicTerm: academicTermId }) : [];
     if (req.query.workflowStatus === 'Schedule Assigned') {
       if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to filter by assigned schedule.', hint: 'Choose a term from the Directory selector, then retry the Schedule Assigned filter.' } });
@@ -67,7 +71,7 @@ router.get('/students', async (req, res, next) => {
     }
     const [docs, total, types, advisorIds, majors, semesters, standings, statuses, blockers, accountStatuses] = await Promise.all([
       Student.find(filter).populate('advisor', 'fullName email advisingStatus accountStatus role').sort({ fullName: 1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
-      Student.countDocuments(filter), Student.distinct('type'), Student.distinct('advisor'), Student.distinct('major'), Student.distinct('semester'), Student.distinct('standing'), Student.distinct('workflowStatus'), Student.distinct('blockingStep'), Student.distinct('accountStatus'),
+      Student.countDocuments(filter), Student.distinct('type', directoryScope), Student.distinct('advisor', directoryScope), Student.distinct('major', directoryScope), Student.distinct('semester', directoryScope), Student.distinct('standing', directoryScope), Student.distinct('workflowStatus', directoryScope), Student.distinct('blockingStep', directoryScope), Student.distinct('accountStatus', directoryScope),
     ]);
     const [advisorDocs, scheduleDocs] = await Promise.all([
       (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean(),
@@ -97,7 +101,7 @@ router.get('/students', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
-router.get('/students/:id', async (req, res, next) => {
+router.get('/students/:id', directoryAccess, async (req, res, next) => {
   try {
     if (!validObjectId(req.params.id)) return res.status(400).json({ success: false, error: { code: 'INVALID_STUDENT_ID', message: 'The student record ID is invalid.', hint: 'Open a student from the directory and try again.' } });
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
@@ -106,7 +110,10 @@ router.get('/students/:id', async (req, res, next) => {
       const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
       if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
     }
-    const student = await Student.findById(req.params.id).populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
+    const studentQuery = req.auth.role === ROLES.ADVISOR
+      ? Student.findOne({ _id: req.params.id, type: 'Normal' })
+      : Student.findById(req.params.id);
+    const student = await studentQuery.populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
     if (!student) return res.status(404).json({ success: false, error: { code: 'STUDENT_NOT_FOUND', message: 'Student record not found.', hint: 'Refresh the directory and select a current record.' } });
     const history = await ActivityEvent.find({ targetType: 'Student', targetId: student._id }).sort({ createdAt: -1 }).limit(20).lean();
     const result = studentView(student);

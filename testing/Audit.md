@@ -4,5 +4,7 @@
 
  7. Can an admin directly edit their profile details, in the profile it syas contact an admin to edit the account fields.
 
+ 8. When saving the transcript as a pdf, the scroll bar stil appears in the pdf.
+
  
  
