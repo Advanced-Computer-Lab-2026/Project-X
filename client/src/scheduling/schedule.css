@@ -62,3 +62,35 @@
   .schedule-page .detail-grid b { font-size:11pt; }
   .schedule-page .schedule-print-note { display:block;margin:10px 0 0;color:#444;font-size:9pt; }
 }
+
+/* Coordinator group manager (FR28-30). Scoped to .schedule-manager so no other screen changes. */
+.schedule-manager .schedule-panel { margin:0 0 18px;padding:18px; }
+.schedule-manager .schedule-panel-head { display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px; }
+.schedule-manager h3 { margin:0 0 5px;color:var(--ink);font-size:14px;font-weight:600; }
+.schedule-manager h4 { margin:0;color:var(--ink);font-size:12px;font-weight:600; }
+.schedule-manager .schedule-help { margin:0;color:var(--muted);font-size:11px;line-height:1.5; }
+.schedule-manager .schedule-step { margin-top:18px;padding-top:16px;border-top:1px solid var(--line); }
+.schedule-manager .schedule-step-title { display:flex;align-items:center;gap:10px;margin-bottom:12px; }
+.schedule-manager .schedule-step-title .member-count { margin-left:auto; }
+.schedule-manager .schedule-step-index { color:var(--gold);font:11px 'DM Mono',monospace; }
+.schedule-manager .schedule-fields { display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px; }
+.schedule-manager .schedule-fields .schedule-field-wide { grid-column:1 / -1; }
+.schedule-manager .schedule-fields input:not([type=checkbox]),.schedule-manager .schedule-fields select { width:100%; }
+.schedule-manager label.schedule-check { flex-direction:row;align-items:center;gap:9px; }
+.schedule-manager .schedule-offering { margin:0 0 12px;padding:14px;font-size:12px; }
+.schedule-manager .schedule-offering.is-included { border-color:var(--teal); }
+.schedule-manager .schedule-offering-head { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px; }
+.schedule-manager .schedule-offering-head small { color:var(--muted); }
+.schedule-manager .schedule-offering .text-button { margin-top:10px;padding:0; }
+.schedule-manager .schedule-alert,.schedule-manager .schedule-notice { margin:0 0 14px;padding:10px 12px;border-left:2px solid var(--red);background:var(--paper);color:var(--red);font-size:11px;line-height:1.5; }
+.schedule-manager .schedule-notice { border-left-color:var(--gold);color:var(--ink); }
+.schedule-manager .schedule-actions { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px; }
+.schedule-manager .empty-state { min-height:120px;padding:0 18px;text-align:center; }
+.schedule-manager .student-table-wrap { margin:0 -18px -18px; }
+.schedule-manager .student-table { min-width:560px; }
+.schedule-manager .student-table td { height:44px; }
+.schedule-manager .student-table tbody tr { cursor:default; }
+.scheduling-workspace .schedule-lookup { margin:0 0 18px;padding:18px; }
+.scheduling-workspace .schedule-lookup h3 { margin:0 0 5px;font-size:14px;font-weight:600; }
+.scheduling-workspace .schedule-lookup p { margin:0;color:var(--muted);font-size:11px; }
+.scheduling-workspace .schedule-lookup .schedule-controls { margin:14px 0 0;padding:0; }

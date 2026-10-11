@@ -102,10 +102,13 @@ export default function ProcessedSchedule() {
     {!loading && !error && !terms.length && <p>No academic terms exist yet. Ask the administrator to create one.</p>}
     {termId && <>
       {user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
-      {staff && <form className="schedule-controls print-hide" onSubmit={e => { e.preventDefault(); setStudentId(studentInput.trim()); setAttempt(v => v + 1); }}>
-        <label>Student ID <input required value={studentInput} onChange={e => setStudentInput(e.target.value)} placeholder="64-12345"/></label><button className="btn-primary">View schedule</button>
-      </form>}
-      {(!staff || studentId) && <><button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>
+      {staff && <div className="directory-panel schedule-lookup print-hide"><h3>View a student's schedule</h3><p>Enter a student ID to open that student's weekly schedule for the selected term.</p>
+        <form className="schedule-controls" onSubmit={e => { e.preventDefault(); setStudentId(studentInput.trim()); setAttempt(v => v + 1); }}>
+          <label>Student ID <input required value={studentInput} onChange={e => setStudentInput(e.target.value)} placeholder="64-12345"/></label><button className="btn-primary">View schedule</button>
+          {studentId && <button type="button" className="subtle-button" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+        </form></div>}
+      {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+      {(!staff || studentId) && <>
         <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/></>}
     </>}
   </div>;
