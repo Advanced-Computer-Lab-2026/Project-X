@@ -283,6 +283,66 @@ export function validateSchedule({ terms, offerings, templates, templateOffering
   return errors;
 }
 
+// Add-on for the Advisor and Advising Student views: one advisor, three advising students and one
+// individual schedule in each state the screens treat differently. It is built on top of the seeded
+// Winter offerings (CS semester 3, group 2) and lists the exact seat-counter increases it needs,
+// because these schedules take seats in offerings that already exist.
+const ADVISING_STATES = [
+  { key: 'draft', status: 'Draft', complete: false, courseCount: 3, gpa: 2.6, standing: 'Good Academic Standing', advisingReason: 'Unattended courses' },
+  { key: 'review', status: 'Ready for Student Review', complete: true, gpa: 2.9, standing: 'Good Academic Standing', advisingReason: 'Transfer student' },
+  { key: 'processed', status: 'Processed', complete: true, gpa: 3.8, standing: 'Probation', advisingReason: 'Probation' },
+];
+export function buildAdvisingAddOn({ terms, offerings }) {
+  const errors = [], term = terms.find((item) => item.key === 'winter');
+  const cohort = offerings.filter((offering) => offering.academicTerm === term?._id && cohortTakes({ placements: offering.placements }, 'CS', 3))
+    .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+  if (!term || !cohort.length) return { errors: ['The advising add-on needs the seeded Winter term and its CS semester 3 offerings.'], advisor: null, students: [], schedules: [], counterChanges: [] };
+  const advisor = { _id: oid('user', 'dev.advisor'), fullName: 'DEV Advisor (synthetic)', email: 'dev.advisor@guc.edu.eg', role: 'ADVISOR', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' };
+  const students = [], schedules = [], changes = new Map();
+  ADVISING_STATES.forEach((state, index) => {
+    const studentId = `91-1030${index + 1}`, taken = cohort.slice(0, state.courseCount || cohort.length), missing = cohort.slice(taken.length);
+    const student = {
+      _id: oid('student', studentId), studentId, fullName: `Synthetic Advising CS S3 (${state.status})`, email: `syn.adv.cs.s3.${state.key}@student.guc.edu.eg`,
+      role: 'ADVISING_STUDENT', accountStatus: 'ACTIVE', type: 'Advising', gpa: state.gpa, faculty: 'MET', major: 'CS', semester: 3, standing: state.standing,
+      active: true, advisor: advisor._id, workflowStatus: state.status, advisingReason: state.advisingReason,
+    };
+    students.push(student);
+    const courses = taken.map((offering) => {
+      const slots = offering.scheduleSlots.filter((slot) => slot.group === '2');
+      if (!changes.has(offering._id)) changes.set(offering._id, { offeringId: offering._id, courseCode: offering.courseCode, capacity: offering.capacity, seededCount: offering.enrolledCount, delta: 0, slots: new Map() });
+      const change = changes.get(offering._id); change.delta += 1;
+      for (const slot of slots) {
+        if (!change.slots.has(slot._id)) change.slots.set(slot._id, { slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period, capacity: slot.capacity, seededCount: slot.enrolledCount, delta: 0 });
+        change.slots.get(slot._id).delta += 1;
+      }
+      return {
+        offeringId: offering._id, courseCode: offering.courseCode, courseName: offering.courseName, creditHours: offering.creditHours,
+        slots: slots.map((slot) => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period, startTime: slot.startTime, endTime: slot.endTime, location: slot.location })),
+      };
+    });
+    schedules.push({
+      _id: oid('schedule', `winter:${studentId}`), student: student._id, academicTerm: term._id, status: state.status, complete: state.complete,
+      validationIssues: missing.length ? [`SYNTHETIC draft: ${missing.map((offering) => offering.courseCode).join(' and ')} not selected yet.`] : [],
+      courses, studentId, hasProcessedAt: state.status === 'Processed',
+    });
+  });
+  const counterChanges = [...changes.values()].map((change) => ({ ...change, slots: [...change.slots.values()] }));
+  for (const change of counterChanges) {
+    if (change.seededCount + change.delta > change.capacity) errors.push(`${change.courseCode}: offering capacity would be exceeded.`);
+    for (const slot of change.slots) if (slot.seededCount + slot.delta > slot.capacity) errors.push(`${change.courseCode}: ${slot.type} group ${slot.group} would exceed its capacity.`);
+  }
+  // The two complete schedules must be clash-free; the draft is allowed to be incomplete.
+  for (const schedule of schedules.filter((item) => item.complete)) {
+    const taken = [];
+    for (const slot of schedule.courses.flatMap((course) => course.slots)) {
+      if (taken.some((other) => other.day === slot.day && other.period === slot.period)) errors.push(`Schedule ${schedule.studentId}: timetable clash on ${slot.day} period ${slot.period}.`);
+      taken.push(slot);
+    }
+    if (schedule.courses.length !== cohort.length) errors.push(`Schedule ${schedule.studentId}: not every cohort course is included.`);
+  }
+  return { errors, term, advisor, students, schedules, counterChanges };
+}
+
 export function buildPlan({ devAssumptions = false, synthetic = true } = {}) {
   const { courses: official, blockers } = buildCourses({ devAssumptions });
   const electives = synthetic ? buildSyntheticElectives() : [];

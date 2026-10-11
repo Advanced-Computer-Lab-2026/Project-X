@@ -6,6 +6,7 @@
 //   ... --apply   --db <name>_dev                              write to a development database
 //
 // Other flags: --official-only (no synthetic data), --full (list every record), --json <file> (write the plan).
+// --advising runs the separate advising add-on stage instead (same preview / --compare / --apply modes).
 //
 // Safety rules: the default mode never connects; writing needs --apply AND --db; the database name must
 // end in "_dev" and may not be a protected or default database; existing records are never overwritten
@@ -25,7 +26,7 @@ import Student from '../models/Student.js';
 import { User } from '../models/User.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import { hashPassword } from '../utils/password.js';
-import { buildPlan, normalizeCode, SYNTHETIC_LABEL } from '../seed/curriculum/plan.js';
+import { buildPlan, buildAdvisingAddOn, normalizeCode, SYNTHETIC_LABEL } from '../seed/curriculum/plan.js';
 
 dotenv.config({ path: new URL('../.env', import.meta.url), quiet: true });
 
@@ -197,6 +198,144 @@ function printPlan(plan, modelErrors, comparison) {
       if (kind !== 'unchanged' || full) for (const item of kind === 'insert' && !full ? items.slice(0, 10) : items) line(`    ${item.collection} ${item.label}${item.detail ? ` | ${item.detail}` : ''}`);
     }
   }
+}
+
+// ---- Advising add-on (--advising) -------------------------------------------------------------
+// A separate stage on top of an already seeded development database: 1 advisor, 3 advising students,
+// 3 individual schedules (Draft, Ready for Student Review, Processed) and the seat counters they use.
+// Same safety rules as above. It is the only stage that changes existing records, and only by adding
+// the seats of the schedules it inserts, in the same transaction.
+const advisingScheduleDocument = ({ studentId, hasProcessedAt, ...document }) => ({ ...document, ...(hasProcessedAt ? { processedAt: new Date() } : {}) });
+
+async function validateAdvising(addOn) {
+  const errors = [...addOn.errors];
+  const check = async (Model, document, label) => { try { await new Model(document).validate(); } catch (error) { errors.push(`${label}: ${error.message}`); } };
+  if (addOn.advisor) await check(User, { ...addOn.advisor, passwordHash: PLACEHOLDER_HASH }, `Advisor ${addOn.advisor.email}`);
+  for (const student of addOn.students) await check(Student, { ...student, passwordHash: PLACEHOLDER_HASH }, `Student ${student.studentId}`);
+  for (const schedule of addOn.schedules) await check(StudentSchedule, advisingScheduleDocument(schedule), `Schedule ${schedule.studentId}`);
+  return errors;
+}
+
+// Read-only. Works out which records are new and the exact counter values before and after.
+async function compareAdvising(addOn) {
+  const status = async (Model, filter, planned) => {
+    const existing = await Model.findOne(filter).select('_id').lean();
+    return !existing ? 'insert' : String(existing._id) === planned._id ? 'unchanged' : 'conflict';
+  };
+  const result = { blockers: [], advisor: await status(User, { email: addOn.advisor.email }, addOn.advisor), students: new Map(), schedules: new Map(), counters: [] };
+  if (!await AcademicTerm.exists({ _id: addOn.term._id })) result.blockers.push('The seeded Winter development term is missing. Run the base seed first.');
+  for (const student of addOn.students) result.students.set(student.studentId, await status(Student, { $or: [{ studentId: student.studentId }, { email: student.email }] }, student));
+  for (const schedule of addOn.schedules) result.schedules.set(schedule.studentId, await status(StudentSchedule, { student: schedule.student, academicTerm: schedule.academicTerm }, schedule));
+  const pending = addOn.schedules.filter((schedule) => result.schedules.get(schedule.studentId) === 'insert');
+  for (const change of addOn.counterChanges) {
+    const offering = await CourseOffering.findById(change.offeringId).lean();
+    if (!offering) { result.blockers.push(`${change.courseCode}: the seeded offering is missing.`); continue; }
+    const uses = (slotId) => pending.filter((schedule) => schedule.courses.some((course) => course.slots.some((slot) => slot.slotId === slotId))).length;
+    const offeringDelta = pending.filter((schedule) => schedule.courses.some((course) => course.offeringId === change.offeringId)).length;
+    const row = { ...change, from: offering.enrolledCount || 0, to: (offering.enrolledCount || 0) + offeringDelta, delta: offeringDelta, slots: [] };
+    if (row.to > offering.capacity) result.blockers.push(`${change.courseCode}: capacity ${offering.capacity} would be exceeded.`);
+    for (const slot of change.slots) {
+      const current = offering.scheduleSlots.find((item) => String(item._id) === slot.slotId);
+      if (!current) { result.blockers.push(`${change.courseCode}: seeded slot ${slot.slotId} is missing.`); continue; }
+      const delta = uses(slot.slotId), from = current.enrolledCount || 0;
+      if (from + delta > current.capacity) result.blockers.push(`${change.courseCode}: ${slot.type} group ${slot.group} capacity would be exceeded.`);
+      row.slots.push({ ...slot, from, to: from + delta, delta });
+    }
+    result.counters.push(row);
+  }
+  for (const [kind, value] of [['advisor', result.advisor], ...[...result.students].map(([id, v]) => [`student ${id}`, v]), ...[...result.schedules].map(([id, v]) => [`schedule ${id}`, v])]) {
+    if (value === 'conflict') result.blockers.push(`A different record already uses the key of ${kind}; it is left untouched.`);
+  }
+  return result;
+}
+
+async function applyAdvising(addOn, comparison) {
+  const password = process.env.SEED_INITIAL_PASSWORD;
+  if (!password || password.length < 12) throw new Error('SEED_INITIAL_PASSWORD (12 or more characters) must be set in server/.env for the synthetic accounts.');
+  const passwordHash = await hashPassword(password);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const options = { session };
+      if (comparison.advisor === 'insert') await User.insertMany([{ ...addOn.advisor, passwordHash }], options);
+      const students = addOn.students.filter((student) => comparison.students.get(student.studentId) === 'insert');
+      if (students.length) await Student.insertMany(students.map((student) => ({ ...student, passwordHash })), options);
+      const schedules = addOn.schedules.filter((schedule) => comparison.schedules.get(schedule.studentId) === 'insert');
+      if (schedules.length) await StudentSchedule.insertMany(schedules.map(advisingScheduleDocument), options);
+      // Seats are added only for the schedules inserted above, so a second run adds nothing.
+      for (const row of comparison.counters.filter((item) => item.delta > 0)) {
+        const offering = await CourseOffering.findById(row.offeringId).session(session);
+        if ((offering.enrolledCount || 0) !== row.from) throw new Error(`${row.courseCode}: counters changed since the comparison. Nothing was written.`);
+        offering.enrolledCount = row.to;
+        for (const slot of row.slots) offering.scheduleSlots.id(slot.slotId).enrolledCount = slot.to;
+        await offering.save(options);
+      }
+    });
+  } finally { await session.endSession(); }
+}
+
+function printAdvising(addOn, errors, comparison) {
+  const line = (text = '') => console.log(text);
+  const state = (map, key) => (comparison ? ` | ${map instanceof Map ? map.get(key) : map}` : '');
+  line(`MODE: advising add-on, ${mode === 'offline' ? 'offline preview (no database connection, nothing written)' : mode === 'compare' ? `read-only comparison with "${option('--db')}"` : `APPLY to "${option('--db')}"`}`);
+  line(`SYNTHETIC LABEL: ${SYNTHETIC_LABEL}`);
+  line('\nVALIDATION');
+  for (const error of errors.length ? errors : ['passed: every record accepted by its model, complete schedules cover the whole cohort with no clashes, no capacity exceeded against the seeded counts']) line(`  - ${error}`);
+  line('\nSUMMARY');
+  line('  inserts   1 advisor, 3 advising students, 3 schedules (7 records)');
+  line(`  updates   seat counters on ${addOn.counterChanges.length} existing offerings and ${addOn.counterChanges.reduce((sum, change) => sum + change.slots.length, 0)} of their slots; no other field is changed`);
+  line('  deletions 0');
+  line('\nADVISOR (synthetic, development-only)');
+  line(`  ${addOn.advisor._id} ${addOn.advisor.email} | ${addOn.advisor.fullName} | ${addOn.advisor.role} | account ${addOn.advisor.accountStatus} | advising membership ${addOn.advisor.advisingStatus} | password: fresh hash of SEED_INITIAL_PASSWORD, value never printed${state(comparison?.advisor)}`);
+  line('\nADVISING STUDENTS (synthetic)');
+  for (const student of addOn.students) line(`  ${student._id} ${student.studentId} ${student.fullName} | ${student.email} | ${student.major} semester ${student.semester} | GPA ${student.gpa} | ${student.standing} | reason ${student.advisingReason} | workflow ${student.workflowStatus} | advisor ${student.advisor}${state(comparison?.students, student.studentId)}`);
+  line(`\nSCHEDULES (synthetic, individual, term ${addOn.term.name} ${addOn.term._id})`);
+  for (const schedule of addOn.schedules) {
+    line(`  ${schedule._id} student ${schedule.studentId} (${schedule.student}) | ${schedule.status} | complete ${schedule.complete} | processedAt ${schedule.hasProcessedAt ? 'set at apply time' : 'not set'}${state(comparison?.schedules, schedule.studentId)}`);
+    if (schedule.validationIssues.length) line(`      validation issue: ${schedule.validationIssues.join('; ')}`);
+    for (const course of schedule.courses) line(`      ${course.courseCode.padEnd(10)} offering ${course.offeringId} | ${course.slots.map((slot) => `${slot.type} g${slot.group} ${slot.day} ${slot.startTime}-${slot.endTime} ${slot.location}`).join('; ')}`);
+  }
+  line(`\nSEAT-COUNTER CHANGES ON EXISTING OFFERINGS${comparison ? ' (current database values)' : ' (from the seeded values; --compare confirms the current ones)'}`);
+  for (const change of comparison ? comparison.counters : addOn.counterChanges) {
+    const from = comparison ? change.from : change.seededCount, to = comparison ? change.to : change.seededCount + change.delta;
+    line(`  ${change.courseCode.padEnd(10)} offering ${change.offeringId} | assigned ${from} -> ${to} (+${change.delta}) of capacity ${change.capacity}`);
+    for (const slot of change.slots) {
+      const slotFrom = comparison ? slot.from : slot.seededCount, slotTo = comparison ? slot.to : slot.seededCount + slot.delta;
+      line(`      slot ${slot.slotId} ${slot.type.padEnd(8)} group ${slot.group} ${slot.day} period ${slot.period} | seats ${slotFrom} -> ${slotTo} (+${slot.delta}) of ${slot.capacity}`);
+    }
+  }
+  if (comparison) { line('\nBLOCKERS'); for (const blocker of comparison.blockers.length ? comparison.blockers : ['none']) line(`  - ${blocker}`); }
+}
+
+if (flag('--advising')) {
+  const base = buildPlan({ devAssumptions: true, synthetic: true });
+  const addOn = buildAdvisingAddOn(base);
+  const errors = await validateAdvising(addOn);
+  let comparison, exitCode = errors.length ? 1 : 0;
+  try {
+    if (mode !== 'offline') {
+      if (!process.env.MONGO_URI) throw new Error('MONGO_URI is required in server/.env.');
+      const target = databaseName();
+      await mongoose.connect(process.env.MONGO_URI, { dbName: target, serverSelectionTimeoutMS: 15000, autoIndex: false, autoCreate: false });
+      const connected = mongoose.connection.db.databaseName;
+      if (connected !== target) throw new Error(`Connected to "${connected}", not "${target}". Nothing was read or written.`);
+      console.log(`CONNECTED DATABASE: ${connected}`);
+      comparison = await compareAdvising(addOn);
+    }
+    printAdvising(addOn, errors, comparison);
+    if (mode === 'apply') {
+      if (exitCode) throw new Error('Validation failed. Nothing was written.');
+      if (comparison.blockers.length) throw new Error('Blockers exist. Nothing was written.');
+      await applyAdvising(addOn, comparison);
+      console.log('\nAPPLIED. Run again with --advising --compare to confirm everything is now unchanged.');
+    }
+  } catch (error) {
+    console.error(`\nSTOPPED: ${error.message}`);
+    exitCode = 1;
+  } finally {
+    if (mongoose.connection.readyState) await mongoose.disconnect();
+  }
+  process.exit(exitCode);
 }
 
 const plan = buildPlan({ devAssumptions: flag('--dev-assumptions'), synthetic: !flag('--official-only') });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CURRICULUM, LANGUAGE_COURSES } from '../seed/curriculum/officialCurriculum.js';
-import { buildPlan, buildCourses, validateCourses, validateSchedule, normalizeCode, SYNTHETIC_LABEL } from '../seed/curriculum/plan.js';
+import { buildPlan, buildCourses, buildAdvisingAddOn, validateCourses, validateSchedule, normalizeCode, SYNTHETIC_LABEL } from '../seed/curriculum/plan.js';
 
 test('the workbook transcription holds all 66 curriculum courses', () => {
   assert.equal(CURRICULUM.length + LANGUAGE_COURSES.length, 66);
@@ -67,4 +67,23 @@ test('the schedule validator catches a clash and a missing time', () => {
   assert.match(validateSchedule(plan).join(' '), /timetable clash/);
   slot.startTime = '';
   assert.match(validateSchedule(plan).join(' '), /invalid times/);
+});
+
+test('the advising add-on has one schedule per state and exact, consistent seat changes', () => {
+  const addOn = buildAdvisingAddOn(buildPlan({ devAssumptions: true }));
+  assert.deepEqual(addOn.errors, []);
+  assert.equal(addOn.advisor.role, 'ADVISOR'); assert.match(addOn.advisor.fullName, /synthetic/);
+  assert.deepEqual(addOn.schedules.map((schedule) => schedule.status), ['Draft', 'Ready for Student Review', 'Processed']);
+  assert.ok(addOn.students.every((student) => student.type === 'Advising' && student.advisor === addOn.advisor._id && /^91-\d{5}$/.test(student.studentId)));
+  const [draft, review, processed] = addOn.schedules;
+  assert.equal(draft.complete, false); assert.equal(draft.validationIssues.length, 1); assert.ok(draft.courses.length < review.courses.length);
+  assert.ok(review.complete && processed.complete && processed.hasProcessedAt && !review.hasProcessedAt);
+  // Each counter increase equals the number of add-on schedules that use that offering or slot.
+  for (const change of addOn.counterChanges) {
+    assert.equal(change.delta, addOn.schedules.filter((schedule) => schedule.courses.some((course) => course.offeringId === change.offeringId)).length);
+    for (const slot of change.slots) {
+      assert.equal(slot.group, '2');
+      assert.equal(slot.delta, addOn.schedules.filter((schedule) => schedule.courses.some((course) => course.slots.some((item) => item.slotId === slot.slotId))).length);
+    }
+  }
 });
