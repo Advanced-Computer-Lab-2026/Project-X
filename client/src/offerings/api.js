@@ -67,6 +67,19 @@ export const updateOfferingStatus = (id, payload, signal) =>
     signal,
   });
 
+// FR-27: Term-wide Publish & Unpublish Course Offerings
+export const publishTermOfferings = (termId, signal) =>
+  request(`${API_URL}/api/offerings/term/${encodeURIComponent(termId)}/publish`, {
+    method: 'POST',
+    signal,
+  });
+
+export const unpublishTermOfferings = (termId, signal) =>
+  request(`${API_URL}/api/offerings/term/${encodeURIComponent(termId)}/unpublish`, {
+    method: 'POST',
+    signal,
+  });
+
 // Delete offering
 export const deleteOffering = (id, signal) =>
   request(`${API_URL}/api/offerings/${encodeURIComponent(id)}`, {
