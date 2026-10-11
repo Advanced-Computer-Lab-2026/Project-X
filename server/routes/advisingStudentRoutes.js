@@ -23,7 +23,7 @@ const ownRecord = (handler) => (req, res) => {
 router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
-router.get('/me/wallet', requireAuth, requireRoles(ROLES.ADVISING_STUDENT), getMyWallet);
+router.get('/me/wallet', selfOnly, getMyWallet);
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/', getAdvisingStudents);

@@ -196,6 +196,57 @@ test('unexpected database errors return generic messages without stack traces',a
   mock.method(AcademicTerm,'findById',()=>{throw new Error('sensitive internal details');});
   const r=await call(controller.getMySchedule);assert.equal(r.status,500);assert.equal(JSON.stringify(r.body).includes('sensitive'),false);assert.ok(r.body.error.hint);
 });
+test('FR34 returns complete exact-subject schedules and excludes extra, missing, draft and other-term groups', async () => {
+  const makeOffering = (n, code) => ({ ...offering(), _id: id(400 + n), eligibleMajors: [],
+    course: { code, name: code, creditHours: 4, contactHours: { lecture: 2, tutorial: 2, lab: 2 } },
+    scheduleSlots: ['Lecture', 'Tutorial', 'Lab'].map((type, index) => ({ _id: id(500 + n * 3 + index), type, group: 'legacy',
+      day: ['Sunday', 'Monday', 'Tuesday'][index], period: n + 1, startTime: ['08:15', '10:00', '11:45'][n],
+      endTime: ['09:45', '11:30', '13:15'][n], location: `Room ${n}-${index}`, capacity: 1, enrolledCount: 1 })) });
+  const offerings = [makeOffering(0, 'CSEN701'), makeOffering(1, 'MATH701'), makeOffering(2, 'EXTRA701')];
+  const snapshots = offerings.slice(0, 2).map(o => ({ offeringId: o._id, courseCode: o.course.code, courseName: o.course.name, creditHours: 4,
+    slots: o.scheduleSlots.map(s => ({ ...s, slotId: s._id })) }));
+  reads(student(), { ...record(), courses: snapshots });
+  const group = n => ({ ...template(), _id: id(300 + n), name: `Destination ${n}`, groupNumber: String(n) });
+  const templates = [template(), group(2), { ...group(3), major: 'DMET' }, group(4), group(5), group(6),
+    { ...group(7), published: false }, { ...group(8), academicTerm: id(999) }];
+  mock.method(ScheduleTemplate, 'find', () => query(templates));
+  const select = (t, o, slots = o.scheduleSlots) => ({ template: t._id, courseOffering: o._id, slotIds: slots.map(s => s._id) });
+  const selections = templates.flatMap(t => {
+    const n = Number(t.groupNumber);
+    if (n === 4) return [select(t, offerings[0])];
+    if (n === 5) return offerings.map(o => select(t, o));
+    if (n === 6) return [select(t, offerings[0]), select(t, offerings[1], offerings[1].scheduleSlots.slice(0, 1))];
+    return offerings.slice(0, 2).map(o => select(t, o));
+  });
+  mock.method(ScheduleTemplateOffering, 'find', () => query(selections));
+  mock.method(CourseOffering, 'find', () => query(offerings));
+  const result = await call(controller.getSwapDestinationGroups);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.data.registeredCourseCodes, ['CSEN701', 'MATH701']);
+  assert.equal(result.body.data.academicTerm.termId, TERM);
+  assert.deepEqual(result.body.data.eligibleDestinationGroups.map(g => g.groupNumber), ['2', '3']);
+  for (const g of result.body.data.eligibleDestinationGroups) {
+    assert.equal(g.schedule.length, 6);
+    for (const code of ['CSEN701', 'MATH701']) assert.deepEqual(g.schedule.filter(s => s.courseCode === code).map(s => s.type), ['Lecture', 'Tutorial', 'Lab']);
+    assert.ok(g.schedule.every(s => s.day && s.startTime && s.endTime && s.location));
+  }
+});
+
+test('Normal Student reaches their own FR34 endpoint through authenticated HTTP', async () => {
+  reads({ ...student(), role: 'NORMAL_STUDENT', email: 'test@student.guc.edu.eg' });
+  mock.method(ScheduleTemplate, 'find', () => query([{ ...template(), _id: id(30), groupNumber: '2' }]));
+  mock.method(ScheduleTemplateOffering, 'find', () => query([{ template: id(30), courseOffering: OFFERING, slotIds: [SLOT] }]));
+  mock.method(CourseOffering, 'find', () => query([offering()]));
+  await withHttp(async send => {
+    assert.equal((await send('GET', `/my/swap-destinations?termId=${TERM}`)).status, 401);
+    const response = await send('GET', `/my/swap-destinations?termId=${TERM}`, 'NORMAL_STUDENT');
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.data.eligibleDestinationGroups[0].groupNumber, '2');
+    mock.method(Student, 'findOne', () => query({ ...student(), _id: id(999) }));
+    assert.equal((await send('GET', `/student/not-my-id/swap-destinations?termId=${TERM}`, 'NORMAL_STUDENT')).status, 403);
+  });
+});
 const templateBody={name:'Group 1',major:'CS',semester:3,groupNumber:'1',published:true,academicTerm:TERM,offerings:[{courseOffering:OFFERING,slotIds:[SLOT]}],revision:0};
 test('template create validates group metadata before persistence',async()=>{
   for(const body of [{...templateBody,major:'Other'},{...templateBody,semester:0},{...templateBody,groupNumber:''},{...templateBody,name:12},{...templateBody,published:'true'}]){

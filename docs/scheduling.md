@@ -1,16 +1,27 @@
 # Scheduling: FR28–34 and FR49
 
-The Coordinator opens **Scheduling** to create or edit a standard group, select a major/semester and the exact lecture/tutorial/lab group for each course, publish it and assign or reassign a normal student. Each component group includes all its weekly meetings. The existing offering status `Open` is the schedulable published state; Draft, Cancelled and Closed offerings cannot be used for new templates/assignments.
+The Coordinator opens **Scheduling** to create or edit a standard group, select a major/semester and one lecture/tutorial/lab slot and room per course component, publish it and assign or reassign a normal student. Course section labels do not control selections. The existing offering status `Open` is the schedulable published state; Draft, Cancelled and Closed offerings cannot be used for new templates/assignments.
 
-Students see their own course credits, selected course components and seven-day weekly calendar. Normal students can expand eligible destination groups with the exact same subjects in the same term. The print button re-fetches the processed schedule before opening the browser print dialog; choose Save as PDF to download. Advisors may inspect advising students. Coordinators and Administrators can inspect both student types; only Coordinators mutate standard schedules.
+Students see their own course credits, selected course components and seven-day weekly calendar. Normal students have **My schedule** and **Swap destination groups** views. After selecting a term, the destination view lists other published, complete standard groups whose course-code set exactly matches their registered subjects. It does not restrict matching groups to the student's major, require spare capacity merely to view a timetable, or execute a swap. Each group's **View weekly schedule** button opens its complete calendar and lecture/tutorial/lab table, including days, times and rooms. The print button re-fetches the processed schedule before opening the browser print dialog; choose Save as PDF to download. Advisors may inspect advising students. Coordinators and Administrators can inspect both student types; only Coordinators mutate standard schedules.
+
+## Manual FR34 test
+
+1. Open `http://localhost:5175/` and sign in as Normal Student `syn.cs.s7.n3@student.guc.edu.eg` (student ID `90-10703`) using that account's existing password.
+2. Open **My schedule** from the navigation menu, then select **Swap destination groups**.
+3. Select **TEST ONLY - FR28-34 Schedule Validation 2027**. No academic term is selected by default.
+4. The student is currently assigned to Group 2. Group **3**, named **cs whatever**, is an eligible destination with the same five subjects: `CSEN701`, `CSEN702`, `CSEN703`, `CSEN704`, `DMET 502`.
+5. Choose **View weekly schedule** for Group 3. Check its five-period weekly calendar and the complete component table (15 selected slots in the audited test data).
+6. The current group, draft groups, groups from other terms, groups with additional or missing subjects, and groups with incomplete or clashing timetables must not be listed. A term with no match shows an explicit empty state. A failed request shows an error and **Retry**.
+
+This test data was audited without changing accounts, assignments or database records. Later Coordinator edits may change which groups match; the matching rule uses the student's saved subjects for the selected term.
 
 ## Database contract
 
 - `scheduletemplates`: existing term/name/description plus `major`, `semester`, `groupNumber`, `published`, `revision`.
-- `scheduletemplateofferings`: an offering reference plus `slotIds` selecting one group per component, including every meeting of that group.
+- `scheduletemplateofferings`: an offering reference plus `slotIds` selecting one slot and room per component.
 - `studentschedules`: one record per student/term, containing selected course/slot snapshots, `status`, `complete`, `validationIssues`, optional standard `template`/`groupNumber` and `processedAt`.
 - Course and slot enrollment counters move in the same MongoDB transaction as assignments. Atlas/replica-set transactions are required; there is no unsafe standalone fallback. Final-seat contention must be exercised against a test replica set before deployment.
-- Assigned templates are immutable. Create a new group and reassign students before editing the old one. Offering slots with enrolled students cannot change their schedule fields. Optimistic concurrency protects offering saves from overwriting concurrent seat claims.
+- Assigned templates remain editable. Existing processed student schedules keep their snapshots until reassigned; new assignments use the edited template. Offering slots with enrolled students cannot change their schedule fields. Optimistic concurrency protects offering saves from overwriting concurrent seat claims.
 
 ## Advising integration
 

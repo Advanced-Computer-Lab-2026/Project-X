@@ -375,7 +375,8 @@ export const getSwapDestinationGroups = handler(async (req, res) => {
   // Same term, published, and never the student's current group. The major is deliberately not part of
   // the rule: FR34 asks only for the same term and exactly the same registered course codes.
   const published = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
-  const candidates = published.filter(template => String(template._id) !== String(record.template));
+  const candidates = published.filter(template => template.published && String(template.academicTerm) === String(term._id)
+    && String(template._id) !== String(record.template));
   // Three queries in total, however many groups the term has: the groups, all their course
   // selections, and all the offerings those selections point at.
   const selections = candidates.length ? await ScheduleTemplateOffering.find({ template: { $in: candidates.map(template => template._id) } }) : [];
@@ -401,5 +402,8 @@ export const getSwapDestinationGroups = handler(async (req, res) => {
       sameTimetable: slotKey(courses) === currentSlots,
       ...scheduleView(student, term, { courses, template: template._id, groupNumber: template.groupNumber, status: 'Published', complete: true }) });
   }
-  res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length } });
+  res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length,
+    academicTerm: { termId: term._id, name: term.name }, currentGroupNumber: record.groupNumber || '',
+    registeredCourseCodes: [...new Set(record.courses.map(course => course.courseCode.trim().toUpperCase()))].sort(),
+  } });
 });

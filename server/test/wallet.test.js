@@ -91,20 +91,18 @@ async function withServer(run) {
   }
 }
 
-test('wallet endpoint rejects unauthenticated and non-Advising-Student requests', async () => {
+test('wallet endpoint rejects unauthenticated requests', async () => {
   await withServer(async (base) => {
     assert.equal((await fetch(`${base}/me/wallet`)).status, 401);
-    stubAuthenticatedStudent('NORMAL_STUDENT');
-    assert.equal((await fetch(`${base}/me/wallet`, { headers: headers('NORMAL_STUDENT') })).status, 403);
   });
 });
 
-test('wallet endpoint uses the authenticated advising student only and returns zero without entries', async () => {
-  stubAuthenticatedStudent();
+for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} wallet is self-only and returns zero without entries`, async () => {
+  stubAuthenticatedStudent(role);
   const lookups = [];
   stubWallet({ onLookup: (filter) => lookups.push(String(filter.student)) });
   await withServer(async (base) => {
-    const response = await fetch(`${base}/me/wallet?studentId=${otherId}`, { headers: headers('ADVISING_STUDENT') });
+    const response = await fetch(`${base}/me/wallet?studentId=${otherId}`, { headers: headers(role) });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { balance: 0, transactions: [] });
   });

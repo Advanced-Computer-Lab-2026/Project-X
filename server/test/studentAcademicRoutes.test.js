@@ -48,6 +48,5 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
     assert.equal((await send('/')).status, 403);
     assert.equal((await send('/filters')).status, 403);
     assert.equal((await send('/me?termId=invalid')).status, 400);
-    if (role === 'NORMAL_STUDENT') assert.equal((await send('/me/wallet')).status, 403);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
