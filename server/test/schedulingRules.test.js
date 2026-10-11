@@ -5,7 +5,7 @@ const slot = (id, type, group, day = 'Sunday', startTime = '09:00', endTime = '1
 const offering = () => ({ _id: 'offering', status: 'Open', eligibleMajors: ['CS'], eligibleSemesters: [3], course: { code: 'CSEN301', name: 'Algorithms', creditHours: 6 },
   scheduleSlots: [slot('l', 'Lecture', 'All'), slot('a', 'Tutorial', '1', 'Monday'), slot('b', 'Tutorial', '2', 'Tuesday')] });
 test('selects only assigned component groups rather than every offering slot', () => {
-  const course = selectCourseSlots(offering(), ['l', 'a'], 'CS', 3);
+  const course = selectCourseSlots(offering(), ['l', 'a'], 'CS', 3, '1');
   assert.deepEqual(course.slots.map(s => s.slotId), ['l', 'a']); assertCompleteCourses([course]);
 });
 test('rejects missing components, alternatives, duplicates, invalid slots and ineligible groups', () => {
@@ -13,6 +13,11 @@ test('rejects missing components, alternatives, duplicates, invalid slots and in
   assert.throws(() => selectCourseSlots(offering(), ['l','a'], 'DMET', 3));
   assert.throws(() => selectCourseSlots(offering(), ['l','a'], 'CS', 4));
   for (const status of ['Draft','Closed','Cancelled']) assert.throws(() => selectCourseSlots({ ...offering(), status }, ['l','a'], 'CS', 3));
+});
+test('a template group can use only its matching course sections or universal All sections', () => {
+  assert.throws(() => selectCourseSlots(offering(), ['l', 'b'], 'CS', 3, '1'), /matching course sections/);
+  assert.doesNotThrow(() => selectCourseSlots(offering(), ['l', 'a'], 'CS', 3, '1'));
+  assert.doesNotThrow(() => selectCourseSlots(offering(), ['l', 'b'], 'CS', 3, '2'));
 });
 test('requires every meeting of the selected component group', () => {
   const o = offering(); o.scheduleSlots.push(slot('c','Tutorial','1','Wednesday'));

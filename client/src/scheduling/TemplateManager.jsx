@@ -10,6 +10,20 @@ const failureText = (error) => `${error.message} ${error.hint || ''}`.trim();
 const groupOf = (slot) => slot.group || 'All';
 const componentTypes = (offering) => COMPONENT_ORDER.filter((type) => offering.scheduleSlots.some((slot) => slot.type === type));
 const meetingLabel = (slot) => `${slot.day} ${slot.startTime || '?'}–${slot.endTime || '?'} · ${slot.location}`;
+const groupSelection = (offering, groupNumber) => {
+  const slotIds = [], missingTypes = [], selectedByType = {};
+  for (const type of componentTypes(offering)) {
+    const slots = offering.scheduleSlots.filter((slot) => slot.type === type);
+    const matching = slots.filter((slot) => groupOf(slot) === String(groupNumber));
+    const universal = slots.filter((slot) => groupOf(slot) === 'All');
+    selectedByType[type] = matching.length ? matching : universal;
+    if (!selectedByType[type].length) missingTypes.push(type);
+    slotIds.push(...selectedByType[type].map((slot) => slot._id));
+  }
+  return { slotIds, missingTypes, selectedByType };
+};
+const sectionGroups = (offerings) => [...new Set(offerings.flatMap((offering) => offering.scheduleSlots.map(groupOf)).filter((group) => group !== 'All'))]
+  .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 const isEligible = (offering, major, semester) =>
   (!offering.eligibleMajors?.length || offering.eligibleMajors.includes(major)) &&
   (!offering.eligibleSemesters?.length || offering.eligibleSemesters.includes(semester));
@@ -54,36 +68,54 @@ export default function TemplateManager({ termId, onAssigned }) {
 
   const openEditor = (template) => {
     setError(''); setNotice('');
-    setForm(template ? { ...emptyForm(majors[0] || ''), ...template, revision: template.revision || 0 } : emptyForm(majors[0] || ''));
+    if (!template) { setForm(emptyForm(majors[0] || '')); return; }
+    const selectedGroups = new Set((template.offerings || []).flatMap((entry) => {
+      const offering = options.find((candidate) => candidate._id === String(entry.courseOffering));
+      return offering ? offering.scheduleSlots.filter((slot) => entry.slotIds.includes(slot._id)).map(groupOf).filter((group) => group !== 'All') : [];
+    }));
+    const inferredGroup = selectedGroups.size === 1 ? [...selectedGroups][0] : template.groupNumber;
+    setForm({ ...emptyForm(majors[0] || ''), ...template, groupNumber: inferredGroup, revision: template.revision || 0 });
   };
   const closeEditor = () => { setForm(null); setError(''); };
 
   const offerings = options.filter((offering) => offering.course);
   const entryFor = (offering) => form.offerings.find((entry) => String(entry.courseOffering) === offering._id);
-  const selectedGroup = (offering, type) => {
-    const ids = entryFor(offering)?.slotIds || [];
-    const slot = offering.scheduleSlots.find((candidate) => candidate.type === type && ids.includes(candidate._id));
-    return slot ? groupOf(slot) : '';
-  };
+  const groupChoices = sectionGroups(offerings.filter((offering) => !form || isEligible(offering, form.major, form.semester)));
+  if (form?.groupNumber && !groupChoices.includes(String(form.groupNumber))) groupChoices.push(String(form.groupNumber));
 
-  // Changing the major or semester drops courses that are no longer eligible, so the server never rejects the save for them.
+  // The template group number is also the section group selected for every course.
   const change = (field, value) => setForm((previous) => {
     const next = { ...previous, [field]: value };
-    if (field === 'major' || field === 'semester') {
-      next.offerings = previous.offerings.filter((entry) => {
+    if (field === 'groupNumber') {
+      const peer = !previous._id && templates.find((template) => template.major === next.major && template.semester === next.semester);
+      const sourceEntries = peer?.offerings || previous.offerings;
+      next.offerings = sourceEntries.map((entry) => {
         const offering = offerings.find((candidate) => candidate._id === String(entry.courseOffering));
-        return !offering || isEligible(offering, next.major, next.semester);
+        return offering ? { ...entry, slotIds: groupSelection(offering, value).slotIds } : entry;
       });
+    }
+    if (field === 'major' || field === 'semester') {
+      const peer = !previous._id && templates.find((template) => template.major === next.major && template.semester === next.semester);
+      if (peer) {
+        next.offerings = (peer.offerings || []).map((entry) => {
+          const offering = offerings.find((candidate) => candidate._id === String(entry.courseOffering));
+          return offering ? { ...entry, slotIds: groupSelection(offering, next.groupNumber).slotIds } : entry;
+        });
+      } else {
+        next.offerings = previous.offerings.filter((entry) => {
+          const offering = offerings.find((candidate) => candidate._id === String(entry.courseOffering));
+          return !offering || isEligible(offering, next.major, next.semester);
+        });
+      }
     }
     return next;
   });
-  const selectSlots = (offering, type, group) => setForm((previous) => {
-    const prior = previous.offerings.find((entry) => String(entry.courseOffering) === offering._id)?.slotIds || [];
-    const otherTypes = prior.filter((id) => offering.scheduleSlots.find((slot) => slot._id === id)?.type !== type);
-    const ids = [...otherTypes, ...offering.scheduleSlots.filter((slot) => slot.type === type && groupOf(slot) === group).map((slot) => slot._id)];
+  const toggleCourse = (offering) => setForm((previous) => {
     const entries = previous.offerings.filter((entry) => String(entry.courseOffering) !== offering._id);
-    if (ids.length) entries.push({ courseOffering: offering._id, slotIds: ids });
-    return { ...previous, offerings: entries };
+    if (entries.length < previous.offerings.length) return { ...previous, offerings: entries };
+    const selection = groupSelection(offering, previous.groupNumber);
+    if (!previous.groupNumber || selection.missingTypes.length) return previous;
+    return { ...previous, offerings: [...entries, { courseOffering: offering._id, slotIds: selection.slotIds }] };
   });
   const removeCourse = (offeringId) => setForm((previous) => ({ ...previous, offerings: previous.offerings.filter((entry) => String(entry.courseOffering) !== offeringId) }));
 
@@ -107,10 +139,11 @@ export default function TemplateManager({ termId, onAssigned }) {
   if (form) {
     const eligible = offerings.filter((offering) => isEligible(offering, form.major, form.semester));
     const included = eligible.filter((offering) => entryFor(offering));
-    const incomplete = included.filter((offering) => componentTypes(offering).some((type) => !selectedGroup(offering, type)));
+    const incomplete = included.filter((offering) => !form.groupNumber || groupSelection(offering, form.groupNumber).missingTypes.length > 0);
     // Courses saved on this group whose offering is no longer open for the term.
     const closed = form.offerings.filter((entry) => !offerings.some((offering) => offering._id === String(entry.courseOffering)));
-    const creditHours = included.reduce((sum, offering) => sum + (offering.course.creditHours || 0), 0);
+    const creditHoursKnown = included.every((offering) => Number.isFinite(Number(offering.course.creditHours)) && Number(offering.course.creditHours) > 0);
+    const creditHours = creditHoursKnown ? included.reduce((sum, offering) => sum + Number(offering.course.creditHours), 0) : null;
     const preview = included.flatMap((offering) => offering.scheduleSlots
       .filter((slot) => entryFor(offering).slotIds.includes(slot._id))
       .map((slot) => ({ ...slot, slotId: slot._id, courseCode: offering.course.code, courseName: offering.course.name })));
@@ -118,14 +151,14 @@ export default function TemplateManager({ termId, onAssigned }) {
       : !form.major ? 'Choose a major.'
       : !form.groupNumber.trim() ? 'Enter a group number.'
       : closed.length ? 'Remove the courses that are no longer open.'
-      : incomplete.length ? `Finish choosing groups for ${incomplete.map((offering) => offering.course.code).join(', ')}.`
+      : incomplete.length ? `Group ${form.groupNumber} has missing course sections for ${incomplete.map((offering) => offering.course.code).join(', ')}.`
       : !included.length ? 'Include at least one course.'
       : '';
 
     return <section className="schedule-manager print-hide">
       <form className="directory-panel schedule-panel" onSubmit={save}>
         <div className="schedule-panel-head">
-          <div><h3>{form._id ? 'Edit group' : 'Create group'}</h3><p className="schedule-help">Describe the group, choose one lecture, tutorial and lab group for each course, then check the weekly preview.</p></div>
+          <div><h3>{form._id ? 'Edit group' : 'Create group'}</h3><p className="schedule-help">Choose the student group once. The same group’s lecture, tutorial and lab sections are selected automatically for every course.</p></div>
           <button type="button" className="subtle-button" disabled={busy} onClick={closeEditor}>Back to groups</button>
         </div>
         <fieldset disabled={busy}>
@@ -133,47 +166,43 @@ export default function TemplateManager({ termId, onAssigned }) {
             <div className="schedule-step-title"><span className="schedule-step-index">01</span><h4>Group details</h4></div>
             <div className="schedule-fields">
               <label>Group name<input required maxLength={100} value={form.name} onChange={(e) => change('name', e.target.value)} placeholder="e.g. CS Semester 3 · Group 1"/></label>
-              <label>Group number<input required maxLength={30} value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value)} placeholder="e.g. 1"/></label>
+              <label>Student group<select required value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value)}><option value="">Select group</option>{groupChoices.map((group) => <option key={group} value={group}>Group {group}</option>)}</select></label>
               <label>Major<select value={form.major} onChange={(e) => change('major', e.target.value)}><option value="">Select major</option>{majors.map((major) => <option key={major} value={major}>{major}</option>)}</select></label>
               <label>Semester<select value={form.semester} onChange={(e) => change('semester', Number(e.target.value))}>{SEMESTERS.map((semester) => <option key={semester} value={semester}>{semester}</option>)}</select></label>
               <label className="schedule-field-wide">Description (optional)<input value={form.description || ''} onChange={(e) => change('description', e.target.value)}/></label>
               <label className="schedule-check schedule-field-wide"><input type="checkbox" checked={form.published} onChange={(e) => change('published', e.target.checked)}/>Publish this group so students can be assigned to it</label>
             </div>
+            {!groupChoices.length && <p className="schedule-alert" role="status">The open offerings for this major and semester do not define section group numbers yet. Add group labels such as 1 and 2 to their timetable slots before creating student cohorts.</p>}
           </div>
 
           <div className="schedule-step">
-            <div className="schedule-step-title"><span className="schedule-step-index">02</span><h4>Courses and groups</h4><span className="member-count">{included.length} INCLUDED · {creditHours} CREDIT HOURS</span></div>
+            <div className="schedule-step-title"><span className="schedule-step-index">02</span><h4>Shared courses and group sections</h4><span className="member-count">{included.length} INCLUDED · {creditHoursKnown ? `${creditHours} CREDIT HOURS` : 'CREDIT HOURS UNAVAILABLE'}</span></div>
+            <p className="schedule-help">Groups with the same major and semester share the same course list. Group {form.groupNumber || '—'} students use Group {form.groupNumber || '—'} sections throughout their schedule.</p>
             {closed.length > 0 && <p className="schedule-alert" role="alert">{closed.length} saved course{closed.length > 1 ? 's are' : ' is'} no longer open in this term. {closed.map((entry) => <button type="button" className="text-button" key={String(entry.courseOffering)} onClick={() => removeCourse(String(entry.courseOffering))}>Remove</button>)}</p>}
             {!offerings.length && <div className="empty-state"><b>This term has no open course offerings.</b><span>Open the Offerings tab, add offerings with lecture, tutorial and lab slots for this term and set them to Open, or choose another term.</span></div>}
             {offerings.length > 0 && !eligible.length && <div className="empty-state"><b>No open offerings are eligible for {form.major} semester {form.semester}.</b><span>Change the major or semester above, or ask the administrator to update the offerings' eligible groups.</span></div>}
             {eligible.map((offering) => {
               const types = componentTypes(offering), entry = entryFor(offering);
-              const missing = types.filter((type) => !selectedGroup(offering, type));
+              const selection = groupSelection(offering, form.groupNumber);
+              const missing = selection.missingTypes;
               const state = !entry ? 'Not included' : missing.length ? `Choose ${missing.join(', ')}` : 'Included';
               return <div className={`schedule-offering ${entry && !missing.length ? 'is-included' : ''}`} key={offering._id}>
                 <div className="schedule-offering-head">
-                  <div><b>{offering.course.code}</b> · {offering.course.name}<small> · {offering.course.creditHours} credit hours</small></div>
+                  <div><b>{offering.course.code}</b> · {offering.course.name}<small>{offering.course.creditHours ? ` · ${offering.course.creditHours} credit hours` : offering.course.contactHours?.total != null ? ` · ${offering.course.contactHours.total} weekly contact hours (credit hours not provided)` : ' · credit hours unavailable'}</small></div>
                   <span className={`workflow-label ${state === 'Included' ? 'green' : entry ? '' : 'gray'}`}><i/>{state}</span>
                 </div>
-                {!types.length ? <p className="schedule-help">This offering has no timetable slots yet, so it cannot be added.</p> : <div className="schedule-fields">
-                  {types.map((type) => {
-                    const groups = [...new Set(offering.scheduleSlots.filter((slot) => slot.type === type).map(groupOf))];
-                    return <label key={type}>{type}
-                      <select aria-label={`${offering.course.code} ${type} group`} value={selectedGroup(offering, type)} onChange={(e) => selectSlots(offering, type, e.target.value)}>
-                        <option value="">Not selected</option>
-                        {groups.map((group) => <option key={group} value={group}>Group {group} · {offering.scheduleSlots.filter((slot) => slot.type === type && groupOf(slot) === group).map(meetingLabel).join(', ')}</option>)}
-                      </select>
-                    </label>;
-                  })}
-                </div>}
-                {entry && <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>}
+                {!types.length ? <p className="schedule-help">This offering has no timetable slots yet, so it cannot be added.</p> : entry ? <>
+                  <div className="schedule-fields">{types.map((type) => <div key={type}><b>{type} · Group {form.groupNumber || '—'}</b><p className="schedule-help">{selection.selectedByType[type].map(meetingLabel).join('; ') || 'No matching section'}</p></div>)}</div>
+                  {missing.length > 0 && <p className="schedule-alert">This course does not have every required section for Group {form.groupNumber}: {missing.join(', ')}.</p>}
+                  <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>
+                </> : <button type="button" className="subtle-button" disabled={!form.groupNumber || missing.length > 0} onClick={() => toggleCourse(offering)}>Add course to Group {form.groupNumber || '—'}</button>}
               </div>;
             })}
           </div>
 
           <div className="schedule-step">
             <div className="schedule-step-title"><span className="schedule-step-index">03</span><h4>Weekly preview</h4></div>
-            {preview.length ? <WeeklyCalendar slots={preview}/> : <p className="schedule-help">Choose course groups above to see the week.</p>}
+            {preview.length ? <WeeklyCalendar slots={preview}/> : <p className="schedule-help">Add the shared courses to see this group’s weekly schedule and days off.</p>}
           </div>
 
           {error && <p className="schedule-alert" role="alert">{error}</p>}
@@ -220,21 +249,20 @@ export default function TemplateManager({ termId, onAssigned }) {
       {published.length ? <fieldset disabled={busy}>
         <div className="schedule-fields">
           <label>Published group<select required value={templateId} onChange={(e) => { setTemplateId(e.target.value); setStudentId(''); setStudentQuery(''); }}><option value="">Select group</option>{published.map((template) => <option key={template._id} value={template._id}>{template.major} / {template.semester} · Group {template.groupNumber} · {template.name}</option>)}</select></label>
-          <label>Search student ID<input value={studentQuery} onChange={(e) => setStudentQuery(e.target.value)} placeholder={selectedTemplate ? `Student ID for ${selectedTemplate.major} semester ${selectedTemplate.semester}` : 'Select a group first'} disabled={!templateId}/></label>
-          <label>Student ID<input required value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder="64-12345"/></label>
+          <label>Find student by ID<input required value={studentQuery} onChange={(e) => { setStudentQuery(e.target.value); setStudentId(e.target.value); }} placeholder={selectedTemplate ? `Search ID · ${selectedTemplate.major} semester ${selectedTemplate.semester}` : 'Select a group first'} disabled={!templateId}/></label>
           <label className="schedule-check schedule-field-wide"><input type="checkbox" checked={reassign} onChange={(e) => setReassign(e.target.checked)}/>This student already has a group in this term; move them to the selected group</label>
         </div>
         {templateId && <div className="schedule-student-results">
           {studentLoading && <p className="schedule-help" role="status">Loading eligible students…</p>}
           {studentError && <p className="schedule-alert" role="alert">{studentError}</p>}
           {!studentLoading && !studentError && studentQuery.trim() && studentMatches.length === 0 && <p className="schedule-help">No eligible normal student ID matches this search.</p>}
-          {!studentLoading && !studentError && studentMatches.map((student) => <button type="button" className={`schedule-student-option ${student.studentId === studentId ? 'selected' : ''}`} key={student.id} onClick={() => setStudentId(student.studentId)}>
+          {!studentLoading && !studentError && studentMatches.map((student) => <button type="button" className={`schedule-student-option ${student.studentId === studentId ? 'selected' : ''}`} key={student.id} onClick={() => { setStudentId(student.studentId); setStudentQuery(student.studentId); }}>
             <span><b>{student.fullName}</b><small>{student.studentId} · {student.major} semester {student.semester}</small></span>
             <span className={student.assignment ? 'workflow-label gold' : 'workflow-label gray'}><i/>{student.assignment ? `Assigned group ${student.assignment.groupNumber || '—'}` : 'Unassigned'}</span>
           </button>)}
         </div>}
         {selectedStudent && <p className="schedule-help">Selected {selectedStudent.fullName}. {selectedStudent.assignment ? 'Use Reassign to move this student.' : 'Use Assign to create their processed schedule.'}</p>}
-        <div className="schedule-actions"><button className="btn-primary">{busy ? 'Saving…' : reassign ? 'Reassign student' : 'Assign student'}</button></div>
+        <div className="schedule-actions"><button className="btn-primary" disabled={busy || !selectedStudent}>{busy ? 'Saving…' : reassign ? 'Reassign student' : 'Assign student'}</button></div>
       </fieldset> : <p className="schedule-help">Publish a group first. Only published groups can receive students.</p>}
     </form>
   </section>;

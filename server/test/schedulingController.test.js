@@ -111,11 +111,12 @@ test('staff schedule lookup can search by student id without listing names by de
   assert.equal(result.status,200);assert.equal(result.body.data.students.length,1);
   assert.ok(found.mock.calls[0].arguments[0].studentId);assert.equal(found.mock.calls[0].arguments[0].$or,undefined);
 });
-function writes({existing=null,full=false}={}) {
+function writes({existing=null,full=false,peers=[],peerEntries=null}={}) {
   const o=offering();if(full){o.enrolledCount=1;o.scheduleSlots[0].enrolledCount=1;}
   mock.method(AcademicTerm,'findById',()=>query(term));mock.method(Student,'findOne',()=>query(student()));
   mock.method(ScheduleTemplate,'findById',()=>query(template()));mock.method(StudentSchedule,'findOne',()=>query(existing));
-  mock.method(ScheduleTemplateOffering,'find',()=>query([{courseOffering:OFFERING,slotIds:[SLOT]}]));
+  mock.method(ScheduleTemplate,'find',()=>query(peers));
+  mock.method(ScheduleTemplateOffering,'find',()=>query(peerEntries || [{courseOffering:OFFERING,slotIds:[SLOT]}]));
   mock.method(CourseOffering,'findById',()=>query(o));
   const session={withTransaction:async fn=>fn(),endSession:async()=>{}};mock.method(mongoose,'startSession',async()=>session);
   const saved=mock.method(StudentSchedule.prototype,'save',async function(){return this;});return {o,saved,session};
@@ -192,6 +193,16 @@ test('template creation stores explicit slots and commits through a transaction'
   const result=await call(controller.createTemplate,{body:templateBody});assert.equal(result.status,201);
   assert.equal(created.mock.calls[0].arguments[0][0].published,true);
   assert.deepEqual(inserted.mock.calls[0].arguments[0][0].slotIds,[SLOT]);assert.ok(inserted.mock.calls[0].arguments[1].session);
+});
+test('groups for the same term, major and semester must contain the same courses',async()=>{
+  const peerId=id(30),otherOffering=id(40);
+  writes({peers:[{...template(),_id:peerId}],peerEntries:[{template:peerId,courseOffering:otherOffering,slotIds:[SLOT]}]});
+  mock.method(CourseOffering,'find',()=>query([{_id:otherOffering,course:{code:'MATH301'}}]));
+  const created=mock.method(ScheduleTemplate,'create',async()=>{throw new Error('must not save');});
+  const result=await call(controller.createTemplate,{body:templateBody});
+  assert.equal(result.status,409);
+  assert.match(result.body.error.message,/same courses/);
+  assert.equal(created.mock.calls.length,0);
 });
 test('invalid template selection cannot create a template',async()=>{
   writes();const created=mock.method(ScheduleTemplate,'create',async()=>{throw new Error('must not save');});

@@ -22,7 +22,7 @@ export function assertNoClashes(slots) {
   }
 }
 // A component group may meet more than once per week: select all its meetings.
-export function selectCourseSlots(offering, slotIds, major, semester) {
+export function selectCourseSlots(offering, slotIds, major, semester, groupNumber) {
   requireRule(offering.course && offering.status === 'Open', 'Use an open published course offering.');
   requireRule(!offering.eligibleMajors?.length || offering.eligibleMajors.includes(major), 'Offering is not eligible for this major.');
   requireRule(!offering.eligibleSemesters?.length || offering.eligibleSemesters.includes(semester), 'Offering is not eligible for this semester.');
@@ -31,6 +31,11 @@ export function selectCourseSlots(offering, slotIds, major, semester) {
   const selected = all.filter(slot => slotIds.map(String).includes(String(slot._id)));
   requireRule(selected.length === slotIds.length, 'A selected slot no longer exists.');
   requireRule(all.length > 0, 'This offering has no timetable slots.');
+  if (groupNumber !== undefined && groupNumber !== null && String(groupNumber).trim()) {
+    const targetGroup = String(groupNumber).trim();
+    requireRule(selected.every(slot => (slot.group || 'All') === 'All' || String(slot.group) === targetGroup),
+      `Group ${targetGroup} must use its matching course sections.`);
+  }
   for (const type of new Set(all.map(slot => slot.type))) {
     const chosen = selected.filter(slot => slot.type === type);
     requireRule(chosen.length > 0, `Select the required ${type} group for ${offering.course.code}.`);

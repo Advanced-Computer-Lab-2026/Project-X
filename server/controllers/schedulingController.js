@@ -42,7 +42,7 @@ function assertSelection(entry) {
 }
 function courseFromSelection(template, entry, offering) {
   requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
-  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester);
+  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester, template.groupNumber);
 }
 async function templateCourses(template, selections, session = null) {
   assertTemplateReady(template, selections);
@@ -62,6 +62,28 @@ function templateCoursesFromLoaded(template, selections, offeringsById) {
     return courseFromSelection(template, entry, offeringsById.get(String(entry.courseOffering)));
   });
   assertCompleteCourses(courses); return courses;
+}
+const sameCourseSet = (left, right) => left.size === right.size && [...left].every(code => right.has(code));
+async function assertSameCohortCourseSet(template, courses, session, excludedTemplateId = null) {
+  const filter = { academicTerm: template.academicTerm, major: template.major, semester: template.semester };
+  if (excludedTemplateId) filter._id = { $ne: excludedTemplateId };
+  const peers = await ScheduleTemplate.find(filter).session(session);
+  if (!peers.length) return;
+  const peerEntries = await ScheduleTemplateOffering.find({ template: { $in: peers.map(peer => peer._id) } }).session(session);
+  const offeringIds = [...new Set(peerEntries.map(entry => String(entry.courseOffering)))];
+  const peerOfferings = offeringIds.length
+    ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course', 'code').session(session)
+    : [];
+  const codeByOffering = new Map(peerOfferings.map(offering => [String(offering._id), offering.course?.code?.trim().toUpperCase()]));
+  const codesByTemplate = new Map(peers.map(peer => [String(peer._id), new Set()]));
+  for (const entry of peerEntries) {
+    const code = codeByOffering.get(String(entry.courseOffering));
+    if (code) codesByTemplate.get(String(entry.template))?.add(code);
+  }
+  const currentCodes = new Set(courses.map(course => course.courseCode.trim().toUpperCase()));
+  requireRule([...codesByTemplate.values()].every(peerCodes => sameCourseSet(currentCodes, peerCodes)),
+    'Every group for the same major and semester must include the same courses.', 409,
+    'Keep the course list identical across this cohort’s groups; only the selected sections and timetable should differ.');
 }
 const templateFields = body => {
   requireRule(body && typeof body === 'object', 'Send the template details.');
@@ -141,7 +163,8 @@ export const createTemplate = handler(async (req, res) => {
   const fields = templateFields(req.body); const term = await termById(req.body.academicTerm);
   const template = await transaction(async session => {
     const draft = { ...fields, academicTerm: term._id };
-    await templateCourses(draft, req.body.offerings, session);
+    const courses = await templateCourses(draft, req.body.offerings, session);
+    await assertSameCohortCourseSet(draft, courses, session);
     const [created] = await ScheduleTemplate.create([draft], { session });
     await ScheduleTemplateOffering.insertMany(req.body.offerings.map(e => ({ template: created._id, courseOffering: e.courseOffering, slotIds: e.slotIds })), { session });
     return created;
@@ -157,7 +180,9 @@ export const updateTemplate = handler(async (req, res) => {
     requireRule(!await StudentSchedule.exists({ template: template._id }).session(session), 'This template has assigned students and cannot be edited.', 409,
       'Create another group, reassign its students, then edit the unused template.');
     Object.assign(template, fields); template.revision += 1;
-    await templateCourses(template, req.body.offerings, session); await template.save({ session });
+    const courses = await templateCourses(template, req.body.offerings, session);
+    await assertSameCohortCourseSet(template, courses, session, template._id);
+    await template.save({ session });
     await ScheduleTemplateOffering.deleteMany({ template: template._id }, { session });
     await ScheduleTemplateOffering.insertMany(req.body.offerings.map(e => ({ template: template._id, courseOffering: e.courseOffering, slotIds: e.slotIds })), { session });
     return template;

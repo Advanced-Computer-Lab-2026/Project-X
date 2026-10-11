@@ -4,8 +4,12 @@
 //   node server/scripts/seedCurriculum.js --dev-assumptions    preview with the labelled development assumptions
 //   ... --compare --db <name>_dev                              read-only comparison with a development database
 //   ... --apply   --db <name>_dev                              write to a development database
+//   ... --curriculum-only --compare --db test                  read-only compare against the shared test database
+//   ... --curriculum-only --apply --db test --allow-test-curriculum-write
+//                                                             write only official curriculum fields to courses in test
 //
-// Other flags: --official-only (no synthetic data), --full (list every record), --json <file> (write the plan).
+// Other flags: --official-only (no synthetic data), --curriculum-only (upsert only the workbook catalogue),
+// --full (list every record), --json <file> (write the plan).
 // --advising runs the separate advising add-on stage instead (same preview / --compare / --apply modes).
 //
 // Safety rules: the default mode never connects; writing needs --apply AND --db; the database name must
@@ -28,7 +32,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import { hashPassword } from '../utils/password.js';
 import { buildPlan, buildAdvisingAddOn, normalizeCode, SYNTHETIC_LABEL } from '../seed/curriculum/plan.js';
 
-dotenv.config({ path: new URL('../.env', import.meta.url), quiet: true });
+dotenv.config({ path: process.env.PROJECT_X_ENV_PATH || new URL('../.env', import.meta.url), quiet: true });
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -36,6 +40,7 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const mode = flag('--apply') ? 'apply' : flag('--compare') ? 'compare' : 'offline';
 const PROTECTED_DATABASES = ['test', 'admin', 'local', 'config'];
 const COURSE_FIELDS = ['code', 'name', 'creditHours', 'type', 'major', 'recommendedSemester', 'offeringSeason', 'prerequisites'];
+const CURRICULUM_FIELDS = ['name', 'prerequisites', 'contactHours', 'curriculumPlacements', 'curriculumSource', 'curriculumFlags', 'curriculumOnly'];
 const PLACEHOLDER_HASH = '<hashed from SEED_INITIAL_PASSWORD at apply time>';
 
 const offeringDocument = ({ courseCode, courseName, creditHours, placements, ...document }) => document;
@@ -46,9 +51,11 @@ function databaseName() {
   const name = option('--db');
   if (!name) throw new Error('Name the development database with --db <name>_dev.');
   const defaultName = (() => { try { return new URL(process.env.MONGO_URI).pathname.replace(/^\//, ''); } catch { return ''; } })();
-  if (!/_dev$/.test(name) || PROTECTED_DATABASES.includes(name) || name === defaultName) {
+  const testCatalogOnly = name === 'test' && flag('--curriculum-only') && (mode === 'compare' || flag('--allow-test-curriculum-write'));
+  if (!testCatalogOnly && (!/_dev$/.test(name) || PROTECTED_DATABASES.includes(name) || name === defaultName)) {
     throw new Error(`Refusing database "${name}". The seed only works on a database whose name ends in "_dev" and is not the application's default database.`);
   }
+  if (name === 'test' && mode === 'apply' && !flag('--allow-test-curriculum-write')) throw new Error('Updating the shared test database requires --curriculum-only and --allow-test-curriculum-write.');
   return name;
 }
 
@@ -58,7 +65,7 @@ async function validateWithModels(plan) {
   const check = async (Model, document, label) => {
     try { await new Model(document).validate(); } catch (error) { errors.push(`${label}: ${error.message}`); }
   };
-  for (const course of plan.courses) if (!course.unresolved.length) await check(Course, course.record, `Course ${course.record.code}`);
+  for (const course of plan.courses) if (!course.unresolved.length || course.record.curriculumOnly) await check(Course, course.record, `Course ${course.record.code}`);
   for (const term of plan.terms) await check(AcademicTerm, termDocument(term), `Term ${term.name}`);
   for (const offering of plan.offerings) await check(CourseOffering, offeringDocument(offering), `Offering ${offering.courseCode}`);
   for (const template of plan.templates) await check(ScheduleTemplate, template, `Group ${template.name}`);
@@ -76,11 +83,14 @@ async function compare(plan) {
   const existingCourses = new Map((await Course.find().lean()).map((course) => [normalizeCode(course.code), course]));
   const courseIds = new Map();
   for (const course of plan.courses) {
-    if (course.unresolved.length) continue;
+    if (course.unresolved.length && !course.record.curriculumOnly) continue;
     const existing = existingCourses.get(normalizeCode(course.record.code));
     courseIds.set(course.record._id, existing ? String(existing._id) : course.record._id);
     if (!existing) { note('insert', 'courses', course.record.code, course.record.name); continue; }
-    const changes = COURSE_FIELDS.filter((field) => JSON.stringify(existing[field]) !== JSON.stringify(course.record[field]))
+    // The workbook is authoritative for curriculum metadata only. It does not define
+    // credit hours, course type, offering season, or the app's operational major fields.
+    const fields = course.record.curriculumOnly ? CURRICULUM_FIELDS : COURSE_FIELDS;
+    const changes = fields.filter((field) => JSON.stringify(existing[field] ?? null) !== JSON.stringify(course.record[field] ?? null))
       .map((field) => `${field}: ${JSON.stringify(existing[field])} -> ${JSON.stringify(course.record[field])}`);
     note(changes.length ? 'update' : 'unchanged', 'courses', `${course.record.code} (${existing._id})`, changes.join('; '));
   }
@@ -113,12 +123,13 @@ async function apply(plan, { actions, courseIds }) {
   try {
     await session.withTransaction(async () => {
       const options = { session };
-      const newCourses = plan.courses.filter((course) => !course.unresolved.length && inserting('courses', course.record.code));
+      const newCourses = plan.courses.filter((course) => (!course.unresolved.length || course.record.curriculumOnly) && inserting('courses', course.record.code));
       if (newCourses.length) await Course.insertMany(newCourses.map((course) => course.record), options);
       for (const course of plan.courses) {
         const id = courseIds.get(course.record._id);
         if (!id || !actions.update.some((action) => action.collection === 'courses' && action.label.startsWith(`${course.record.code} (`))) continue;
-        await Course.updateOne({ _id: id }, { $set: Object.fromEntries(COURSE_FIELDS.map((field) => [field, course.record[field]])) }, { ...options, runValidators: true });
+        const fields = course.record.curriculumOnly ? CURRICULUM_FIELDS : COURSE_FIELDS;
+        await Course.updateOne({ _id: id }, { $set: Object.fromEntries(fields.map((field) => [field, course.record[field]])) }, { ...options, runValidators: true });
       }
       const insert = async (Model, collection, items, label, shape = (item) => item) => {
         const documents = items.filter((item) => inserting(collection, label(item))).map(shape);
@@ -152,7 +163,8 @@ function printPlan(plan, modelErrors, comparison) {
 
   const official = plan.courses.filter((course) => course.official), writable = official.filter((course) => !course.unresolved.length);
   line('\nSUMMARY (what a first run on an empty development database would insert)');
-  line(`  courses, official     ${writable.length} of ${official.length} writable`);
+  line(`  courses, official     ${flag('--curriculum-only') ? official.length : writable.length} of ${official.length} writable`);
+  if (flag('--curriculum-only')) line('  imported fields       official names, prerequisites, contact hours, curriculum placements and source rows; existing credit hours/type/season fields are preserved');
   line(`  courses, synthetic    ${plan.courses.length - official.length} elective stand-ins`);
   line(`  academic terms        ${plan.terms.length} (synthetic)`);
   line(`  course offerings      ${plan.offerings.length} (synthetic), with ${plan.offerings.reduce((sum, offering) => sum + offering.scheduleSlots.length, 0)} timetable slots`);
@@ -338,7 +350,8 @@ if (flag('--advising')) {
   process.exit(exitCode);
 }
 
-const plan = buildPlan({ devAssumptions: flag('--dev-assumptions'), synthetic: !flag('--official-only') });
+if (flag('--curriculum-only') && (flag('--dev-assumptions') || flag('--advising'))) throw new Error('--curriculum-only cannot be combined with development assumptions or --advising.');
+const plan = buildPlan({ devAssumptions: flag('--dev-assumptions'), synthetic: !flag('--official-only') && !flag('--curriculum-only') });
 const modelErrors = await validateWithModels(plan);
 if (option('--json')) writeFileSync(option('--json'), JSON.stringify(plan, null, 2));
 

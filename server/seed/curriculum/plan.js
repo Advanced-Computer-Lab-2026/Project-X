@@ -18,6 +18,7 @@ const SLOT_CAPACITY = 30;
 // they are meant for the development database, and each one is reported in the preview.
 export const DEV_ASSUMPTIONS = {
   creditHours: 'Credit hours = the workbook\'s total weekly contact hours. UNCONFIRMED: the workbook has no credit-hour column.',
+  courseType: 'Unclassified curriculum entries are stored as core. UNCONFIRMED: the workbook does not classify all course types.',
   offeringSeason: 'Odd semesters are offered in Winter and even semesters in Spring. UNCONFIRMED: the workbook gives no offering season.',
   languageSemester: 'English and German courses take their semester from the first digit of the course number. UNCONFIRMED.',
   englishType: 'English courses are typed "huma". UNCONFIRMED: the workbook does not classify them.',
@@ -30,6 +31,7 @@ export const oid = (kind, key) => createHash('md5').update(`project-x-seed:${kin
 export const normalizeCode = (code) => String(code).replace(/\s+/g, '').toUpperCase();
 const storedCode = (code) => String(code).trim().toUpperCase();
 const seasonOf = (semester) => (semester % 2 ? 'Winter' : 'Spring');
+const sessions = (hours) => Math.ceil((hours || 0) / 2);
 
 export function buildCourses({ devAssumptions = false } = {}) {
   const courses = [], blockers = [];
@@ -45,11 +47,16 @@ export function buildCourses({ devAssumptions = false } = {}) {
       record: {
         _id: oid('course', normalizeCode(entry.code)), code: storedCode(entry.code), name: entry.title,
         creditHours: devAssumptions ? entry.hours.total : null,
-        type: entry.type || 'core',
-        major: scopes.length === 1 && scopes[0] !== 'Common' ? scopes[0] : 'MET',
-        recommendedSemester: semester,
+        type: entry.type || (devAssumptions ? 'core' : null),
+        major: devAssumptions ? (scopes.length === 1 && scopes[0] !== 'Common' ? scopes[0] : 'MET') : null,
+        recommendedSemester: devAssumptions ? semester : null,
         offeringSeason: devAssumptions ? seasonOf(semester) : null,
         prerequisites: entry.prerequisites.map(storedCode),
+        contactHours: entry.hours,
+        curriculumPlacements: entry.placements.map(({ semester: placementSemester, scope, row }) => ({ semester: placementSemester, scope, worksheetRow: row })),
+        curriculumSource: { workbook: SOURCE.workbook, sheet: SOURCE.sheet, worksheetRows: entry.placements.map(({ row }) => row) },
+        curriculumFlags: [...entry.flags],
+        curriculumOnly: true,
       },
       hours: entry.hours, placements: entry.placements,
       source: { ...SOURCE, rows: entry.placements.map((placement) => placement.row) },
@@ -64,9 +71,14 @@ export function buildCourses({ devAssumptions = false } = {}) {
         _id: oid('course', normalizeCode(entry.code)), code: storedCode(entry.code), name: entry.title,
         creditHours: devAssumptions ? entry.hours.total : null,
         type: entry.type || (devAssumptions ? 'huma' : null),
-        major: 'MET', recommendedSemester: semester,
+        major: devAssumptions ? 'MET' : null, recommendedSemester: semester,
         offeringSeason: devAssumptions ? seasonOf(semester) : null,
         prerequisites: [],
+        contactHours: entry.hours,
+        curriculumPlacements: [],
+        curriculumSource: { workbook: SOURCE.workbook, sheet: SOURCE.sheet, worksheetRows: [entry.row] },
+        curriculumFlags: [...entry.flags, ...(entry.titleNote ? [entry.titleNote] : [])],
+        curriculumOnly: true,
       },
       hours: entry.hours, placements: [], category: entry.category,
       source: { ...SOURCE, rows: [entry.row] },
@@ -139,7 +151,6 @@ export function buildSyntheticStaff() {
   }));
 }
 
-const sessions = (hours) => Math.ceil((hours || 0) / 2);
 const cohortTakes = (course, major, semester) => course.placements.some((placement) => placement.semester === semester && ['Common', major].includes(placement.scope));
 
 export function buildSyntheticSchedule(courses) {
@@ -353,6 +364,6 @@ export function buildPlan({ devAssumptions = false, synthetic = true } = {}) {
     : { errors: [], terms: [], offerings: [], templates: [], templateOfferings: [], students: [], schedules: [] };
   const scheduleErrors = schedule.errors.length ? schedule.errors : validateSchedule(schedule);
   const unresolved = official.filter((course) => course.unresolved.length);
-  if (unresolved.length) blockers.push(`${unresolved.length} official courses have unresolved required fields (${[...new Set(unresolved.flatMap((course) => course.unresolved))].join(', ')}) and cannot be written without --dev-assumptions.`);
+  if (unresolved.length) blockers.push(`${unresolved.length} official courses lack operational fields not present in the workbook (${[...new Set(unresolved.flatMap((course) => course.unresolved))].join(', ')}). Use --curriculum-only to store the official curriculum without inventing those values; resolve them before creating offerings.`);
   return { courses, ...schedule, staff: synthetic ? buildSyntheticStaff() : [], errors: [...errors, ...scheduleErrors], blockers, assumptions: devAssumptions ? DEV_ASSUMPTIONS : {} };
 }
