@@ -11,6 +11,9 @@ try { ({ chromium } = require(process.env.PROJECT_X_PLAYWRIGHT_PATH || 'playwrig
 test('wallet-only integration preserves academic views and displays balances, history and retry states', { skip: !chromium }, async () => {
   const fixtureApi = `
     window.testRequests = [];
+    export const getAcademicTerms = async () => [];
+    export const api = {};
+    export const onSessionInvalid = () => () => {};
     const student = { _id: 'student', fullName: 'Wallet Student', studentId: '64-06741', email: 'wallet@student.guc.edu.eg',
       active: true, major: 'CS', semester: 6, preferences: [], updatedAt: '2026-10-11T09:30:00Z', courseRecord: { completed: [], remaining: [],
       current: [{ courseCode: 'CSEN701', courseName: 'Embedded System Architecture', creditHours: 4,
@@ -33,7 +36,7 @@ test('wallet-only integration preserves academic views and displays balances, hi
     }`;
   const bundle = await esbuild.build({
     stdin: { contents: "import React from 'react'; import { createRoot } from 'react-dom/client'; import AdvisingDetails from './src/advising/AdvisingDetails.jsx'; createRoot(document.getElementById('root')).render(<AdvisingDetails self={!window.staffView} studentId='student'/>);", resolveDir: path.resolve(__dirname, '../client'), loader: 'jsx' },
-    bundle: true, write: false, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
+    bundle: true, write: false, platform: 'browser', format: 'iife', loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'fixture-shared-api', setup(build) {
       build.onResolve({ filter: /^\.\.\/api\.js$/ }, () => ({ path: 'shared-api', namespace: 'fixture' }));
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixtureApi }));
