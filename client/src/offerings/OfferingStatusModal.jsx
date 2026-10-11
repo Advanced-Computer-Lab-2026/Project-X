@@ -4,7 +4,7 @@ import { updateOfferingStatus, deleteOffering } from './api.js';
 
 const STATUSES = ['Open', 'Closed', 'Cancelled', 'Draft'];
 
-export default function OfferingStatusModal({ offering, staffList = [], onClose, onUpdated, onDeleted }) {
+export default function OfferingStatusModal({ offering, staffList = [], onClose, onUpdated, onDeleted, onToast }) {
   const [status, setStatus] = useState(offering.status || 'Open');
   const [capacity, setCapacity] = useState(offering.capacity || 60);
   const [coordinatorId, setCoordinatorId] = useState(offering.coordinator?._id || offering.coordinator || '');
@@ -35,10 +35,13 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         notes,
       });
       onUpdated(res.data);
+      onToast?.('success', `Offering status updated to ${status}.`);
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to update offering status.');
+      const msg = err.message || 'Failed to update offering status.';
+      setError(msg);
       setErrorHint(err.hint || null);
+      onToast?.('error', msg, err.hint);
     } finally {
       setLoading(false);
     }
@@ -51,10 +54,13 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
     try {
       await deleteOffering(offering._id);
       onDeleted(offering._id);
+      onToast?.('success', 'Course offering deleted successfully.');
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to delete course offering.');
+      const msg = err.message || 'Failed to delete course offering.';
+      setError(msg);
       setErrorHint(err.hint || null);
+      onToast?.('error', msg, err.hint);
     } finally {
       setLoading(false);
     }

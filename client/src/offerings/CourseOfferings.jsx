@@ -15,7 +15,7 @@ import SlotManagerModal from './SlotManagerModal.jsx';
 import OfferingStatusModal from './OfferingStatusModal.jsx';
 import CreateOfferingModal from './CreateOfferingModal.jsx';
 
-export default function CourseOfferings() {
+export default function CourseOfferings({ setToast }) {
   const [offerings, setOfferings] = useState([]);
   const [meta, setMeta] = useState({ courses: [], terms: [], staff: [] });
   const [loading, setLoading] = useState(true);
@@ -35,6 +35,20 @@ export default function CourseOfferings() {
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [banner, setBanner] = useState(null);
+  const [toastNotification, setToastNotification] = useState(null);
+
+  useEffect(() => {
+    if (!toastNotification) return undefined;
+    const timer = setTimeout(() => setToastNotification(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toastNotification]);
+
+  const showToast = (type, message, hint) => {
+    setToastNotification({ type, message, hint });
+    if (typeof setToast === 'function') {
+      setToast(`${message}${hint ? ` — ${hint}` : ''}`);
+    }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -123,19 +137,23 @@ export default function CourseOfferings() {
       if (confirmAction.type === 'publish') {
         const res = await publishTermOfferings(confirmAction.termId);
         setBanner({ type: 'success', message: res.message });
+        showToast('success', res.message);
       } else {
         const res = await unpublishTermOfferings(confirmAction.termId);
         setBanner({ type: 'success', message: res.message });
+        showToast('success', res.message);
       }
       setConfirmAction(null);
       await fetchData();
     } catch (err) {
+      const msg = err.message || 'Operation failed.';
       setBanner({
         type: 'error',
-        message: err.message || 'Operation failed.',
+        message: msg,
         hint: err.hint,
         conflicts: err.conflicts,
       });
+      showToast('error', msg, err.hint);
       setConfirmAction(null);
     } finally {
       setActionLoading(false);
@@ -148,16 +166,20 @@ export default function CourseOfferings() {
     try {
       const res = await updateOfferingStatus(offering._id, { status: targetStatus });
       handleUpdated(res.data);
+      const msg = `${offering.course?.code || 'Offering'} status changed to ${targetStatus === 'Open' ? 'Published (Open)' : 'Draft (Unpublished)'}.`;
       setBanner({
         type: 'success',
-        message: `${offering.course?.code || 'Offering'} status changed to ${targetStatus === 'Open' ? 'Published (Open)' : 'Draft (Unpublished)'}.`,
+        message: msg,
       });
+      showToast('success', msg);
     } catch (err) {
+      const msg = err.message || 'Failed to update offering status.';
       setBanner({
         type: 'error',
-        message: err.message || 'Failed to update offering status.',
+        message: msg,
         hint: err.hint,
       });
+      showToast('error', msg, err.hint);
     } finally {
       setActionLoading(false);
     }
@@ -542,6 +564,7 @@ export default function CourseOfferings() {
           onClose={() => setStatusModalOffering(null)}
           onUpdated={handleUpdated}
           onDeleted={handleDeleted}
+          onToast={showToast}
         />
       )}
 
@@ -759,6 +782,57 @@ export default function CourseOfferings() {
           </aside>
         </div>
       )}
+
+      {/* Floating Toast Notification (FR-27) */}
+      {toastNotification && (
+        <div
+          className="toast"
+          role="status"
+          style={{
+            position: 'fixed',
+            right: '24px',
+            bottom: '24px',
+            zIndex: 9999,
+            maxWidth: 'min(480px, calc(100vw - 36px))',
+            backgroundColor: 'var(--surface, #1e293b)',
+            border: toastNotification.type === 'error' ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
+            color: 'var(--ink, #fff)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px',
+            padding: '12px 14px',
+            borderRadius: '8px',
+            animation: 'toast-in 0.25s ease both',
+          }}
+        >
+          {toastNotification.type === 'error' ? (
+            <AlertCircle size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: '1px' }} />
+          ) : (
+            <CheckCircle size={18} color="#10b981" style={{ flexShrink: 0, marginTop: '1px' }} />
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flex: 1, minWidth: 0 }}>
+            <span style={{ fontWeight: 600, fontSize: '0.85rem', color: toastNotification.type === 'error' ? '#ef4444' : '#10b981' }}>
+              {toastNotification.type === 'error' ? 'Action Blocked' : 'Success'}
+            </span>
+            <span style={{ fontSize: '0.8rem', lineHeight: 1.4 }}>{toastNotification.message}</span>
+            {toastNotification.hint && (
+              <span style={{ fontSize: '0.75rem', opacity: 0.9, color: 'var(--text-muted, #94a3b8)', lineHeight: 1.3 }}>
+                💡 <b>Action needed:</b> {toastNotification.hint}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss toast"
+            onClick={() => setToastNotification(null)}
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '2px', marginLeft: '6px' }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
     </section>
   );
 }
+
