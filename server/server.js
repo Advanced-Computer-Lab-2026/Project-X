@@ -47,7 +47,6 @@ app.use('/api/offerings', courseOfferingRoutes);
 app.use('/api/academic-meta', academicMetaRoutes);
 app.use('/api/academic-terms', academicTermRoutes);
 app.use('/api/courses', courseRoutes);
-
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,

@@ -9,6 +9,7 @@ import {
     getTranscript,
     updatePreferences
 } from '../controllers/advisingStudentController.js';
+import { getMyWallet } from '../controllers/walletController.js';
 
 const router = express.Router();
 
@@ -22,6 +23,7 @@ const ownRecord = (handler) => (req, res) => {
 router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
+router.get('/me/wallet', selfOnly, getMyWallet);
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/', getAdvisingStudents);
