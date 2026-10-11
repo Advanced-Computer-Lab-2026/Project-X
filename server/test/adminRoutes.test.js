@@ -23,7 +23,7 @@ const advisorId = '64b000000000000000000014';
 const academicTermId = '64b000000000000000000016';
 const original = {
   userFindById: User.findById, studentFindById: Student.findById,
-  studentFind: Student.find, studentCount: Student.countDocuments,
+  studentFindOne: Student.findOne, studentFind: Student.find, studentCount: Student.countDocuments,
   studentDistinct: Student.distinct, userFind: User.find,
   eventFind: ActivityEvent.find, eventCreate: ActivityEvent.create,
   academicTermFindById: AcademicTerm.findById, scheduleFind: StudentSchedule.find, scheduleFindOne: StudentSchedule.findOne, scheduleDistinct: StudentSchedule.distinct,
@@ -32,7 +32,7 @@ const original = {
 before(() => { process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h'; });
 afterEach(() => {
   User.findById = original.userFindById; Student.findById = original.studentFindById;
-  Student.find = original.studentFind; Student.countDocuments = original.studentCount;
+  Student.findOne = original.studentFindOne; Student.find = original.studentFind; Student.countDocuments = original.studentCount;
   Student.distinct = original.studentDistinct; User.find = original.userFind;
   ActivityEvent.find = original.eventFind; ActivityEvent.create = original.eventCreate;
   AcademicTerm.findById = original.academicTermFindById; StudentSchedule.find = original.scheduleFind; StudentSchedule.findOne = original.scheduleFindOne; StudentSchedule.distinct = original.scheduleDistinct;
@@ -191,5 +191,53 @@ test('FR-10 blocks coordinators and rejects invalid account-state changes', asyn
     assert.equal(forbidden.status, 403);
     const invalid = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADMINISTRATOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'DISABLED' }) });
     assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'INVALID_ACCOUNT_STATUS');
+  });
+});
+
+function setAdvisorLookup() {
+  User.findById = (id) => ({ select: async () => ({ _id: id, fullName: 'Advisor', email: 'advisor@guc.edu.eg', role: 'ADVISOR', accountStatus: 'ACTIVE' }) });
+}
+
+test('Advisor directory enforces normal students even when advising type is requested, and scopes facets', async () => {
+  setAdvisorLookup();
+  const normalStudent = { ...student, type: 'Normal', advisor: null };
+  Student.find = (filter) => {
+    assert.equal(filter.type, 'Normal');
+    assert.ok(filter.$or[0].studentId.test('64-12345'));
+    return { populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] };
+  };
+  Student.countDocuments = async (filter) => { assert.equal(filter.type, 'Normal'); return 1; };
+  Student.distinct = async (field, scope) => {
+    assert.deepEqual(scope, { type: 'Normal' });
+    return field === 'type' ? ['Normal'] : [];
+  };
+  User.find = () => ({ select() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?type=Advising&q=64-12345`, { headers: headers('ADVISOR') });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.data.students[0].type, 'Normal');
+    assert.deepEqual(payload.data.facets.types, ['Normal']);
+  });
+});
+
+test('Advisor can read normal student details but cannot open advising records or mutate accounts', async () => {
+  setAdvisorLookup();
+  const hiddenId = '64b000000000000000000099';
+  Student.findOne = (filter) => {
+    assert.equal(filter.type, 'Normal');
+    return { populate() { return this; }, lean: async () => filter._id === studentId ? { ...student, type: 'Normal', advisor: null } : null };
+  };
+  ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students/${studentId}`, { headers: headers('ADVISOR') });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).data.student.type, 'Normal');
+    const hidden = await fetch(`${base}/students/${hiddenId}`, { headers: headers('ADVISOR') });
+    assert.equal(hidden.status, 404);
+    const mutation = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADVISOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'INACTIVE' }) });
+    assert.equal(mutation.status, 403);
+    const staff = await fetch(`${base}/staff`, { headers: headers('ADVISOR') });
+    assert.equal(staff.status, 403);
   });
 });

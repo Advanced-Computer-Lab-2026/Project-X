@@ -5,1341 +5,405 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
-import { ROLES, STUDENT_ROLES } from '../constants/identity.js';
+import Course from '../models/Course.js';
+import { MAJORS } from '../models/Student.js';
+import { SchedulingError, requireRule, selectCourseSlots, assertCompleteCourses, canViewSchedule, sameSubjects, scheduleView } from '../services/schedulingRules.js';
 
-const serverError = (res, error, action) => {
-    console.error(`Error while trying to ${action}: ${error.message}`);
-    res.status(500).json({
-        message: `Something went wrong on the server and we could not ${action}.`,
-        hint: 'Please try again in a moment. If it keeps happening, check that the server is connected to MongoDB.',
-    });
+const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
+const escapeRegex = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const assignmentIssue = (student, template) => {
+  if (student.type !== 'Normal') return { message: 'This is an Advising student. Standard schedules can only be assigned to Normal students.', hint: 'Use the advising workflow to prepare and process this student’s schedule.' };
+  if (!student.active || student.accountStatus !== 'ACTIVE') return { message: 'This student is not active for schedule assignment.', hint: 'Ask the administrator to check the student’s enrollment and account status.' };
+  if (student.major !== template.major || student.semester !== template.semester) return { message: `This student is ${student.major} semester ${student.semester}; the schedule is ${template.major} semester ${template.semester}.`, hint: 'Choose a published schedule matching both the student’s major and semester.' };
+  return null;
 };
-
-// A signed-in student may only read their own record; which staff roles may read is decided by the route.
-// An unknown student ID is treated the same way, so a student cannot probe which IDs exist.
-const isAnotherStudentsRecord = (req, student) =>
-    STUDENT_ROLES.includes(req.user?.role) && (!student || student._id.toString() !== req.user.id);
-
-const notOwnRecord = (res) => res.status(403).json({
-    message: 'You can only view your own schedule information.',
-    hint: 'Use your own student ID, or ask the scheduling office for help.',
+const handler = fn => async (req, res) => {
+  try { await fn(req, res); } catch (error) {
+    const duplicate = error.code === 11000;
+    const status = error instanceof SchedulingError ? error.status : duplicate ? 409 : 500;
+    if (status === 500) console.error('Scheduling operation failed:', error.name);
+    res.status(status).json({ success: false, error: { code: duplicate ? 'DUPLICATE' : error.code || 'SCHEDULING_ERROR',
+      message: duplicate ? 'This group name or student assignment already exists for the term.' : status === 500 ? 'Unable to complete the scheduling operation.' : error.message,
+      hint: error.hint || 'Refresh and retry. If the problem continues, ask the administrator to check the MongoDB connection and transaction support.' } });
+  }
+};
+async function transaction(work) {
+  const session = await mongoose.startSession();
+  try { let result; await session.withTransaction(async () => { result = await work(session); }); return result; }
+  finally { await session.endSession(); }
+}
+async function termById(id, session = null) {
+  objectId(id, 'academic term');
+  const term = await AcademicTerm.findById(id).session(session);
+  requireRule(term, 'Academic term not found.', 404); return term;
+}
+// The template rules are split into three steps so the one-group loader below and the batched
+// swap-destination lookup apply exactly the same checks in the same order.
+function assertTemplateReady(template, selections) {
+  requireRule(template.major && template.semester && template.groupNumber, 'This legacy template needs a major, semester and group number before use.', 409);
+  requireRule(Array.isArray(selections) && selections.length > 0, 'Add at least one course to the template.');
+}
+function assertSelection(entry) {
+  requireRule(entry && typeof entry === 'object', 'Each course selection needs an offering and slot IDs.');
+  objectId(String(entry.courseOffering), 'course offering');
+}
+function courseFromSelection(template, entry, offering) {
+  requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
+  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester);
+}
+async function templateCourses(template, selections, session = null) {
+  assertTemplateReady(template, selections);
+  const courses = [];
+  for (const entry of selections) {
+    assertSelection(entry);
+    const offering = await CourseOffering.findById(entry.courseOffering).populate('course').session(session);
+    courses.push(courseFromSelection(template, entry, offering));
+  }
+  assertCompleteCourses(courses); return courses;
+}
+// Same result as templateCourses, but from offerings that were already loaded in one query.
+function templateCoursesFromLoaded(template, selections, offeringsById) {
+  assertTemplateReady(template, selections);
+  const courses = selections.map(entry => {
+    assertSelection(entry);
+    return courseFromSelection(template, entry, offeringsById.get(String(entry.courseOffering)));
+  });
+  assertCompleteCourses(courses); return courses;
+}
+async function assertCoversCurriculumCourses(template, courses, session = null) {
+  const official = await Course.find({ curriculumPlacements: { $elemMatch: { semester: template.semester, scope: { $in: ['Common', template.major] } } } })
+    .select('code').session(session).lean();
+  if (!official.length) return;
+  const selectedCodes = new Set(courses.map(course => course.courseCode.trim().toUpperCase()));
+  const missing = official.map(course => course.code.trim().toUpperCase()).filter(code => !selectedCodes.has(code));
+  requireRule(!missing.length, `This schedule is missing official semester ${template.semester} courses: ${missing.join(', ')}.`, 409,
+    'Prepare and open the missing course offerings, add their lecture/tutorial/lab slots, then include them in the schedule.');
+}
+async function templateValidationFromLoaded(template, selections, offeringsById) {
+  try {
+    const courses = templateCoursesFromLoaded(template, selections, offeringsById);
+    await assertCoversCurriculumCourses(template, courses);
+    return { assignable: true, validationIssues: [] };
+  } catch (error) {
+    if (error instanceof SchedulingError) return { assignable: false, validationIssues: [error.message] };
+    throw error;
+  }
+}
+const sameCourseSet = (left, right) => left.size === right.size && [...left].every(code => right.has(code));
+async function assertSameCohortCourseSet(template, courses, session, excludedTemplateId = null) {
+  const filter = { academicTerm: template.academicTerm, major: template.major, semester: template.semester };
+  if (excludedTemplateId) filter._id = { $ne: excludedTemplateId };
+  const peers = await ScheduleTemplate.find(filter).session(session);
+  if (!peers.length) return;
+  const peerEntries = await ScheduleTemplateOffering.find({ template: { $in: peers.map(peer => peer._id) } }).session(session);
+  const offeringIds = [...new Set(peerEntries.map(entry => String(entry.courseOffering)))];
+  const peerOfferings = offeringIds.length
+    ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course', 'code').session(session)
+    : [];
+  const codeByOffering = new Map(peerOfferings.map(offering => [String(offering._id), offering.course?.code?.trim().toUpperCase()]));
+  const codesByTemplate = new Map(peers.map(peer => [String(peer._id), new Set()]));
+  for (const entry of peerEntries) {
+    const code = codeByOffering.get(String(entry.courseOffering));
+    if (code) codesByTemplate.get(String(entry.template))?.add(code);
+  }
+  const currentCodes = new Set(courses.map(course => course.courseCode.trim().toUpperCase()));
+  requireRule([...codesByTemplate.values()].every(peerCodes => sameCourseSet(currentCodes, peerCodes)),
+    'Every group for the same major and semester must include the same courses.', 409,
+    'Keep the course list identical across this cohort’s groups; only the selected sections and timetable should differ.');
+}
+const templateFields = body => {
+  requireRule(body && typeof body === 'object', 'Send the template details.');
+  requireRule(typeof body.name === 'string' && body.name.trim().length > 0 && body.name.length <= 100, 'Enter a group name of 1–100 characters.');
+  requireRule(MAJORS.includes(body.major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
+  requireRule(Number.isInteger(body.semester) && body.semester >= 1 && body.semester <= 12, 'Choose a semester from 1 to 12.');
+  requireRule(typeof body.groupNumber === 'string' && body.groupNumber.trim().length > 0 && body.groupNumber.length <= 30, 'Enter a group number of 1–30 characters.');
+  requireRule(body.description === undefined || typeof body.description === 'string', 'Description must be text.');
+  requireRule(body.published === undefined || typeof body.published === 'boolean', 'Publication must be true or false.');
+  return { name: body.name.trim(), description: body.description || '', major: body.major, semester: body.semester, groupNumber: body.groupNumber.trim(), published: body.published === true };
+};
+export const getSchedulingOptions = handler(async (req, res) => {
+  const term = await termById(req.query.termId);
+  res.json({ success: true, data: await CourseOffering.find({ academicTerm: term._id, status: 'Open' }).populate('course').lean() });
 });
-
-// Checks that every offering exists and belongs to the template's academic term.
-// Returns the 4xx response to send, or null when all offerings can be used.
-const findOfferingsProblem = async (offeringIds, termId) => {
-    const found = await CourseOffering.find({ _id: { $in: offeringIds } }).select('academicTerm');
-    const foundIds = new Set(found.map(offering => offering._id.toString()));
-
-    const missing = offeringIds.filter(offId => !foundIds.has(offId.toLowerCase()));
-    if (missing.length > 0) {
-        return {
-            status: 404,
-            message: `Course offering(s) not found: ${missing.join(', ')}.`,
-            hint: 'Please verify the course offering IDs, or create the offerings first.',
-        };
+export const getCurriculumCourses = handler(async (req, res) => {
+  const major = String(req.query.major || '');
+  const semester = Number(req.query.semester);
+  requireRule(MAJORS.includes(major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
+  requireRule(Number.isInteger(semester) && semester >= 1 && semester <= 10, 'Choose a curriculum semester from 1 to 10.');
+  const courses = await Course.find({ curriculumPlacements: { $elemMatch: { semester, scope: { $in: ['Common', major] } } } })
+    .select('code name creditHours contactHours prerequisites curriculumPlacements curriculumFlags')
+    .sort({ code: 1 }).lean();
+  const term = await termById(req.query.termId);
+  const offerings = courses.length ? await CourseOffering.find({ academicTerm: term._id, course: { $in: courses.map(course => course._id) } })
+    .select('course status scheduleSlots eligibleMajors eligibleSemesters eligibleCohorts').lean() : [];
+  const byCourse = new Map(offerings.map(offering => [String(offering.course), offering]));
+  res.json({ success: true, data: courses.map(course => ({ ...course, offering: byCourse.get(String(course._id)) || null })) });
+});
+export const prepareCurriculumOfferings = handler(async (req, res) => {
+  const { termId, major } = req.body || {};
+  const semester = Number(req.body?.semester);
+  requireRule(MAJORS.includes(major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
+  requireRule(Number.isInteger(semester) && semester >= 1 && semester <= 10, 'Choose a curriculum semester from 1 to 10.');
+  const term = await termById(termId);
+  const courses = await Course.find({ curriculumPlacements: { $elemMatch: { semester, scope: { $in: ['Common', major] } } } })
+    .select('_id code curriculumPlacements').lean();
+  requireRule(courses.length > 0, semester === 8
+    ? 'The workbook identifies semester 8 for bachelor projects but provides no coded course entries to schedule.'
+    : `No official curriculum courses are loaded for ${major} semester ${semester}. Import the workbook curriculum into the course catalog first.`, 409,
+  'Use the official curriculum import; it stores course codes and contact hours without creating invented days, times or rooms.');
+  const existing = new Set((await CourseOffering.find({ academicTerm: term._id, course: { $in: courses.map(course => course._id) } }).select('course').lean())
+    .map(offering => String(offering.course)));
+  const results = await Promise.all(courses.map(async course => {
+    const cohortMap = new Map();
+    for (const placement of course.curriculumPlacements) {
+      const placementMajors = placement.scope === 'Common' ? MAJORS : [placement.scope];
+      for (const placementMajor of placementMajors) cohortMap.set(`${placementMajor}:${placement.semester}`, { major: placementMajor, semester: placement.semester });
     }
-
-    const otherTerm = found
-        .filter(offering => !offering.academicTerm || offering.academicTerm.toString() !== termId)
-        .map(offering => offering._id.toString());
-    if (otherTerm.length > 0) {
-        return {
-            status: 400,
-            message: `Course offering(s) ${otherTerm.join(', ')} do not belong to the template's academic term.`,
-            hint: 'A schedule template can only contain course offerings from its own academic term.',
-        };
-    }
-
-    return null;
-};
-
-// Describes why a populated template offering cannot be trusted for the term, or returns null when it is sound.
-const templateEntryProblem = (entry, termId) => {
-    const offering = entry.courseOffering;
-    if (!offering) {
-        return `template offering ${entry._id} has a missing CourseOffering reference`;
-    }
-    if (!offering.academicTerm || offering.academicTerm.toString() !== termId) {
-        return `offering ${offering._id} does not belong to academic term ${termId}`;
-    }
-    if (!offering.course) {
-        return `offering ${offering._id} has a missing Course reference`;
-    }
-    return null;
-};
-
-// Loads the template of an assignment with its populated offerings and verifies that all of it belongs
-// to the term. Returns a problem description instead when the stored data is inconsistent, so the
-// student-facing views never show a partial schedule.
-const loadAssignedTemplate = async (assignment, termId) => {
-    const template = await ScheduleTemplate.findById(assignment.template);
-    if (!template) {
-        return { problem: 'Assigned schedule template is missing from the database.' };
-    }
-    if (!template.academicTerm || template.academicTerm.toString() !== termId) {
-        return { problem: `Assigned template ${template._id} does not belong to academic term ${termId} of assignment ${assignment._id}.` };
-    }
-
-    const entries = await ScheduleTemplateOffering.find({ template: template._id })
-        .sort({ _id: 1 })
-        .populate({
-            path: 'courseOffering',
-            populate: { path: 'course' }
-        });
-
-    for (const entry of entries) {
-        const problem = templateEntryProblem(entry, termId);
-        if (problem) {
-            return { problem: `Assigned template ${template._id} cannot be shown: ${problem}.` };
-        }
-    }
-
-    return { template, entries };
-};
-
-export const createTemplate = async (req, res) => {
+    const eligibleCohorts = [...cohortMap.values()];
     try {
-        const { name, description, academicTerm, offerings } = req.body ?? {};
-
-        // 1. Validation
-        if (!name || !academicTerm || !offerings || !Array.isArray(offerings)) {
-            return res.status(400).json({
-                message: 'Missing required fields: name, academicTerm, and offerings array are required.',
-                hint: 'Ensure you are sending a valid JSON body with all required fields.',
-            });
-        }
-
-        if (typeof name !== 'string' || name.trim().length === 0) {
-            return res.status(400).json({
-                message: 'The name must be a non-empty text string.',
-                hint: 'Please provide a valid name for the schedule template.',
-            });
-        }
-
-        if (description !== undefined && description !== null && typeof description !== 'string') {
-            return res.status(400).json({
-                message: 'The description field must be a string.',
-                hint: 'Send the template description as text, or leave it out.',
-            });
-        }
-
-        if (offerings.length === 0) {
-            return res.status(400).json({
-                message: 'The offerings array cannot be empty.',
-                hint: 'Please provide at least one course offering ID.',
-            });
-        }
-
-        if (!mongoose.isValidObjectId(academicTerm)) {
-            return res.status(400).json({
-                message: 'The provided academicTerm ID is not a valid MongoDB ObjectId.',
-                hint: 'Verify the academic term ID you are using.',
-            });
-        }
-
-        // Validate every offering ID and normalize them to strings
-        const normalizedOfferings = [];
-        for (const offId of offerings) {
-            if (!mongoose.isValidObjectId(offId)) {
-                return res.status(400).json({
-                    message: `The offering ID '${offId}' is not a valid MongoDB ObjectId.`,
-                    hint: 'Please verify all course offering IDs in the offerings array.',
-                });
-            }
-            normalizedOfferings.push(offId.toString());
-        }
-
-        // Check for duplicate ObjectIds in the offerings array
-        const uniqueOfferings = [...new Set(normalizedOfferings)];
-        if (uniqueOfferings.length !== normalizedOfferings.length) {
-            return res.status(400).json({
-                message: 'The offerings array contains duplicate course offering IDs.',
-                hint: 'Please remove duplicate IDs from the list before submitting.',
-            });
-        }
-
-        // 2. Resolve Academic Term and Course Offerings
-        const term = await AcademicTerm.findById(academicTerm);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please choose an existing academic term for the template.',
-            });
-        }
-
-        const offeringsProblem = await findOfferingsProblem(uniqueOfferings, term._id.toString());
-        if (offeringsProblem) {
-            return res.status(offeringsProblem.status).json({
-                message: offeringsProblem.message,
-                hint: offeringsProblem.hint,
-            });
-        }
-
-        // 3. Create Schedule Template
-        const template = await ScheduleTemplate.create({
-            name,
-            description,
-            academicTerm: term._id,
-        });
-
-        try {
-            // 4. Create Template Offerings using insertMany
-            const offeringDocs = uniqueOfferings.map(offId => ({
-                template: template._id,
-                courseOffering: offId
-            }));
-
-            await ScheduleTemplateOffering.insertMany(offeringDocs);
-
-            res.status(201).json({
-                message: 'Schedule template created successfully.',
-                template: {
-                    _id: template._id,
-                    name: template.name,
-                    academicTerm: template.academicTerm,
-                    offeringsCount: uniqueOfferings.length
-                }
-            });
-        } catch (offError) {
-            // Correction: Manual Rollback Order
-            // 1. Delete any offerings that might have been partially created
-            await ScheduleTemplateOffering.deleteMany({ template: template._id });
-            // 2. Delete the template itself
-            await ScheduleTemplate.deleteOne({ _id: template._id });
-
-            if (offError.code === 11000) {
-                return res.status(400).json({
-                    message: 'One or more of the course offerings are already linked to this template.',
-                    hint: 'Check for duplicate course offerings in the request.',
-                });
-            }
-            throw offError;
-        }
-
+      const offering = await CourseOffering.findOneAndUpdate(
+        { course: course._id, academicTerm: term._id },
+        { $setOnInsert: { status: 'Draft', notes: 'Draft offering prepared from the official curriculum. Add verified capacity and actual timetable slots before opening.' },
+          $addToSet: { eligibleCohorts: { $each: eligibleCohorts } } },
+        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      );
+      return { course: course.code, created: !existing.has(String(course._id)), status: offering.status };
     } catch (error) {
-        // Check for compound index duplicate key error (name + academicTerm)
-        if (error.code === 11000) {
-            return res.status(400).json({
-                message: 'A schedule template with this name already exists for the selected academic term.',
-                hint: 'Please provide a different name for the template within this term.',
-            });
-        }
-        serverError(res, error, 'create the schedule template');
+      if (error.code !== 11000) throw error;
+      const offering = await CourseOffering.findOne({ course: course._id, academicTerm: term._id }).select('status').lean();
+      return { course: course.code, created: false, status: offering?.status || 'Existing' };
     }
-};
+  }));
+  res.status(201).json({ success: true, data: { term: term.name, major, semester, courses: results, createdCount: results.filter(result => result.created).length } });
+});
+export const getSchedulingMajors = handler(async (_req, res) => {
+  res.json({ success: true, data: MAJORS });
+});
+export const listTemplates = handler(async (req, res) => {
+  const term = await termById(req.query.termId);
+  const templates = await ScheduleTemplate.find({ academicTerm: term._id }).sort({ major: 1, semester: 1, groupNumber: 1 }).lean();
+  const entries = await ScheduleTemplateOffering.find({ template: { $in: templates.map(t => t._id) } }).lean();
+  const offeringIds = [...new Set(entries.map(entry => String(entry.courseOffering)).filter(value => /^[a-f\d]{24}$/i.test(value)))];
+  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course').lean() : [];
+  const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));
+  const assignmentCounts = templates.length ? await StudentSchedule.aggregate([
+    { $match: { template: { $in: templates.map(t => t._id) } } },
+    { $group: { _id: '$template', count: { $sum: 1 } } },
+  ]) : [];
+  const assignedByTemplate = new Map(assignmentCounts.map(item => [String(item._id), item.count]));
+  const data = await Promise.all(templates.map(async t => {
+    const templateEntries = entries.filter(e => String(e.template) === String(t._id));
+    const validation = await templateValidationFromLoaded(t, templateEntries, offeringsById);
+    return { ...t, ...validation,
+      assignedCount: assignedByTemplate.get(String(t._id)) || 0,
+      offerings: templateEntries,
+    };
+  }));
+  res.json({ success: true, data });
+});
+export const getTemplate = handler(async (req, res) => {
+  objectId(req.params.id, 'schedule');
+  const template = await ScheduleTemplate.findById(req.params.id).lean();
+  requireRule(template, 'Schedule not found.', 404, 'Return to the schedule list and choose an available schedule.');
+  const entries = await ScheduleTemplateOffering.find({ template: template._id }).lean();
+  const [offerings, assignedCount] = await Promise.all([
+    CourseOffering.find({ _id: { $in: entries.map(entry => entry.courseOffering) } }).populate('course').lean(),
+    StudentSchedule.countDocuments({ template: template._id }),
+  ]);
+  const byId = new Map(offerings.map(offering => [String(offering._id), offering]));
+  res.json({ success: true, data: { ...template, assignedCount,
+    offerings: entries.map(entry => ({ ...entry, offering: byId.get(String(entry.courseOffering)) || null })),
+  } });
+});
+export const searchSchedulingStudents = handler(async (req, res) => {
+  if (req.query.termId) await termById(req.query.termId);
+  const role = req.user.role;
+  const requestedType = String(req.query.type || '').trim();
+  requireRule(!requestedType || ['Normal', 'Advising'].includes(requestedType), 'Choose Normal or Advising students.');
+  let type = requestedType;
+  if (role === 'ADVISOR') type = 'Advising';
 
-export const updateTemplate = async (req, res) => {
-    const { id } = req.params;
-    const { name, description, offerings } = req.body ?? {};
+  const filter = {};
+  if (type) filter.type = type;
+  else if (['COORDINATOR', 'ADMINISTRATOR'].includes(role)) filter.type = { $in: ['Normal', 'Advising'] };
+  else throw new SchedulingError(403, 'Only staff can search student schedules.');
 
-    try {
-        // 1. Initial Validation
-        if (!mongoose.isValidObjectId(id)) {
-            return res.status(400).json({
-                message: 'The provided template ID is not a valid MongoDB ObjectId.',
-                hint: 'Please verify the ID of the template you are trying to update.',
-            });
-        }
-
-        if (name === undefined && description === undefined && offerings === undefined) {
-            return res.status(400).json({
-                message: 'No update fields provided.',
-                hint: 'Please provide at least one field to update: name, description, or offerings.',
-            });
-        }
-
-        // Validate name if provided
-        if (name !== undefined) {
-            if (typeof name !== 'string') {
-                return res.status(400).json({
-                    message: 'The name field must be a string.',
-                    hint: 'Ensure you are sending the template name as a text string.',
-                });
-            }
-            if (name.trim().length === 0) {
-                return res.status(400).json({
-                    message: 'The name cannot be empty or consist only of whitespace.',
-                    hint: 'Please provide a valid name for the schedule template.',
-                });
-            }
-        }
-
-        if (description !== undefined && description !== null && typeof description !== 'string') {
-            return res.status(400).json({
-                message: 'The description field must be a string.',
-                hint: 'Send the template description as text, or leave it out.',
-            });
-        }
-
-        // Validate offerings if provided
-        let normalizedOfferings = [];
-        if (offerings !== undefined) {
-            if (!Array.isArray(offerings)) {
-                return res.status(400).json({
-                    message: 'The offerings field must be an array.',
-                    hint: 'Ensure you are sending a valid array of course offering IDs.',
-                });
-            }
-            if (offerings.length === 0) {
-                return res.status(400).json({
-                    message: 'The offerings array cannot be empty.',
-                    hint: 'A schedule template must contain at least one course offering.',
-                });
-            }
-
-            for (const offId of offerings) {
-                if (!mongoose.isValidObjectId(offId)) {
-                    return res.status(400).json({
-                        message: `The offering ID '${offId}' is not a valid MongoDB ObjectId.`,
-                        hint: 'Please verify all course offering IDs in the offerings array.',
-                    });
-                }
-                normalizedOfferings.push(offId.toString());
-            }
-
-            const uniqueOfferings = [...new Set(normalizedOfferings)];
-            if (uniqueOfferings.length !== normalizedOfferings.length) {
-                return res.status(400).json({
-                    message: 'The offerings array contains duplicate course offering IDs.',
-                    hint: 'Please remove duplicate IDs from the list before submitting.',
-                });
-            }
-            normalizedOfferings = uniqueOfferings;
-        }
-
-        // 2. Snapshot State
-        const originalTemplate = await ScheduleTemplate.findById(id);
-        if (!originalTemplate) {
-            return res.status(404).json({
-                message: 'Schedule template not found.',
-                hint: 'Verify that the template ID is correct and has not been deleted.',
-            });
-        }
-
-        // The new offerings must exist and belong to the template's own academic term
-        if (offerings !== undefined) {
-            const offeringsProblem = await findOfferingsProblem(normalizedOfferings, originalTemplate.academicTerm.toString());
-            if (offeringsProblem) {
-                return res.status(offeringsProblem.status).json({
-                    message: offeringsProblem.message,
-                    hint: offeringsProblem.hint,
-                });
-            }
-        }
-
-        const originalName = originalTemplate.name;
-        const originalDescription = originalTemplate.description;
-        const originalOfferings = await ScheduleTemplateOffering.find({ template: id });
-
-        try {
-            // 3. Execution
-            const updateFields = {};
-            if (name !== undefined) updateFields.name = name;
-            if (description !== undefined) updateFields.description = description;
-
-            // Update metadata if necessary
-            if (Object.keys(updateFields).length > 0) {
-                await ScheduleTemplate.findByIdAndUpdate(id, updateFields, { runValidators: true });
-            }
-
-            // Update offerings if provided
-            if (offerings !== undefined) {
-                await ScheduleTemplateOffering.deleteMany({ template: id });
-                const offeringDocs = normalizedOfferings.map(offId => ({
-                    template: id,
-                    courseOffering: offId
-                }));
-                await ScheduleTemplateOffering.insertMany(offeringDocs);
-            }
-
-            const updatedTemplate = await ScheduleTemplate.findById(id);
-            const currentOfferingsCount = await ScheduleTemplateOffering.countDocuments({ template: id });
-
-            res.status(200).json({
-                message: 'Schedule template updated successfully.',
-                template: {
-                    _id: updatedTemplate._id,
-                    name: updatedTemplate.name,
-                    academicTerm: updatedTemplate.academicTerm,
-                    offeringsCount: currentOfferingsCount
-                }
-            });
-
-        } catch (error) {
-            // 4. Rollback
-            console.error(`Update failed for template ${id}. Starting rollback...`);
-            try {
-                // Restore Metadata
-                await ScheduleTemplate.findByIdAndUpdate(id, {
-                    name: originalName,
-                    description: originalDescription
-                });
-
-                // Restore Offerings if they were being modified
-                if (offerings !== undefined) {
-                    await ScheduleTemplateOffering.deleteMany({ template: id });
-                    if (originalOfferings.length > 0) {
-                        const restoreDocs = originalOfferings.map(off => ({
-                            template: off.template,
-                            courseOffering: off.courseOffering
-                        }));
-                        await ScheduleTemplateOffering.insertMany(restoreDocs);
-                    }
-                }
-            } catch (rollbackError) {
-                console.error(`CRITICAL: Rollback failed for template ${id}. Original Error: ${error.message}. Rollback Error: ${rollbackError.message}`);
-            }
-
-            // Handle duplicate name error
-            if (error.code === 11000) {
-                return res.status(400).json({
-                    message: 'A schedule template with this name already exists for the selected academic term.',
-                    hint: 'Please provide a different name for the template within this term.',
-                });
-            }
-            throw error;
-        }
-
-    } catch (error) {
-        serverError(res, error, 'update the schedule template');
+  let assignmentTemplate = null;
+  if (req.query.templateId) {
+    requireRule(role === 'COORDINATOR', 'Only Coordinators can use template assignment filters.', 403);
+    objectId(req.query.templateId, 'template');
+    const template = await ScheduleTemplate.findById(req.query.templateId).lean();
+    requireRule(template, 'Template not found.', 404);
+    assignmentTemplate = template;
+    filter.type = 'Normal';
+    filter.major = template.major;
+    filter.semester = template.semester;
+    filter.active = true;
+    filter.accountStatus = 'ACTIVE';
+  }
+  const q = String(req.query.q || '').trim();
+  if (q) {
+    const matcher = new RegExp(escapeRegex(q), 'i');
+    if (req.query.templateId || req.query.searchBy === 'studentId') filter.studentId = matcher;
+    else filter.$or = [{ studentId: matcher }, { fullName: matcher }, { email: matcher }];
+  }
+  const students = await Student.find(filter).sort({ fullName: 1, studentId: 1 }).limit(20).select('studentId fullName email major semester type active accountStatus').lean();
+  let assignmentFeedback = null;
+  if (assignmentTemplate && q && !students.length) {
+    const excluded = await Student.findOne({ studentId: q }).select('type major semester active accountStatus').lean();
+    assignmentFeedback = excluded ? assignmentIssue(excluded, assignmentTemplate) : { message: 'No student has this ID.', hint: 'Check the complete student ID and try again.' };
+  }
+  let assignments = new Map();
+  if (req.query.termId && students.length) {
+    const records = await StudentSchedule.find({ academicTerm: req.query.termId, student: { $in: students.map(student => student._id) } }).select('student template groupNumber status').lean();
+    assignments = new Map(records.map(record => [String(record.student), { templateId: record.template, groupNumber: record.groupNumber, status: record.status }]));
+  }
+  res.json({ success: true, data: { assignmentFeedback, students: students.map(student => ({
+    id: student._id, studentId: student.studentId, fullName: student.fullName, email: student.email,
+    major: student.major, semester: student.semester, type: student.type,
+    active: student.active, accountStatus: student.accountStatus,
+    assignment: assignments.get(String(student._id)) || null,
+  })) } });
+});
+export const createTemplate = handler(async (req, res) => {
+  const fields = templateFields(req.body); const term = await termById(req.body.academicTerm);
+  const template = await transaction(async session => {
+    const draft = { ...fields, academicTerm: term._id };
+    const courses = await templateCourses(draft, req.body.offerings, session);
+    await assertCoversCurriculumCourses(draft, courses, session);
+    await assertSameCohortCourseSet(draft, courses, session);
+    const [created] = await ScheduleTemplate.create([draft], { session });
+    await ScheduleTemplateOffering.insertMany(req.body.offerings.map(e => ({ template: created._id, courseOffering: e.courseOffering, slotIds: e.slotIds })), { session });
+    return created;
+  });
+  res.status(201).json({ success: true, data: template });
+});
+export const updateTemplate = handler(async (req, res) => {
+  objectId(req.params.id, 'template'); const fields = templateFields(req.body);
+  const updated = await transaction(async session => {
+    const template = await ScheduleTemplate.findById(req.params.id).session(session);
+    requireRule(template, 'Template not found.', 404);
+    requireRule(Number.isInteger(req.body.revision) && req.body.revision === template.revision, 'This template changed. Reload it before saving.', 409);
+    Object.assign(template, fields); template.revision += 1;
+    const courses = await templateCourses(template, req.body.offerings, session);
+    await assertCoversCurriculumCourses(template, courses, session);
+    await assertSameCohortCourseSet(template, courses, session, template._id);
+    await template.save({ session });
+    await ScheduleTemplateOffering.deleteMany({ template: template._id }, { session });
+    await ScheduleTemplateOffering.insertMany(req.body.offerings.map(e => ({ template: template._id, courseOffering: e.courseOffering, slotIds: e.slotIds })), { session });
+    return template;
+  });
+  res.json({ success: true, data: updated });
+});
+// Seat updates and assignment changes share a transaction. Competing final-seat
+// requests write the same offering, causing a conflict and a fresh validation.
+async function moveSeats(oldCourses, newCourses, session) {
+  const ids = [...new Set([...oldCourses, ...newCourses].map(c => String(c.offeringId)))].sort();
+  for (const id of ids) {
+    const offering = await CourseOffering.findById(id).session(session);
+    requireRule(offering, 'An assigned offering is missing. Contact the administrator.', 409);
+    const oldCourse = oldCourses.find(c => String(c.offeringId) === id), newCourse = newCourses.find(c => String(c.offeringId) === id);
+    const count = (offering.enrolledCount || 0) + Number(Boolean(newCourse)) - Number(Boolean(oldCourse));
+    requireRule(count >= 0 && count <= offering.capacity, 'The course has no remaining capacity or its counts need reconciliation.', 409);
+    offering.enrolledCount = count;
+    for (const slot of offering.scheduleSlots) {
+      const used = c => c?.slots.some(s => String(s.slotId) === String(slot._id)) ? 1 : 0;
+      const next = (slot.enrolledCount || 0) + used(newCourse) - used(oldCourse);
+      requireRule(next >= 0 && next <= slot.capacity, `No available seat in ${slot.type} group ${slot.group}, or its counts need reconciliation.`, 409);
+      slot.enrolledCount = next;
     }
-};
-
-export const assignStudent = async (req, res) => {
-    try {
-        let { studentId, templateId, academicTermId } = req.body ?? {};
-
-        // 1. Validation
-        if (typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required.',
-                hint: 'Please provide the student ID as a non-empty string (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!mongoose.isValidObjectId(templateId)) {
-            return res.status(400).json({
-                message: 'The provided template ID is not a valid MongoDB ObjectId.',
-                hint: 'Please verify the schedule template ID.',
-            });
-        }
-
-        if (!mongoose.isValidObjectId(academicTermId)) {
-            return res.status(400).json({
-                message: 'The provided academic term ID is not a valid MongoDB ObjectId.',
-                hint: 'Please verify the academic term ID.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Only normal students can be assigned to schedule templates.',
-                hint: 'Verify the student type before attempting assignment.',
-            });
-        }
-
-        // 3. Resolve Schedule Template
-        const template = await ScheduleTemplate.findById(templateId);
-        if (!template) {
-            return res.status(404).json({
-                message: 'Schedule template not found.',
-                hint: 'Verify that the template ID is correct.',
-            });
-        }
-
-        // 4. Resolve Academic Term
-        const term = await AcademicTerm.findById(academicTermId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the academic term ID.',
-            });
-        }
-
-        // 5. Term Consistency Check
-        if (template.academicTerm.toString() !== term._id.toString()) {
-            return res.status(400).json({
-                message: 'The selected template does not belong to the provided academic term.',
-                hint: 'Ensure the template and academic term ID match.',
-            });
-        }
-
-        // 6. Store Assignment
-        await StudentSchedule.create({
-            student: student._id,
-            template: template._id,
-            academicTerm: term._id,
-        });
-
-        res.status(201).json({
-            message: 'Student assigned to schedule template successfully.',
-            assignment: {
-                studentId: student.studentId,
-                templateId: template._id,
-                academicTermId: academicTermId,
-            }
-        });
-
-    } catch (error) {
-        if (error.code === 11000) {
-            return res.status(400).json({
-                message: 'Student is already assigned to a schedule for this academic term.',
-                hint: 'Use the reassign endpoint to change a student\'s schedule.',
-            });
-        }
-        serverError(res, error, 'assign the student to a schedule');
-    }
-};
-
-export const reassignStudent = async (req, res) => {
-    try {
-        let { studentId, templateId, academicTermId } = req.body ?? {};
-
-        // 1. Validation
-        if (typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required.',
-                hint: 'Please provide the student ID as a non-empty string (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!mongoose.isValidObjectId(templateId)) {
-            return res.status(400).json({
-                message: 'The provided template ID is not a valid MongoDB ObjectId.',
-                hint: 'Please verify the schedule template ID.',
-            });
-        }
-
-        if (!mongoose.isValidObjectId(academicTermId)) {
-            return res.status(400).json({
-                message: 'The provided academic term ID is not a valid MongoDB ObjectId.',
-                hint: 'Please verify the academic term ID.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Only normal students can be reassigned to schedule templates.',
-                hint: 'Verify the student type before attempting reassignment.',
-            });
-        }
-
-        // 3. Resolve New Schedule Template
-        const template = await ScheduleTemplate.findById(templateId);
-        if (!template) {
-            return res.status(404).json({
-                message: 'Schedule template not found.',
-                hint: 'Verify that the template ID is correct.',
-            });
-        }
-
-        // 4. Resolve Academic Term
-        const term = await AcademicTerm.findById(academicTermId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the academic term ID.',
-            });
-        }
-
-        // 5. Term Consistency Check
-        if (template.academicTerm.toString() !== term._id.toString()) {
-            return res.status(400).json({
-                message: 'The selected template does not belong to the provided academic term.',
-                hint: 'Ensure the template and academic term ID match.',
-            });
-        }
-
-        // 6. Find existing assignment
-        const existingAssignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!existingAssignment) {
-            return res.status(404).json({
-                message: 'No existing assignment found for this student in the specified term.',
-                hint: 'Use the assign endpoint to create a new assignment first.',
-            });
-        }
-
-        // 7. Update Template
-        existingAssignment.template = template._id;
-        await existingAssignment.save();
-
-        res.status(200).json({
-            message: 'Student reassigned to schedule template successfully.',
-            assignment: {
-                studentId: student.studentId,
-                templateId: template._id,
-                academicTermId: academicTermId,
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'reassign the student to a schedule');
-    }
-};
-
-export const getStudentWeeklySchedule = async (req, res) => {
-    try {
-        let { studentId } = req.params;
-        const { termId } = req.query;
-
-        // 1. Validation
-        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required in the path.',
-                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!termId || !mongoose.isValidObjectId(termId)) {
-            return res.status(400).json({
-                message: 'A valid academic term ID is required as a query parameter.',
-                hint: 'Please provide a valid MongoDB ObjectId for the term.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (isAnotherStudentsRecord(req, student)) {
-            return notOwnRecord(res);
-        }
-
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Weekly schedule is only available for normal students.',
-                hint: 'Students under advising must follow a different process.',
-            });
-        }
-
-        // 3. Resolve Academic Term
-        const term = await AcademicTerm.findById(termId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the term ID provided.',
-            });
-        }
-
-        // 4. Resolve Student's Schedule Assignment
-        const assignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!assignment) {
-            return res.status(404).json({
-                message: 'No schedule assigned for this student in the requested term.',
-                hint: 'Please contact the scheduling office to have a template assigned.',
-            });
-        }
-
-        // 5. Resolve Template and its Offerings
-        const assigned = await loadAssignedTemplate(assignment, term._id.toString());
-        if (assigned.problem) {
-            return serverError(res, new Error(assigned.problem), 'verify the weekly schedule');
-        }
-
-        // 6. Flatten and Build Weekly Schedule
-        const schedule = [];
-        for (const entry of assigned.entries) {
-            const offering = entry.courseOffering;
-            const course = offering.course;
-
-            if (offering.scheduleSlots && Array.isArray(offering.scheduleSlots)) {
-                for (const slot of offering.scheduleSlots) {
-                    schedule.push({
-                        courseCode: course.code,
-                        courseName: course.name,
-                        offeringId: offering._id,
-                        day: slot.day,
-                        period: slot.period,
-                        startTime: slot.startTime,
-                        endTime: slot.endTime,
-                        location: slot.location,
-                        type: slot.type,
-                    });
-                }
-            }
-        }
-
-        // 7. Deterministic Sorting
-        const dayOrder = {
-            'Saturday': 1,
-            'Sunday': 2,
-            'Monday': 3,
-            'Tuesday': 4,
-            'Wednesday': 5,
-            'Thursday': 6
-        };
-
-        schedule.sort((a, b) => {
-            const dayDiff = (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99);
-            if (dayDiff !== 0) return dayDiff;
-
-            const periodDiff = a.period - b.period;
-            if (periodDiff !== 0) return periodDiff;
-
-            return a.courseCode.localeCompare(b.courseCode);
-        });
-
-        res.json({
-            success: true,
-            data: {
-                student: {
-                    studentId: student.studentId,
-                    fullName: student.fullName,
-                },
-                academicTerm: {
-                    termId: term._id,
-                    name: term.name,
-                },
-                schedule: schedule,
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'get the student weekly schedule');
-    }
-};
-
-export const getRegisteredCourses = async (req, res) => {
-    try {
-        let { studentId } = req.params;
-        const { termId } = req.query;
-
-        // 1. Validation
-        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required in the path.',
-                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!termId || !mongoose.isValidObjectId(termId)) {
-            return res.status(400).json({
-                message: 'A valid academic term ID is required as a query parameter.',
-                hint: 'Please provide a valid MongoDB ObjectId for the term.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (isAnotherStudentsRecord(req, student)) {
-            return notOwnRecord(res);
-        }
-
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Registered courses view is only available for normal students.',
-                hint: 'Students under advising must follow a different process.',
-            });
-        }
-
-        // 3. Resolve Academic Term
-        const term = await AcademicTerm.findById(termId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the term ID provided.',
-            });
-        }
-
-        // 4. Resolve Student's Schedule Assignment
-        const assignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!assignment) {
-            return res.status(404).json({
-                message: 'No schedule assigned for this student in the requested term.',
-                hint: 'Please contact the scheduling office to have a template assigned.',
-            });
-        }
-
-        // 5. Resolve Template Offerings
-        const assigned = await loadAssignedTemplate(assignment, term._id.toString());
-        if (assigned.problem) {
-            return serverError(res, new Error(assigned.problem), 'verify the registered courses');
-        }
-
-        // 6. Map Registered Courses (once per course, as in the processed schedule) and Calculate Credits
-        const coursesByCode = new Map();
-        for (const entry of assigned.entries) {
-            const course = entry.courseOffering.course;
-            if (!coursesByCode.has(course.code)) {
-                coursesByCode.set(course.code, {
-                    courseCode: course.code,
-                    courseName: course.name,
-                    creditHours: course.creditHours,
-                });
-            }
-        }
-
-        const registeredCourses = [...coursesByCode.values()]
-            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-        const totalCreditHours = registeredCourses
-            .reduce((total, course) => total + (course.creditHours || 0), 0);
-
-        res.json({
-            success: true,
-            data: {
-                student: {
-                    studentId: student.studentId,
-                    fullName: student.fullName,
-                },
-                academicTerm: {
-                    termId: term._id,
-                    name: term.name,
-                },
-                registeredCourses: registeredCourses,
-                totalCreditHours: totalCreditHours,
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'get registered courses');
-    }
-};
-export const getCourseDetails = async (req, res) => {
-    try {
-        let { studentId, courseCode } = req.params;
-        const { termId } = req.query;
-
-        // 1. Validation
-        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required in the path.',
-                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!courseCode || typeof courseCode !== 'string' || courseCode.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid course code is required in the path.',
-                hint: 'Please provide the course code (e.g., CS101).',
-            });
-        }
-        courseCode = courseCode.trim().toUpperCase();
-
-        if (!termId || !mongoose.isValidObjectId(termId)) {
-            return res.status(400).json({
-                message: 'A valid academic term ID is required as a query parameter.',
-                hint: 'Please provide a valid MongoDB ObjectId for the term.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (isAnotherStudentsRecord(req, student)) {
-            return notOwnRecord(res);
-        }
-
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Course details view is only available for normal students.',
-                hint: 'Students under advising must follow a different process.',
-            });
-        }
-
-        // 3. Resolve Academic Term
-        const term = await AcademicTerm.findById(termId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the term ID provided.',
-            });
-        }
-
-        // 4. Resolve Student's Schedule Assignment
-        const assignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!assignment) {
-            return res.status(404).json({
-                message: 'No schedule assigned for this student in the requested term.',
-                hint: 'Please contact the scheduling office to have a template assigned.',
-            });
-        }
-
-        // 5. Verify Registration & Find Course
-        const assigned = await loadAssignedTemplate(assignment, term._id.toString());
-        if (assigned.problem) {
-            return serverError(res, new Error(assigned.problem), 'verify the course details');
-        }
-
-        let matchedOffering = null;
-        let matchedCourse = null;
-
-        for (const entry of assigned.entries) {
-            const offering = entry.courseOffering;
-            const course = offering.course;
-
-            if (course.code.toUpperCase() === courseCode) {
-                matchedOffering = offering;
-                matchedCourse = course;
-                break; // Select the first registered offering deterministically
-            }
-        }
-
-        if (!matchedCourse) {
-            return res.status(404).json({
-                message: `Course ${courseCode} is not registered for this student in the requested term.`,
-                hint: 'Please verify the course code and academic term.',
-            });
-        }
-
-        // 6. Build Response
-        res.json({
-            success: true,
-            data: {
-                course: {
-                    code: matchedCourse.code,
-                    name: matchedCourse.name,
-                    creditHours: matchedCourse.creditHours,
-                    type: matchedCourse.type,
-                    major: matchedCourse.major,
-                    recommendedSemester: matchedCourse.recommendedSemester,
-                    offeringSeason: matchedCourse.offeringSeason,
-                    prerequisites: matchedCourse.prerequisites,
-                },
-                offering: {
-                    scheduleSlots: matchedOffering.scheduleSlots,
-                }
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'get course details');
-    }
-};
-
-// Builds the unique course-code set of a template from its populated offerings.
-// Returns a problem description instead when any entry cannot be trusted, so the
-// caller never compares against an incomplete set.
-const collectTemplateCourseCodes = (entries, termId) => {
-    const codes = new Set();
-
-    for (const entry of entries) {
-        const offering = entry.courseOffering;
-        if (!offering) {
-            return { problem: `template offering ${entry._id} has a missing CourseOffering reference` };
-        }
-
-        if (!offering.academicTerm || offering.academicTerm.toString() !== termId) {
-            return { problem: `offering ${offering._id} does not belong to academic term ${termId}` };
-        }
-
-        const course = offering.course;
-        if (!course) {
-            return { problem: `offering ${offering._id} has a missing Course reference` };
-        }
-
-        codes.add(course.code.trim().toUpperCase());
-    }
-
-    return { codes };
-};
-
-export const getSwapDestinationGroups = async (req, res) => {
-    try {
-        let { studentId } = req.params;
-        const { termId } = req.query;
-
-        // 1. Validation
-        if (!studentId || typeof studentId !== 'string' || studentId.trim().length === 0) {
-            return res.status(400).json({
-                message: 'A valid student ID is required in the path.',
-                hint: 'Please provide the student ID (e.g., XX-XXXXX).',
-            });
-        }
-        studentId = studentId.trim();
-
-        if (!termId || !mongoose.isValidObjectId(termId)) {
-            return res.status(400).json({
-                message: 'A valid academic term ID is required as a query parameter.',
-                hint: 'Please provide a valid MongoDB ObjectId for the term.',
-            });
-        }
-
-        // 2. Resolve Student
-        const student = await Student.findOne({ studentId });
-        if (isAnotherStudentsRecord(req, student)) {
-            return notOwnRecord(res);
-        }
-
-        if (!student) {
-            return res.status(404).json({
-                message: 'Student not found.',
-                hint: 'Please verify the student ID provided.',
-            });
-        }
-
-        if (student.type !== 'Normal') {
-            return res.status(400).json({
-                message: 'Whole-schedule swap destinations are only available for normal students.',
-                hint: 'Students under advising must follow a different process.',
-            });
-        }
-
-        // 3. Resolve Academic Term
-        const term = await AcademicTerm.findById(termId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please verify the term ID provided.',
-            });
-        }
-        const resolvedTermId = term._id.toString();
-
-        // 4. Resolve Student's Schedule Assignment
-        const assignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!assignment) {
-            return res.status(404).json({
-                message: 'No schedule assigned for this student in the requested term.',
-                hint: 'Please contact the scheduling office to have a template assigned.',
-            });
-        }
-
-        // 5. Resolve Current Template
-        const currentTemplate = await ScheduleTemplate.findById(assignment.template);
-        if (!currentTemplate) {
-            return serverError(res, new Error('Assigned schedule template is missing from the database.'), 'resolve the schedule template');
-        }
-
-        if (!currentTemplate.academicTerm || currentTemplate.academicTerm.toString() !== resolvedTermId) {
-            return serverError(
-                res,
-                new Error(`Assigned template ${currentTemplate._id} does not belong to academic term ${resolvedTermId} of assignment ${assignment._id}.`),
-                'verify the current schedule'
-            );
-        }
-
-        const offeringPopulation = {
-            path: 'courseOffering',
-            populate: { path: 'course' }
-        };
-
-        // 6. Build Current Course-Code Set
-        const currentEntries = await ScheduleTemplateOffering.find({ template: currentTemplate._id })
-            .sort({ _id: 1 })
-            .populate(offeringPopulation);
-
-        const current = collectTemplateCourseCodes(currentEntries, resolvedTermId);
-        if (current.problem) {
-            return serverError(
-                res,
-                new Error(`Assigned template ${currentTemplate._id} cannot be used as a swap baseline: ${current.problem}.`),
-                'verify the current schedule'
-            );
-        }
-        const currentCodes = current.codes;
-
-        // 7. Resolve Candidate Templates (same term, excluding the current one)
-        const candidates = await ScheduleTemplate.find({
-            academicTerm: term._id,
-            _id: { $ne: currentTemplate._id },
-        }).sort({ name: 1, _id: 1 });
-
-        const entriesByTemplate = new Map();
-        if (currentCodes.size > 0 && candidates.length > 0) {
-            const candidateEntries = await ScheduleTemplateOffering.find({
-                template: { $in: candidates.map(candidate => candidate._id) },
-            })
-                .sort({ _id: 1 })
-                .populate(offeringPopulation);
-
-            for (const entry of candidateEntries) {
-                const key = entry.template.toString();
-                if (!entriesByTemplate.has(key)) {
-                    entriesByTemplate.set(key, []);
-                }
-                entriesByTemplate.get(key).push(entry);
-            }
-        }
-
-        // 8. Keep Only Candidates With Exactly the Same Course-Code Set
-        const eligibleDestinationGroups = [];
-        if (currentCodes.size > 0) {
-            for (const candidate of candidates) {
-                const entries = entriesByTemplate.get(candidate._id.toString()) || [];
-                const result = collectTemplateCourseCodes(entries, resolvedTermId);
-                if (result.problem) {
-                    console.warn(`Excluding template ${candidate._id} from swap destinations: ${result.problem}`);
-                    continue;
-                }
-
-                const candidateCodes = result.codes;
-                if (candidateCodes.size !== currentCodes.size) {
-                    continue;
-                }
-                if (![...candidateCodes].every(code => currentCodes.has(code))) {
-                    continue;
-                }
-
-                eligibleDestinationGroups.push({
-                    templateId: candidate._id,
-                    name: candidate.name,
-                    description: candidate.description || '',
-                    courseCodes: [...candidateCodes].sort(),
-                });
-            }
-        }
-
-        // 9. Build Response
-        res.json({
-            success: true,
-            data: {
-                student: {
-                    studentId: student.studentId,
-                    fullName: student.fullName,
-                },
-                academicTerm: {
-                    termId: term._id,
-                    name: term.name,
-                },
-                currentGroup: {
-                    templateId: currentTemplate._id,
-                    name: currentTemplate.name,
-                    courseCodes: [...currentCodes].sort(),
-                },
-                eligibleDestinationGroups: eligibleDestinationGroups,
-                count: eligibleDestinationGroups.length,
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'get swap destination groups');
-    }
-};
-
-export const getMyProcessedSchedule = async (req, res) => {
-    try {
-        const { termId } = req.query;
-
-        // 1. Authorization (the student always comes from the verified token, never from the request)
-        if (!req.user || req.user.role !== ROLES.NORMAL_STUDENT) {
-            return res.status(403).json({
-                message: 'Only normal students can view and print a processed schedule.',
-                hint: 'Sign in with your normal student account to open your schedule.',
-            });
-        }
-
-        // 2. Validation
-        if (!termId || !mongoose.isValidObjectId(termId)) {
-            return res.status(400).json({
-                message: 'A valid academic term ID is required as a query parameter.',
-                hint: 'Please choose an academic term from the list and try again.',
-            });
-        }
-
-        // 3. Resolve Student from the authenticated identity
-        const student = await Student.findById(req.user.id);
-        if (!student || student.type !== 'Normal') {
-            return res.status(403).json({
-                message: 'Your account is not linked to a normal student record.',
-                hint: 'Please contact the scheduling office to have your student record corrected.',
-            });
-        }
-
-        // 4. Resolve Academic Term
-        const term = await AcademicTerm.findById(termId);
-        if (!term) {
-            return res.status(404).json({
-                message: 'Academic term not found.',
-                hint: 'Please choose an academic term from the list and try again.',
-            });
-        }
-        const resolvedTermId = term._id.toString();
-
-        // 5. Resolve Student's Schedule Assignment
-        const assignment = await StudentSchedule.findOne({
-            student: student._id,
-            academicTerm: term._id,
-        });
-
-        if (!assignment) {
-            return res.status(404).json({
-                message: 'No schedule is assigned to you for the selected term.',
-                hint: 'Please contact the scheduling office to have a template assigned.',
-            });
-        }
-
-        // 6. Resolve Assigned Template
-        const template = await ScheduleTemplate.findById(assignment.template);
-        if (!template) {
-            return serverError(res, new Error('Assigned schedule template is missing from the database.'), 'resolve the schedule template');
-        }
-
-        if (!template.academicTerm || template.academicTerm.toString() !== resolvedTermId) {
-            return serverError(
-                res,
-                new Error(`Assigned template ${template._id} does not belong to academic term ${resolvedTermId} of assignment ${assignment._id}.`),
-                'verify the processed schedule'
-            );
-        }
-
-        // 7. Resolve Template Offerings
-        const templateOfferings = await ScheduleTemplateOffering.find({ template: template._id })
-            .sort({ _id: 1 })
-            .populate({
-                path: 'courseOffering',
-                populate: { path: 'course' }
-            });
-
-        // 8. Build Registered Courses (once per course) and Flatten Schedule Slots
-        const coursesByCode = new Map();
-        const schedule = [];
-
-        for (const entry of templateOfferings) {
-            const offering = entry.courseOffering;
-            let problem = null;
-            if (!offering) {
-                problem = `template offering ${entry._id} has a missing CourseOffering reference`;
-            } else if (!offering.academicTerm || offering.academicTerm.toString() !== resolvedTermId) {
-                problem = `offering ${offering._id} does not belong to academic term ${resolvedTermId}`;
-            } else if (!offering.course) {
-                problem = `offering ${offering._id} has a missing Course reference`;
-            }
-
-            if (problem) {
-                return serverError(
-                    res,
-                    new Error(`Assigned template ${template._id} cannot be printed: ${problem}.`),
-                    'verify the processed schedule'
-                );
-            }
-
-            const course = offering.course;
-            if (!coursesByCode.has(course.code)) {
-                coursesByCode.set(course.code, {
-                    courseCode: course.code,
-                    courseName: course.name,
-                    creditHours: course.creditHours,
-                });
-            }
-
-            if (offering.scheduleSlots && Array.isArray(offering.scheduleSlots)) {
-                for (const slot of offering.scheduleSlots) {
-                    schedule.push({
-                        courseCode: course.code,
-                        courseName: course.name,
-                        offeringId: offering._id,
-                        day: slot.day,
-                        period: slot.period,
-                        startTime: slot.startTime,
-                        endTime: slot.endTime,
-                        location: slot.location,
-                        type: slot.type,
-                    });
-                }
-            }
-        }
-
-        const registeredCourses = [...coursesByCode.values()]
-            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-        const totalCreditHours = registeredCourses
-            .reduce((total, course) => total + (course.creditHours || 0), 0);
-
-        // 9. Deterministic Sorting (same order as the weekly schedule view)
-        const dayOrder = {
-            'Saturday': 1,
-            'Sunday': 2,
-            'Monday': 3,
-            'Tuesday': 4,
-            'Wednesday': 5,
-            'Thursday': 6
-        };
-
-        schedule.sort((a, b) => {
-            const dayDiff = (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99);
-            if (dayDiff !== 0) return dayDiff;
-
-            const periodDiff = a.period - b.period;
-            if (periodDiff !== 0) return periodDiff;
-
-            return a.courseCode.localeCompare(b.courseCode);
-        });
-
-        // 10. Build Response
-        res.json({
-            success: true,
-            data: {
-                student: {
-                    studentId: student.studentId,
-                    fullName: student.fullName,
-                    major: student.major,
-                    semester: student.semester,
-                },
-                academicTerm: {
-                    termId: term._id,
-                    name: term.name,
-                },
-                group: {
-                    templateId: template._id,
-                    name: template.name,
-                },
-                registeredCourses: registeredCourses,
-                totalCreditHours: totalCreditHours,
-                schedule: schedule,
-            }
-        });
-
-    } catch (error) {
-        serverError(res, error, 'get your processed schedule');
-    }
-};
+    offering.markModified('scheduleSlots'); await offering.save({ session });
+  }
+}
+const assign = reassign => handler(async (req, res) => {
+  const { studentId, templateId, academicTermId } = req.body || {};
+  requireRule(typeof studentId === 'string' && studentId.trim(), 'Enter a student ID.');
+  objectId(templateId, 'template'); const term = await termById(academicTermId);
+  const result = await transaction(async session => {
+    const student = await Student.findOne({ studentId: studentId.trim() }).session(session);
+    requireRule(student, 'Student not found.', 404, 'Check the complete student ID and try again.');
+    const template = await ScheduleTemplate.findById(templateId).session(session);
+    requireRule(template && template.published && String(template.academicTerm) === String(term._id), 'Choose a published template in this term.');
+    const issue = assignmentIssue(student, template);
+    requireRule(!issue, issue?.message, 409, issue?.hint);
+    let record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id }).session(session);
+    requireRule(reassign ? Boolean(record) : !record, reassign ? 'No assignment exists. Use Assign first.' : 'An assignment already exists. Use Reassign.', 409);
+    requireRule(!record || (record.complete && record.courses.length > 0), 'The legacy assignment is incomplete, so seats cannot be moved safely.', 409,
+      'Ask the administrator to reconcile its selected slots and capacity counts first.');
+    const entries = await ScheduleTemplateOffering.find({ template: template._id }).session(session);
+    const courses = await templateCourses(template, entries, session);
+    await assertCoversCurriculumCourses(template, courses, session);
+    await moveSeats(record?.courses || [], courses, session);
+    template.revision += 1; await template.save({ session });
+    if (!record) record = new StudentSchedule({ student: student._id, academicTerm: term._id });
+    Object.assign(record, { template: template._id, groupNumber: template.groupNumber, courses, status: 'Processed', complete: true, validationIssues: [], processedAt: new Date() });
+    await record.save({ session }); return scheduleView(student, term, record);
+  });
+  res.status(reassign ? 200 : 201).json({ success: true, data: result });
+});
+export const assignStudent = assign(false);
+export const reassignStudent = assign(true);
+async function readableSchedule(req, processedOnly = false) {
+  const role = req.user.role, self = role.endsWith('_STUDENT');
+  const term = await termById(req.query.termId);
+  const student = req.params.studentId
+    ? await Student.findOne({ studentId: req.params.studentId, ...(self ? { _id: req.user.id } : {}) })
+    : await Student.findById(req.user.id);
+  requireRule(student && (!self || String(student._id) === req.user.id), self ? 'You may view only your own schedule.' : 'Student not found.', self ? 403 : 404);
+  const record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id });
+  requireRule(record, 'No schedule is available for this term.', 404, 'Choose another term or contact the scheduling office.');
+  requireRule(canViewSchedule(role, student.type, record), 'This schedule is not available for your account yet.', 403,
+    'Students can view a completed review-ready or processed schedule. Ask your advisor about its progress.');
+  requireRule(!processedOnly || record.status === 'Processed', 'Only a processed schedule can be printed.', 409);
+  if (self) { requireRule(record.courses?.length > 0, 'This assignment needs slot review before it can be displayed.', 409); assertCompleteCourses(record.courses); }
+  return { student, term, record, view: scheduleView(student, term, record) };
+}
+export const getStudentWeeklySchedule = handler(async (req, res) => res.json({ success: true, data: (await readableSchedule(req)).view }));
+export const getMySchedule = getStudentWeeklySchedule;
+export const getMyProcessedSchedule = handler(async (req, res) => res.json({ success: true, data: (await readableSchedule(req, true)).view }));
+export const getRegisteredCourses = handler(async (req, res) => {
+  const { view } = await readableSchedule(req); res.json({ success: true, data: { registeredCourses: view.registeredCourses, totalCreditHours: view.totalCreditHours } });
+});
+export const getCourseDetails = handler(async (req, res) => {
+  const { record } = await readableSchedule(req);
+  const course = record.courses.find(c => c.courseCode.toUpperCase() === String(req.params.courseCode).toUpperCase());
+  requireRule(course, 'This course is not registered in your schedule.', 404); res.json({ success: true, data: course });
+});
+export const getSwapDestinationGroups = handler(async (req, res) => {
+  const { student, term, record } = await readableSchedule(req, true);
+  requireRule(student.type === 'Normal', 'Whole-schedule groups are available only to normal students.', 403);
+  // Same term, published, and never the student's current group. The major is deliberately not part of
+  // the rule: FR34 asks only for the same term and exactly the same registered course codes.
+  const published = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
+  const candidates = published.filter(template => template.published && String(template.academicTerm) === String(term._id)
+    && String(template._id) !== String(record.template));
+  // Three queries in total, however many groups the term has: the groups, all their course
+  // selections, and all the offerings those selections point at.
+  const selections = candidates.length ? await ScheduleTemplateOffering.find({ template: { $in: candidates.map(template => template._id) } }) : [];
+  const selectionsByTemplate = new Map();
+  for (const entry of selections) {
+    const key = String(entry.template);
+    if (!selectionsByTemplate.has(key)) selectionsByTemplate.set(key, []);
+    selectionsByTemplate.get(key).push(entry);
+  }
+  const offeringIds = [...new Set(selections.map(entry => String(entry.courseOffering)).filter(value => /^[a-f\d]{24}$/i.test(value)))];
+  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course') : [];
+  const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));
+  const slotKey = list => list.flatMap(course => course.slots.map(slot => String(slot.slotId))).sort().join(',');
+  const currentSlots = slotKey(record.courses);
+  const groups = [];
+  for (const template of candidates) {
+    let courses;
+    try { courses = templateCoursesFromLoaded(template, selectionsByTemplate.get(String(template._id)) || [], offeringsById); }
+    catch (error) { if (error instanceof SchedulingError) continue; throw error; }
+    // A different group can select exactly the student's current slots (for example a group of the
+    // other major built from common courses). It stays eligible; the flag only lets the screen say so.
+    if (sameSubjects(record.courses, courses)) groups.push({ templateId: template._id, name: template.name, groupNumber: template.groupNumber,
+      sameTimetable: slotKey(courses) === currentSlots,
+      ...scheduleView(student, term, { courses, template: template._id, groupNumber: template.groupNumber, status: 'Published', complete: true }) });
+  }
+  res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length,
+    academicTerm: { termId: term._id, name: term.name }, currentGroupNumber: record.groupNumber || '',
+    registeredCourseCodes: [...new Set(record.courses.map(course => course.courseCode.trim().toUpperCase()))].sort(),
+  } });
+});

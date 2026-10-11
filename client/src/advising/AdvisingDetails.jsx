@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
+import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
+import { getAcademicTerms } from '../api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
-import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updateMyPreferences } from './api.js';
+import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
+import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -13,7 +16,10 @@ const tabs = [
   { id: 'preferences', label: 'Scheduling preferences' }, // FR57-58
 ];
 // An advising student sees their own record (FR54-57), not the advisor overview (FR53, FR61).
-const selfTabs = tabs.filter((tab) => tab.id !== 'overview');
+const selfTabs = [...tabs.filter((tab) => tab.id !== 'overview'),
+  { id: 'scheduling', label: 'Scheduling' },
+  { id: 'wallet', label: 'Wallet' },
+];
 
 function StatePanel({ icon, title, text, action, role = 'status' }) {
   return <div className="empty-state" role={role}>{icon}<b>{title}</b><span>{text}</span>{action}</div>;
@@ -271,32 +277,7 @@ function AcademicHistory({ student }) {
         </div>
       </div>
 
-      <div className="advisor-panel" style={{ marginBottom: 19 }}>
-        <div className="advisor-panel-head">
-          <div>
-            <h3>Current courses</h3>
-          </div>
-          <span className="member-count">{current.length} {current.length === 1 ? 'COURSE' : 'COURSES'}</span>
-        </div>
-        <div className="student-table-wrap">
-          {current.length === 0 ? (
-            <StatePanel icon={<BookOpen size={22}/>} title="No current courses" text="This student is not currently enrolled in any courses."/>
-          ) : (
-            <table className="student-table">
-              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th></tr></thead>
-              <tbody>
-                {current.map((course, idx) => (
-                  <tr key={course._id || idx} style={{ cursor: 'default' }}>
-                    <td><span className="date-label">{course.courseCode}</span></td>
-                    <td><b>{course.courseName}</b></td>
-                    <td>{course.creditHours}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
+      <RegisteredCourses courses={current}/>
 
       <div className="advisor-panel">
         <div className="advisor-panel-head">
@@ -322,6 +303,170 @@ function AcademicHistory({ student }) {
                   </tr>
                 ))}
               </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+const CAMPUS_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+
+const GUC_TIME_SLOTS = [
+  { label: '08:15 (1st Period Start)', value: '08:15' },
+  { label: '09:45 (1st Period End)', value: '09:45' },
+  { label: '10:00 (2nd Period Start)', value: '10:00' },
+  { label: '11:30 (2nd Period End)', value: '11:30' },
+  { label: '11:45 (3rd Period Start)', value: '11:45' },
+  { label: '13:15 (3rd Period End)', value: '13:15' },
+  { label: '13:45 (4th Period Start)', value: '13:45' },
+  { label: '15:15 (4th Period End)', value: '15:15' },
+  { label: '15:45 (5th Period Start)', value: '15:45' },
+  { label: '17:15 (5th Period End)', value: '17:15' },
+];
+
+function PreferenceValueInput({ category, value, onChange, availableGroups = [] }) {
+  // 1. Days of the week dropdown
+  if (['Preferred Day', 'Avoided Day', 'Day Off'].includes(category)) {
+    return (
+      <select
+        className="filter-select"
+        style={{ flex: 1 }}
+        value={CAMPUS_DAYS.includes(value) ? value : ''}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="" disabled>Select a day...</option>
+        {CAMPUS_DAYS.map((day) => (
+          <option key={day} value={day}>{day}</option>
+        ))}
+      </select>
+    );
+  }
+
+  // 2. Tutorial Groups dropdown
+  if (category === 'Preferred Group') {
+    const groups = availableGroups.length > 0
+      ? availableGroups
+      : ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'];
+    return (
+      <select
+        className="filter-select"
+        style={{ flex: 1 }}
+        value={groups.includes(value) ? value : ''}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="" disabled>Select tutorial group...</option>
+        {groups.map((group) => (
+          <option key={group} value={group}>{group}</option>
+        ))}
+      </select>
+    );
+  }
+
+  // 3. From Time -> To Time range selector
+  if (['Preferred Time Range', 'Avoided Time Range'].includes(category)) {
+    const parts = String(value || '').split(' - ');
+    const fromTime = parts[0] || '08:15';
+    const toTime = parts[1] || '11:30';
+
+    const handleTimeChange = (newFrom, newTo) => {
+      onChange(`${newFrom} - ${newTo}`);
+    };
+
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
+        <span style={{ fontSize: '0.85rem', opacity: 0.75 }}>From</span>
+        <input
+          type="time"
+          className="login-field"
+          style={{ margin: 0, padding: '6px 10px', flex: 1 }}
+          value={fromTime}
+          onChange={(e) => handleTimeChange(e.target.value, toTime)}
+        />
+        <span style={{ fontSize: '0.85rem', opacity: 0.75 }}>To</span>
+        <input
+          type="time"
+          className="login-field"
+          style={{ margin: 0, padding: '6px 10px', flex: 1 }}
+          value={toTime}
+          onChange={(e) => handleTimeChange(fromTime, e.target.value)}
+        />
+      </div>
+    );
+  }
+
+  // 4. Default: Free-text input for 'Note'
+  return (
+    <input
+      type="text"
+      className="login-field"
+      style={{ margin: 0, flex: 1 }}
+      placeholder="Add a note for your advisor..."
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      maxLength={200}
+    />
+  );
+}
+
+function walletAmount(amount) {
+  return Number(amount || 0).toLocaleString();
+}
+
+function Wallet() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null);
+    setError(null);
+    getMyWallet(controller.signal)
+      .then(setData)
+      .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  if (error) {
+    return <div className="directory-panel"><StatePanel role="alert" icon={<TriangleAlert size={22}/>} title={error.message} text={error.hint} action={<button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}/></div>;
+  }
+  if (!data) {
+    return <div className="directory-panel"><StatePanel icon={<LoaderCircle size={22}/>} title="Loading wallet" text="Fetching your current balance and transaction history."/></div>;
+  }
+
+  return (
+    <>
+      <div className="directory-panel" style={{ marginBottom: 19 }}>
+        <div className="drawer-body">
+          <div className="drawer-section-title">WALLET BALANCE <span>01</span></div>
+          <div className="detail-grid">
+            <div><small>CURRENT BALANCE</small><b>{walletAmount(data.balance)}</b></div>
+            <div><small>TRANSACTIONS</small><b>{data.transactions.length}</b></div>
+          </div>
+        </div>
+      </div>
+      <div className="advisor-panel">
+        <div className="advisor-panel-head">
+          <div><h3>Transaction history</h3><p>Payments appear as debits and refunds appear as credits.</p></div>
+          <span className="member-count">{data.transactions.length} {data.transactions.length === 1 ? 'ENTRY' : 'ENTRIES'}</span>
+        </div>
+        <div className="student-table-wrap">
+          {data.transactions.length === 0 ? (
+            <StatePanel icon={<WalletCards size={22}/>} title="No wallet transactions" text="Your wallet has no payment or refund transactions yet."/>
+          ) : (
+            <table className="student-table">
+              <thead><tr><th>TYPE</th><th>AMOUNT</th><th>DATE</th><th>RELATED REQUEST / PAYMENT</th><th>RESULTING BALANCE</th></tr></thead>
+              <tbody>{data.transactions.map((transaction) => (
+                <tr key={transaction.id} style={{ cursor: 'default' }}>
+                  <td><span className={transaction.direction === 'CREDIT' ? 'workflow-label green' : 'account-label inactive'}><i/>{transaction.direction === 'CREDIT' ? 'Credit' : 'Debit'}</span></td>
+                  <td><b>{transaction.direction === 'CREDIT' ? '+' : '−'}{walletAmount(transaction.amount)}</b></td>
+                  <td><span className="table-muted">{dateLabel(transaction.date)}</span></td>
+                  <td><b>{transaction.related.type}</b><br/><span className="table-muted">{transaction.related.reference}</span></td>
+                  <td>{walletAmount(transaction.balanceAfter)}</td>
+                </tr>
+              ))}</tbody>
             </table>
           )}
         </div>
@@ -677,12 +822,14 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, onPreferencesSaved }) {
+  if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={self ? 'me' : student._id}/>;
   if (tab.id === 'preferences') return self
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
+  if (tab.id === 'wallet' && self) return <Wallet/>;
 
   return (
     <div className="directory-panel">
@@ -698,19 +845,26 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [tabId, setTabId] = useState(self ? 'history' : 'overview');
+  const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
   const pageTabs = self ? selfTabs : tabs;
+  useEffect(() => {
+    if (!self) return;
+    let current = true;
+    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); } }).catch(failure => { if (current) setTermsError(failure.message); });
+    return () => { current = false; };
+  }, [self, attempt]);
 
   useEffect(() => {
     const controller = new AbortController();
     setStudent(null);
     setError(null);
-    getAdvisingStudent(recordId, controller.signal)
+    getAdvisingStudent(recordId, controller.signal, self ? termId : undefined)
       .then((data) => setStudent(data.student))
       .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
     return () => controller.abort();
-  }, [recordId, attempt]);
+  }, [recordId, attempt, self, termId]);
 
   useEffect(() => { if (!self) top.current?.scrollIntoView({ block: 'start' }); }, [self, studentId]);
 
@@ -743,6 +897,8 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>
+          {self && tabId === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
         </>
       )}
