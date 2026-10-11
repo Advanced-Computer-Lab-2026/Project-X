@@ -1,10 +1,11 @@
 import mongoose from 'mongoose';
+import { MAJORS } from './Student.js';
 
 const scheduleTemplateSchema = new mongoose.Schema(
     {
         name: { type: String, required: true, trim: true },
         description: { type: String, trim: true },
-        major: { type: String, enum: ['CS', 'DMET'] },
+        major: { type: String, enum: MAJORS },
         semester: { type: Number, min: 1, max: 12 },
         groupNumber: { type: String, trim: true },
         published: { type: Boolean, default: false },

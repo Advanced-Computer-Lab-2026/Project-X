@@ -4,6 +4,7 @@
 .scheduling-workspace .filter-select { height:auto;min-height:38px; }
 .scheduling-workspace input:not([type=checkbox]),.scheduling-workspace select { background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px;max-width:100%; }
 .scheduling-workspace .schedule-editor,.scheduling-workspace .schedule-block { padding:18px;margin:18px 0; }
+.scheduling-workspace .schedule-help { margin:0;color:var(--muted);font-size:11px;line-height:1.5; }
 .scheduling-workspace fieldset { min-width:0;border:0;padding:0; }
 .scheduling-workspace .schedule-offering { border:1px solid var(--line);border-radius:8px;margin:14px 0;padding:12px; }
 .scheduling-workspace .schedule-offering label { max-width:100%; }
@@ -26,6 +27,7 @@
 .schedule-page .schedule-summary .detail-grid { grid-template-columns:repeat(3,1fr); }
 .schedule-page .schedule-block { margin-bottom:19px; }
 .schedule-page .schedule-table { min-width:520px; }
+.schedule-page .schedule-component-table { min-width:460px; }
 .schedule-page .schedule-table td { height:40px; }
 /* Rows here are read-only, unlike the clickable directory rows. */
 .schedule-page .schedule-table tbody tr,.schedule-page .schedule-table tbody tr:hover { background:transparent;cursor:default; }
@@ -90,6 +92,12 @@
 .schedule-manager .student-table { min-width:560px; }
 .schedule-manager .student-table td { height:44px; }
 .schedule-manager .student-table tbody tr { cursor:default; }
+.schedule-manager .blocker-label { display:block;margin-top:5px; }
+.scheduling-workspace .schedule-student-results { display:grid;gap:8px;margin:12px 0; }
+.scheduling-workspace .schedule-student-option { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer; }
+.scheduling-workspace .schedule-student-option.selected { border-color:var(--teal);box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 18%,transparent); }
+.scheduling-workspace .schedule-student-option b,.scheduling-workspace .schedule-student-option small { display:block; }
+.scheduling-workspace .schedule-student-option small { margin-top:3px;color:var(--muted);font-size:11px; }
 .scheduling-workspace .schedule-lookup { margin:0 0 18px;padding:18px; }
 .scheduling-workspace .schedule-lookup h3 { margin:0 0 5px;font-size:14px;font-weight:600; }
 .scheduling-workspace .schedule-lookup p { margin:0;color:var(--muted);font-size:11px; }
