@@ -135,18 +135,20 @@ const fetchCurrentCourses = async (studentId) => {
 const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCase();
 
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
+// Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
 const attachAcademicHistory = async (student) => {
     const majorPatterns = [student.major, student.faculty]
         .filter(Boolean)
         .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
 
-    const [completedCourses, currentCourses, catalogCourses] = await Promise.all([
+    const [completedCourses, currentCourses, catalogCourses, offerings] = await Promise.all([
         CourseRecord.find({
             student: student._id,
             status: 'passed',
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
         fetchCurrentCourses(student._id),
         Course.find({ major: { $in: majorPatterns } }).lean(),
+        CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
     ]);
 
     const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
@@ -167,7 +169,21 @@ const attachAcademicHistory = async (student) => {
         }))
         .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
 
+    // Extract distinct tutorial/lab groups from open course offerings
+    const groupSet = new Set();
+    for (const off of offerings) {
+        for (const slot of off.scheduleSlots || []) {
+            if (slot.group && slot.group !== 'All') {
+                groupSet.add(slot.group.trim());
+            }
+        }
+    }
+    const availableGroups = groupSet.size > 0
+        ? [...groupSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        : ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'];
+
     student.completedHours = completedHours;
+    student.availableGroups = availableGroups;
     student.courseRecord = {
         completed: completedCourses,
         current: currentCourses,
