@@ -6,7 +6,4 @@ export const DAILY_PERIODS = [
   { period: 4, start: '13:45', end: '15:15' },
   { period: 5, start: '15:45', end: '17:15' },
 ];
-export const sectionOf = (slot) => slot.group || 'All';
 export const periodOf = (slot) => DAILY_PERIODS.find(({ start, end }) => slot.startTime === start && slot.endTime === end)?.period || Number(slot.period);
-export const slotsForSection = (offering, type, section) => offering.scheduleSlots
-  .filter((slot) => slot.type === type && sectionOf(slot) === section);

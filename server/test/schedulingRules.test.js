@@ -4,7 +4,7 @@ import { selectCourseSlots, assertCompleteCourses, assertNoClashes, sameSubjects
 const slot = (id, type, group, day = 'Sunday', startTime = '09:00', endTime = '10:00') => ({ _id: id, type, group, day, startTime, endTime, location: 'H1' });
 const offering = () => ({ _id: 'offering', status: 'Open', eligibleMajors: ['CS'], eligibleSemesters: [3], course: { code: 'CSEN301', name: 'Algorithms', creditHours: 6 },
   scheduleSlots: [slot('l', 'Lecture', 'All'), slot('a', 'Tutorial', '1', 'Monday'), slot('b', 'Tutorial', '2', 'Tuesday')] });
-test('selects only assigned component groups rather than every offering slot', () => {
+test('selects one slot and room per component rather than every offering slot', () => {
   const course = selectCourseSlots(offering(), ['l', 'a'], 'CS', 3);
   assert.deepEqual(course.slots.map(s => s.slotId), ['l', 'a']); assertCompleteCourses([course]);
 });
@@ -14,14 +14,22 @@ test('rejects missing components, alternatives, duplicates, invalid slots and in
   assert.throws(() => selectCourseSlots(offering(), ['l','a'], 'CS', 4));
   for (const status of ['Draft','Closed','Cancelled']) assert.throws(() => selectCourseSlots({ ...offering(), status }, ['l','a'], 'CS', 3));
 });
-test('student group labels do not restrict which course section group is selected', () => {
+test('legacy course group labels do not restrict the selected slot', () => {
   assert.doesNotThrow(() => selectCourseSlots(offering(), ['l', 'a'], 'CS', 3));
   assert.doesNotThrow(() => selectCourseSlots(offering(), ['l', 'b'], 'CS', 3));
 });
-test('requires every slot of the selected component group', () => {
+test('legacy groups do not force additional slots into a course component', () => {
   const o = offering(); o.scheduleSlots.push(slot('c','Tutorial','1','Wednesday'));
-  assert.throws(() => selectCourseSlots(o, ['l','a'], 'CS', 3), /every slot/);
-  assert.equal(selectCourseSlots(o, ['l','a','c'], 'CS', 3).slots.length, 3);
+  assert.equal(selectCourseSlots(o, ['l','a'], 'CS', 3).slots.length, 2);
+  assert.throws(() => selectCourseSlots(o, ['l','a','c'], 'CS', 3), /exactly one Tutorial slot and room/);
+});
+
+test('one room is saved when legacy lecture entries share the same day and period', () => {
+  const o = offering(); o.scheduleSlots.push({ ...o.scheduleSlots[0], _id: 'l2', group: '2', location: 'H2' });
+  const course = selectCourseSlots(o, ['l2', 'a'], 'CS', 3);
+  assert.deepEqual(course.slots.filter(s => s.type === 'Lecture').map(s => s.location), ['H2']);
+  assert.throws(() => selectCourseSlots(o, ['l', 'l2', 'a'], 'CS', 3), /exactly one Lecture slot and room/);
+  assert.throws(() => assertCompleteCourses([{ ...course, slots: [...course.slots, { ...course.slots[0], day: 'Wednesday' }] }]), /only one slot and room/);
 });
 test('detects actual time overlaps, allows adjacent slots, refuses missing times', () => {
   assert.throws(() => assertNoClashes([slot('1','Lecture','1'), slot('2','Lab','1','Sunday','09:30','10:30')]), /clash/);

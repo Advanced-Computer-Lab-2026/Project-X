@@ -13,6 +13,7 @@ test('assigned schedule edits by day/time and supports assignment and reassignme
   const slot = (_id, type, group, day, period) => ({ _id, type, group, day, period, startTime: periods[period - 1][0], endTime: periods[period - 1][1], location: 'H1' });
   const offering = { _id: 'offering', course: { _id: 'course', code: 'CSEN701', name: 'Embedded System Architecture', creditHours: 4, contactHours: { lecture: 3, tutorial: 2, lab: 2 } },
     scheduleSlots: [slot('l1', 'Lecture', '1', 'Sunday', 1), slot('l2', 'Lecture', '2', 'Tuesday', 2), slot('l3', 'Lecture', '2', 'Wednesday', 2),
+      { ...slot('l4', 'Lecture', '3', 'Tuesday', 2), location: 'H2' }, slot('l5', 'Lecture', '4', 'Tuesday', 2),
       slot('t1', 'Tutorial', '1', 'Monday', 3), slot('b1', 'Lab', '1', 'Thursday', 5)] };
   const template = { _id: 'template', name: 'CS semester 7', academicTerm: 'term', major: 'CS', semester: 7, groupNumber: '3', published: true,
     assignable: true, assignedCount: 1, revision: 4, offerings: [{ courseOffering: 'offering', slotIds: ['l1', 't1', 'b1'] }] };
@@ -55,17 +56,24 @@ test('assigned schedule edits by day/time and supports assignment and reassignme
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.getByRole('button', { name: 'Edit schedule', exact: true }).click();
     await page.getByRole('heading', { name: 'Edit schedule', exact: true }).waitFor();
-    assert.equal(await page.getByLabel('CSEN701 Lecture time', { exact: true }).inputValue(), '1:1');
+    assert.equal(await page.getByLabel('CSEN701 Lecture time', { exact: true }).inputValue(), '1');
+    assert.equal(await page.getByLabel('CSEN701 Lecture room', { exact: true }).inputValue(), 'l1');
     assert.equal(await page.getByLabel('CSEN701 Lecture time', { exact: true }).locator('option').count(), 6);
     await page.getByLabel('CSEN701 Lecture day', { exact: true }).selectOption('Tuesday');
     assert.equal(await page.getByLabel('CSEN701 Lecture time', { exact: true }).inputValue(), '');
     assert.equal(await page.getByRole('button', { name: 'Save schedule', exact: true }).isDisabled(), true);
-    await page.getByLabel('CSEN701 Lecture time', { exact: true }).selectOption('2:2');
-    assert.equal(await page.getByLabel('CSEN701 Tutorial time', { exact: true }).inputValue(), '3:1');
-    assert.equal(await page.getByLabel('CSEN701 Lab time', { exact: true }).inputValue(), '5:1');
+    await page.getByLabel('CSEN701 Lecture time', { exact: true }).selectOption('2');
+    assert.equal(await page.getByLabel('CSEN701 Lecture room', { exact: true }).inputValue(), '');
+    assert.equal(await page.getByRole('button', { name: 'Save schedule', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByLabel('CSEN701 Lecture room', { exact: true }).locator('option').count(), 3);
+    await page.getByLabel('CSEN701 Lecture room', { exact: true }).selectOption('l4');
+    assert.equal(await page.getByLabel('CSEN701 Tutorial time', { exact: true }).inputValue(), '3');
+    assert.equal(await page.getByLabel('CSEN701 Lab time', { exact: true }).inputValue(), '5');
     assert.equal(await page.locator('.schedule-timetable tbody tr').count(), 5);
     assert.equal(await page.locator('td[aria-label="Tuesday, Slot 2"] article').count(), 1);
-    assert.equal(await page.locator('td[aria-label="Wednesday, Slot 2"] article').count(), 1);
+    assert.equal(await page.locator('td[aria-label="Wednesday, Slot 2"] article').count(), 0);
+    assert.equal(await page.locator('td[aria-label="Tuesday, Slot 2"]').innerText(), 'CSEN701\n10:00-11:30\nLecture\nH2');
+    assert.doesNotMatch(await page.locator('main').innerText(), /Section [12]/);
     const output = process.env.PROJECT_X_SCREENSHOT_DIR;
     if (output) { fs.mkdirSync(output, { recursive: true }); await page.screenshot({ path: path.join(output, 'schedule-editor-desktop.png'), fullPage: true }); }
     await page.setViewportSize({ width: 390, height: 844 });
@@ -82,7 +90,7 @@ test('assigned schedule edits by day/time and supports assignment and reassignme
     await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Schedule saved' }).waitFor();
     const saved = await page.evaluate(() => window.testRequests.filter(r => r.method === 'PUT' && r.url.includes('/templates/')).at(-1));
-    assert.deepEqual(saved.body.offerings[0].slotIds, ['t1', 'b1', 'l2', 'l3']);
+    assert.deepEqual(saved.body.offerings[0].slotIds, ['t1', 'b1', 'l4']);
     assert.equal(saved.body.groupNumber, '3');
     await page.getByLabel('Published schedule').selectOption('template');
     await page.getByLabel('Find student by ID', { exact: true }).fill('90-10703');

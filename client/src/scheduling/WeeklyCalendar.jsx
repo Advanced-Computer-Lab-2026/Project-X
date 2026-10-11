@@ -21,7 +21,7 @@ export default function WeeklyCalendar({ slots = [] }) {
               <article className="schedule-slot" key={`${slot.slotId || slot._id}-${index}`} title={slot.courseName}>
                 <b>{slot.courseCode}</b>
                 <strong>{slot.startTime}-{slot.endTime}</strong>
-                <span>{slot.type}{slot.group && slot.group !== 'All' ? ` | Section ${slot.group}` : ''}</span>
+                <span>{slot.type}</span>
                 <span>{slot.location}</span>
               </article>)}
           </td>)}
