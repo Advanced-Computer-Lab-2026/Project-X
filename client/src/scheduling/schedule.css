@@ -93,6 +93,8 @@
 .schedule-manager .student-table td { height:44px; }
 .schedule-manager .student-table tbody tr { cursor:default; }
 .schedule-manager .schedule-list .schedule-row { cursor:pointer; }
+.schedule-table .schedule-course-row { cursor:pointer; }
+.schedule-table .schedule-course-row:focus-visible { outline:2px solid var(--gold);outline-offset:-2px; }
 .schedule-manager .schedule-list .schedule-row:focus-visible { outline:2px solid var(--gold);outline-offset:-2px; }
 .schedule-template-details .schedule-panel-head .schedule-actions { margin-top:0; }
 .schedule-template-details .schedule-description { margin:16px 0; }

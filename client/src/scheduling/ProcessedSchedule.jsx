@@ -27,8 +27,14 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
     {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
     <div className="directory-panel schedule-block"><h3>Registered courses</h3>
       <div className="student-table-wrap"><table className="student-table schedule-table"><thead><tr><th>Course</th><th>Name</th><th>Credit hours</th></tr></thead>
-        <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}><td>{chooseCourse ? <button className="text-button" onClick={() => setCourse(c.courseCode)} aria-pressed={course === c.courseCode}>{c.courseCode}</button> : c.courseCode}</td><td>{c.courseName}</td><td>{c.creditHours}</td></tr>)}</tbody>
-        <tfoot><tr><td colSpan="2">Total credit hours</td><td>{data.totalCreditHours}</td></tr></tfoot></table></div>
+        <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}
+          className={chooseCourse ? 'schedule-course-row' : undefined}
+          tabIndex={chooseCourse ? 0 : undefined}
+          aria-label={chooseCourse ? `View assigned components for ${c.courseCode}, ${c.courseName}` : undefined}
+          onClick={chooseCourse ? () => setCourse(c.courseCode) : undefined}
+          onKeyDown={chooseCourse ? event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setCourse(c.courseCode); } } : undefined}
+        ><td>{chooseCourse ? <button className="text-button" onClick={() => setCourse(c.courseCode)} aria-pressed={course === c.courseCode}>{c.courseCode}</button> : c.courseCode}</td><td>{c.courseName}</td><td>{c.creditHours ?? 'Not provided'}</td></tr>)}</tbody>
+        <tfoot><tr><td colSpan="2">Total registered credit hours</td><td>{data.totalCreditHours ?? 'Unavailable — missing course credits'}</td></tr></tfoot></table></div>
     </div>
     {course && <section className="directory-panel schedule-block print-hide" aria-label="Selected course details"><h3>{course} · Assigned components</h3>
       <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Group</th><th>Day</th><th>Time</th><th>Location</th></tr></thead>

@@ -7,6 +7,31 @@ const esbuild = clientRequire('esbuild');
 const React = clientRequire('react');
 const { renderToStaticMarkup } = clientRequire('react-dom/server');
 
+test('registered course selection opens assigned components and shows credit totals', async () => {
+  const result = await esbuild.build({ entryPoints: [path.resolve(__dirname, '../client/src/scheduling/RegisteredCourses.jsx')], bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react'] });
+  let selected = '';
+  const hookReact = { ...React, useEffect: () => {}, useRef: () => ({ current: new Map() }), useState: () => [selected, value => { selected = value; }] };
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', result.outputFiles[0].text)(name => name === 'react' ? hookReact : clientRequire(name), module, module.exports);
+  const courses = [{ courseCode: 'CSEN701', courseName: 'Embedded Systems', creditHours: 4, slots: ['Lecture', 'Tutorial', 'Lab'].map(type => ({ type, group: '2', day: 'Sunday', startTime: '08:15', endTime: '09:45', location: `${type} room` })) }, { courseCode: 'CSEN704', courseName: 'Advanced Lab', creditHours: 4, slots: [] }];
+  const tree = module.exports.default({ courses });
+  const html = renderToStaticMarkup(tree);
+  assert.match(html, /Registered courses/);
+  assert.match(html, /Total registered credit hours<\/b><\/td><td><b>8/);
+  const find = node => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.type === 'button' && node.props.children === 'CSEN701') return node;
+    for (const child of React.Children.toArray(node.props?.children)) { const match = find(child); if (match) return match; }
+    return null;
+  };
+  find(tree).props.onClick();
+  const details = renderToStaticMarkup(module.exports.default({ courses }));
+  assert.match(details, /CSEN701 · Assigned components/);
+  for (const type of ['Lecture', 'Tutorial', 'Lab']) assert.ok(details.includes(`${type} room`));
+  const missing = renderToStaticMarkup(module.exports.default({ courses: [{ ...courses[0], creditHours: null }] }));
+  assert.match(missing, /Unavailable — missing course credits/);
+});
+
 test('replacement checkbox appears only for a student with an existing term assignment', async () => {
   const result = await esbuild.build({
     entryPoints: [path.resolve(__dirname, '../client/src/scheduling/TemplateManager.jsx')],

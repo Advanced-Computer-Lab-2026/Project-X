@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updateMyPreferences } from './api.js';
@@ -271,32 +272,7 @@ function AcademicHistory({ student }) {
         </div>
       </div>
 
-      <div className="advisor-panel" style={{ marginBottom: 19 }}>
-        <div className="advisor-panel-head">
-          <div>
-            <h3>Current courses</h3>
-          </div>
-          <span className="member-count">{current.length} {current.length === 1 ? 'COURSE' : 'COURSES'}</span>
-        </div>
-        <div className="student-table-wrap">
-          {current.length === 0 ? (
-            <StatePanel icon={<BookOpen size={22}/>} title="No current courses" text="This student is not currently enrolled in any courses."/>
-          ) : (
-            <table className="student-table">
-              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th></tr></thead>
-              <tbody>
-                {current.map((course, idx) => (
-                  <tr key={course._id || idx} style={{ cursor: 'default' }}>
-                    <td><span className="date-label">{course.courseCode}</span></td>
-                    <td><b>{course.courseName}</b></td>
-                    <td>{course.creditHours}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
+      <RegisteredCourses courses={current}/>
 
       <div className="advisor-panel">
         <div className="advisor-panel-head">

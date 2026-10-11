@@ -62,7 +62,7 @@ const findAdvisingStudent = async (idParam) => {
 };
 
 // Resolves a student's currently enrolled courses from their latest assigned schedule template.
-const fetchCurrentCourses = async (studentId) => {
+export const fetchCurrentCourses = async (studentId, studentView = false) => {
     const now = new Date();
     const activeTerm = await AcademicTerm.findOne({
         termStart: { $lte: now },
@@ -79,7 +79,17 @@ const fetchCurrentCourses = async (studentId) => {
     if (!schedule) {
         schedule = await StudentSchedule.findOne({ student: studentId }).sort({ createdAt: -1 }).lean();
     }
-    if (!schedule || !schedule.template) return [];
+    if (!schedule) return [];
+    if (studentView && (!schedule.complete || schedule.validationIssues?.length || !['Ready for Student Review', 'Processed'].includes(schedule.status))) return [];
+    if (schedule.courses?.length) return schedule.courses.map(course => ({
+        _id: course.offeringId,
+        courseCode: course.courseCode,
+        courseName: course.courseName,
+        creditHours: course.creditHours,
+        academicTerm: schedule.academicTerm,
+        slots: course.slots || [],
+    })).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    if (!schedule.template) return [];
 
     // 1. Check the join model (ScheduleTemplateOffering) for linked CourseOfferings
     const templateLinks = await ScheduleTemplateOffering.find({
@@ -109,10 +119,11 @@ const fetchCurrentCourses = async (studentId) => {
     }
 
     if (offeringIds.size > 0) {
-        const offerings = await CourseOffering.find({ _id: { $in: [...offeringIds] } }).select('course').lean();
+        const offerings = await CourseOffering.find({ _id: { $in: [...offeringIds] } }).select('course scheduleSlots').lean();
         for (const off of offerings) {
             if (off.course) directCourseIds.add(String(off.course));
         }
+        schedule.assignedSlots = new Map(offerings.map(off => [String(off.course), (off.scheduleSlots || []).filter(slot => templateLinks.some(link => String(link.courseOffering || link.offering) === String(off._id) && link.slotIds?.some(id => String(id) === String(slot._id))))]));
     }
 
     if (directCourseIds.size === 0) return [];
@@ -127,6 +138,8 @@ const fetchCurrentCourses = async (studentId) => {
         courseCode: course.code,
         courseName: course.name,
         creditHours: course.creditHours,
+        academicTerm: schedule.academicTerm,
+        slots: schedule.assignedSlots?.get(String(course._id)) || [],
     }));
 };
 
@@ -136,7 +149,7 @@ const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCas
 
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
 // Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
-const attachAcademicHistory = async (student) => {
+const attachAcademicHistory = async (student, studentView = false) => {
     const majorPatterns = [student.major, student.faculty]
         .filter(Boolean)
         .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
@@ -146,7 +159,7 @@ const attachAcademicHistory = async (student) => {
             student: student._id,
             status: 'passed',
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
-        fetchCurrentCourses(student._id),
+        fetchCurrentCourses(student._id, studentView),
         Course.find({ major: { $in: majorPatterns } }).lean(),
         CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
     ]);
@@ -184,6 +197,8 @@ const attachAcademicHistory = async (student) => {
 
     student.completedHours = completedHours;
     student.availableGroups = availableGroups;
+    student.registeredCreditHoursKnown = currentCourses.every(course => Number.isFinite(course.creditHours) && course.creditHours > 0);
+    student.totalRegisteredCreditHours = student.registeredCreditHoursKnown ? currentCourses.reduce((sum, course) => sum + course.creditHours, 0) : null;
     student.courseRecord = {
         completed: completedCourses,
         current: currentCourses,
@@ -268,7 +283,7 @@ export const getAdvisingStudentById = async (req, res) => {
         const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
         if (!student) return fail(res, status, code, message, hint);
 
-        await attachAcademicHistory(student);
+        await attachAcademicHistory(student, req.user?.role === 'ADVISING_STUDENT');
 
         res.json({ student });
     } catch (error) {
@@ -395,7 +410,7 @@ export const updatePreferences = async (req, res) => {
             { new: true, runValidators: true }
         ).populate('advisor', ADVISOR_FIELDS).lean();
 
-        await attachAcademicHistory(updatedStudent);
+        await attachAcademicHistory(updatedStudent, req.user?.role === 'ADVISING_STUDENT');
 
         res.json({
             student: updatedStudent,
