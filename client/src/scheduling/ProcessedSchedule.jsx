@@ -3,6 +3,7 @@ import { getAcademicTerms, request } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 import TemplateManager from './TemplateManager.jsx';
+import SwapDestinationGroups from './SwapDestinationGroups.jsx';
 import './schedule.css';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 // Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
@@ -46,11 +47,9 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
 function ScheduleReader({ termId, studentId, role, attempt }) {
   const self = role.endsWith('_STUDENT');
   const [data, setData] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
-  const [groups, setGroups] = useState(null), [groupsError, setGroupsError] = useState(''), [groupsLoading, setGroupsLoading] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [groupAttempt, setGroupAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController(); let current = true;
     setData(null); setError(''); setLoading(true);
@@ -60,16 +59,6 @@ function ScheduleReader({ termId, studentId, role, attempt }) {
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
   }, [termId, studentId, self, attempt]);
-  useEffect(() => {
-    if (role !== 'NORMAL_STUDENT' || !data) return;
-    const controller = new AbortController(); let current = true;
-    setGroups(null); setGroupsError(''); setGroupsLoading(true);
-    request(`/scheduling/my/swap-destinations?termId=${encodeURIComponent(termId)}`, { signal: controller.signal })
-      .then(value => { if (current) setGroups(value.eligibleDestinationGroups); })
-      .catch(e => { if (current && e.name !== 'AbortError') setGroupsError(failureText(e)); })
-      .finally(() => { if (current) setGroupsLoading(false); });
-    return () => { current = false; controller.abort(); };
-  }, [data, termId, role, groupAttempt]);
   useEffect(() => {
     if (!self || data?.status !== 'Processed') return;
     document.documentElement.classList.add('schedule-print-root');
@@ -89,19 +78,13 @@ function ScheduleReader({ termId, studentId, role, attempt }) {
     {data && <><div className="section-heading"><h3>{self ? 'My schedule' : 'Student schedule'}</h3>
       {self && data.status === 'Processed' && <button className="btn-primary print-hide" onClick={print} disabled={printLoading}>{printLoading ? 'Checking schedule…' : 'Print / Save as PDF'}</button>}</div>
       <ScheduleDetails data={data} chooseCourse/>
-      {role === 'NORMAL_STUDENT' && <section className="directory-panel schedule-block print-hide"><h3>Eligible destination groups</h3>
-        <p>These groups have exactly your registered subjects in this term.</p>
-        {groupsLoading && <p role="status">Loading destination groups…</p>}
-        {groupsError && <p role="alert">{groupsError} <button className="text-button" onClick={() => setGroupAttempt(v => v + 1)}>Retry</button></p>}
-        {groups?.length === 0 && <p>No other eligible groups are available.</p>}
-        {groups?.map(group => <details key={group.templateId}><summary>Group {group.groupNumber} · {group.name}{group.sameTimetable && <span className="table-muted"> · Same timetable as your current group</span>}</summary><WeeklyCalendar slots={group.schedule}/></details>)}
-      </section>}
     </>}
   </section>;
 }
 export default function ProcessedSchedule() {
   const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
+  const [view, setView] = useState('schedule');
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
   const [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {
@@ -123,11 +106,16 @@ export default function ProcessedSchedule() {
   }, [staff, termId, studentInput]);
   return <div className="portal-content scheduling-workspace">
     <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
-      <label>Academic term <select className="filter-select" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
+      <label>Academic term <select aria-label="Academic term" className="filter-select" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
         <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
+    {user.role === 'NORMAL_STUDENT' && <div className="academic-tabs schedule-view-tabs print-hide" aria-label="Schedule views">
+      <button className={`subtle-button${view === 'schedule' ? ' current' : ''}`} aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>My schedule</button>
+      <button className={`subtle-button${view === 'destinations' ? ' current' : ''}`} aria-pressed={view === 'destinations'} onClick={() => setView('destinations')}>Swap destination groups</button>
+    </div>}
     {loading && <p role="status">Loading terms…</p>}
     {error && <p role="alert">{error} <button onClick={() => setTermAttempt(v => v + 1)}>Retry</button></p>}
     {!loading && !error && !terms.length && <p>No academic terms exist yet. Ask the administrator to create one.</p>}
+    {!staff && !loading && !error && terms.length > 0 && !termId && <p role="status">Choose an academic term to view {view === 'destinations' ? 'eligible swap destination groups' : 'your schedule'}.</p>}
       {staff && <div className="directory-panel schedule-lookup print-hide"><h3>View a student's schedule</h3><p>Enter a student ID to open that student's weekly schedule for the selected term.</p>
         <form className="schedule-controls" onSubmit={e => { e.preventDefault(); setStudentId(studentInput.trim()); setAttempt(v => v + 1); }}>
           <label>Student ID <input required pattern=".*\S.*" title="Enter a student ID." value={studentInput} onChange={e => { setStudentInput(e.target.value); setStudentId(''); }} placeholder="64-12345"/></label><button className="btn-primary">View schedule</button>
@@ -146,8 +134,9 @@ export default function ProcessedSchedule() {
       </div>}
     {termId && <>
       {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
-      {(!staff || studentId) && <>
-        <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/></>}
+      {user.role === 'NORMAL_STUDENT' && view === 'destinations'
+        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId}/>
+        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/>}
     </>}
     {termId && user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
   </div>;

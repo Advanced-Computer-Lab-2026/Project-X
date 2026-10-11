@@ -125,3 +125,17 @@
 .scheduling-workspace .schedule-lookup h3 { margin:0 0 5px;font-size:14px;font-weight:600; }
 .scheduling-workspace .schedule-lookup p { margin:0;color:var(--muted);font-size:11px; }
 .scheduling-workspace .schedule-lookup .schedule-controls { margin:14px 0 0;padding:0; }
+.scheduling-workspace .schedule-view-tabs { flex-wrap:wrap;margin:0 0 18px; }
+.schedule-destinations .schedule-help { margin-bottom:8px; }
+.schedule-destinations .schedule-destination-table { min-width:650px; }
+.schedule-destinations .schedule-destination-table td { white-space:normal;overflow-wrap:anywhere; }
+.schedule-destinations .blocker-label { display:block;margin-top:5px;color:var(--muted); }
+@media(max-width:640px) {
+  .schedule-destinations .schedule-destination-table { display:block;min-width:0;width:100%; }
+  .schedule-destinations .schedule-destination-table thead { display:none; }
+  .schedule-destinations .schedule-destination-table tbody { display:block; }
+  .schedule-destinations .schedule-destination-table tr { display:block;padding:12px 0;border-bottom:1px solid var(--line); }
+  .schedule-destinations .schedule-destination-table td { display:block;height:auto;padding:6px 16px;border:0; }
+  .schedule-destinations .schedule-destination-table td[data-label]::before { content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted);font-size:10px; }
+  .schedule-destinations .schedule-destination-action button { white-space:normal; }
+}
