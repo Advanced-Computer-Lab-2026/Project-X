@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
+import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
+import { getAcademicTerms } from '../api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updateMyPreferences } from './api.js';
@@ -14,7 +16,7 @@ const tabs = [
   { id: 'preferences', label: 'Scheduling preferences' }, // FR57-58
 ];
 // An advising student sees their own record (FR54-57), not the advisor overview (FR53, FR61).
-const selfTabs = tabs.filter((tab) => tab.id !== 'overview');
+const selfTabs = [...tabs.filter((tab) => tab.id !== 'overview'), { id: 'scheduling', label: 'Scheduling' }];
 
 function StatePanel({ icon, title, text, action, role = 'status' }) {
   return <div className="empty-state" role={role}>{icon}<b>{title}</b><span>{text}</span>{action}</div>;
@@ -653,6 +655,7 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, onPreferencesSaved }) {
+  if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={self ? 'me' : student._id}/>;
@@ -674,19 +677,26 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [tabId, setTabId] = useState(self ? 'history' : 'overview');
+  const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
   const pageTabs = self ? selfTabs : tabs;
+  useEffect(() => {
+    if (!self) return;
+    let current = true;
+    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); } }).catch(failure => { if (current) setTermsError(failure.message); });
+    return () => { current = false; };
+  }, [self, attempt]);
 
   useEffect(() => {
     const controller = new AbortController();
     setStudent(null);
     setError(null);
-    getAdvisingStudent(recordId, controller.signal)
+    getAdvisingStudent(recordId, controller.signal, self ? termId : undefined)
       .then((data) => setStudent(data.student))
       .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
     return () => controller.abort();
-  }, [recordId, attempt]);
+  }, [recordId, attempt, self, termId]);
 
   useEffect(() => { if (!self) top.current?.scrollIntoView({ block: 'start' }); }, [self, studentId]);
 
@@ -719,6 +729,8 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>
+          {self && tabId === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
         </>
       )}

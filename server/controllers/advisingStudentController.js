@@ -34,7 +34,7 @@ const serverError = (res, error, action) => {
 };
 
 // Accepts the MongoDB _id, the student ID (for example 64-12345), or the GUC email.
-const findAdvisingStudent = async (idParam) => {
+const findAdvisingStudent = async (idParam, normalStudent = false) => {
     const id = String(idParam).trim();
     let filter;
     if (STUDENT_ID_FORMAT.test(id)) filter = { studentId: id };
@@ -49,7 +49,7 @@ const findAdvisingStudent = async (idParam) => {
         };
     }
 
-    const student = await Student.findOne({ ...filter, type: 'Advising' }).populate('advisor', ADVISOR_FIELDS).lean();
+    const student = await Student.findOne({ ...filter, type: normalStudent ? 'Normal' : 'Advising' }).populate('advisor', ADVISOR_FIELDS).lean();
     if (!student) {
         return {
             status: 404,
@@ -62,9 +62,9 @@ const findAdvisingStudent = async (idParam) => {
 };
 
 // Resolves a student's currently enrolled courses from their latest assigned schedule template.
-export const fetchCurrentCourses = async (studentId, studentView = false) => {
+export const fetchCurrentCourses = async (studentId, studentView = false, studentType = 'Advising', termId = '') => {
     const now = new Date();
-    const activeTerm = await AcademicTerm.findOne({
+    const activeTerm = termId ? { _id: termId } : await AcademicTerm.findOne({
         termStart: { $lte: now },
         termEnd: { $gte: now },
     }).sort({ createdAt: -1 }).lean();
@@ -76,11 +76,12 @@ export const fetchCurrentCourses = async (studentId, studentView = false) => {
             academicTerm: activeTerm._id,
         }).lean();
     }
-    if (!schedule) {
+    if (!schedule && !termId) {
         schedule = await StudentSchedule.findOne({ student: studentId }).sort({ createdAt: -1 }).lean();
     }
     if (!schedule) return [];
     if (studentView && (!schedule.complete || schedule.validationIssues?.length || !['Ready for Student Review', 'Processed'].includes(schedule.status))) return [];
+    if (studentView && studentType === 'Normal' && schedule.status !== 'Processed') return [];
     if (schedule.courses?.length) return schedule.courses.map(course => ({
         _id: course.offeringId,
         courseCode: course.courseCode,
@@ -149,7 +150,7 @@ const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCas
 
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
 // Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
-const attachAcademicHistory = async (student, studentView = false) => {
+const attachAcademicHistory = async (student, studentView = false, termId = '') => {
     const majorPatterns = [student.major, student.faculty]
         .filter(Boolean)
         .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
@@ -159,7 +160,7 @@ const attachAcademicHistory = async (student, studentView = false) => {
             student: student._id,
             status: 'passed',
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
-        fetchCurrentCourses(student._id, studentView),
+        fetchCurrentCourses(student._id, studentView, student.type, termId),
         Course.find({ major: { $in: majorPatterns } }).lean(),
         CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
     ]);
@@ -280,10 +281,12 @@ export const getAdvisingStudentFilters = async (req, res) => {
 // GET /api/advising-students/:id (staff) and /me (the signed-in advising student)
 export const getAdvisingStudentById = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
-        await attachAcademicHistory(student, req.user?.role === 'ADVISING_STUDENT');
+        const termId = req.query?.termId || '';
+        if (termId && (!mongoose.isValidObjectId(termId) || !await AcademicTerm.exists({ _id: termId }))) return fail(res, 400, 'INVALID_TERM', 'Choose an available academic term.', 'Refresh the terms and select one from the list.');
+        await attachAcademicHistory(student, ['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(req.user?.role), termId);
 
         res.json({ student });
     } catch (error) {
@@ -294,7 +297,7 @@ export const getAdvisingStudentById = async (req, res) => {
 // GET /api/advising-students/:id/mandatory-candidates
 export const getMandatoryCandidates = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         const candidates = await CourseRecord.find({
@@ -320,7 +323,7 @@ export const getMandatoryCandidates = async (req, res) => {
 // GET /api/advising-students/:id/transcript (staff) and /me/transcript
 export const getTranscript = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         // Fetch all course records for the student and sort by latest academic year
@@ -345,7 +348,7 @@ export const getTranscript = async (req, res) => {
 // PUT /api/advising-students/:id/preferences and /me/preferences
 export const updatePreferences = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         // FR57: Enforce advising deadline
@@ -410,7 +413,7 @@ export const updatePreferences = async (req, res) => {
             { new: true, runValidators: true }
         ).populate('advisor', ADVISOR_FIELDS).lean();
 
-        await attachAcademicHistory(updatedStudent, req.user?.role === 'ADVISING_STUDENT');
+        await attachAcademicHistory(updatedStudent, ['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(req.user?.role));
 
         res.json({
             student: updatedStudent,

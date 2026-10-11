@@ -346,7 +346,9 @@ export const reassignStudent = assign(true);
 async function readableSchedule(req, processedOnly = false) {
   const role = req.user.role, self = role.endsWith('_STUDENT');
   const term = await termById(req.query.termId);
-  const student = req.params.studentId ? await Student.findOne({ studentId: req.params.studentId }) : await Student.findById(req.user.id);
+  const student = req.params.studentId
+    ? await Student.findOne({ studentId: req.params.studentId, ...(self ? { _id: req.user.id } : {}) })
+    : await Student.findById(req.user.id);
   requireRule(student && (!self || String(student._id) === req.user.id), self ? 'You may view only your own schedule.' : 'Student not found.', self ? 403 : 404);
   const record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id });
   requireRule(record, 'No schedule is available for this term.', 404, 'Choose another term or contact the scheduling office.');

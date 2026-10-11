@@ -375,3 +375,26 @@ test('active Normal semester 7 student can receive a matching semester 7 schedul
   assert.equal(result.body.data.status, 'Processed');
   assert.equal(saved.mock.calls.length, 1);
 });
+
+for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} cannot read another student through any schedule route`, async () => {
+  const account = { ...student(), role, type: role === 'NORMAL_STUDENT' ? 'Normal' : 'Advising', email: 'owner@student.guc.edu.eg' };
+  mock.method(Student, 'findById', () => query(account));
+  mock.method(AcademicTerm, 'findById', () => query(term));
+  const lookup = mock.method(Student, 'findOne', filter => query(filter.studentId === account.studentId && filter._id === SID ? account : null));
+  const schedule = mock.method(StudentSchedule, 'findOne', () => query(record()));
+  await withHttp(async send => {
+    for (const suffix of ['weekly-schedule', 'registered-courses', 'course/CSEN301', 'swap-destinations']) {
+      const response = await send('GET', `/student/99-99999/${suffix}?termId=${TERM}`, role);
+      assert.equal(response.status, 403);
+      const body = await response.json();
+      assert.equal(body.success, false);
+      assert.equal(body.data, undefined);
+    }
+    assert.equal(schedule.mock.calls.length, 0);
+    for (const call of lookup.mock.calls) assert.equal(call.arguments[0]._id, SID);
+    const own = await send('GET', `/my/schedule?termId=${TERM}&studentId=99-99999`, role);
+    assert.equal(own.status, 200);
+    assert.equal((await own.json()).data.student.studentId, account.studentId);
+    for (const path of ['/students', '/templates', `/templates/${TEMPLATE}`]) assert.equal((await send('GET', path, role)).status, 403);
+  });
+});

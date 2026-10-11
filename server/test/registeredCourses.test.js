@@ -24,6 +24,17 @@ test('advising registered courses are visible when complete and ready for review
   reads({ status: 'Ready for Student Review', complete: true, courses: [course] });
   assert.equal((await fetchCurrentCourses('student', true)).length, 1);
 });
+test('Normal students only see processed registered courses', async () => {
+  reads({ status: 'Ready for Student Review', complete: true, courses: [course] });
+  assert.deepEqual(await fetchCurrentCourses('student', true, 'Normal'), []);
+});
+test('selected term does not fall back to a different term schedule', async () => {
+  reads(null);
+  const result = await fetchCurrentCourses('student', true, 'Normal', 'selected-term');
+  assert.deepEqual(result, []);
+  assert.equal(StudentSchedule.findOne.mock.calls.length, 1);
+  assert.equal(StudentSchedule.findOne.mock.calls[0].arguments[0].academicTerm, 'selected-term');
+});
 test('draft and incomplete advising schedules do not expose registered details to students', async () => {
   for (const schedule of [{ status: 'Draft', complete: true }, { status: 'Processed', complete: false }, { status: 'Processed', complete: true, validationIssues: ['Missing Lab'] }]) {
     reads({ ...schedule, courses: [course] });

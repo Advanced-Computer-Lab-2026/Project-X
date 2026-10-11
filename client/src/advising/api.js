@@ -16,7 +16,7 @@ const request = (path, { params = {}, signal, method = 'GET', body } = {}) => {
 export const getAdvisingStudents = (filters, signal) => request('', { params: filters, signal });
 export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
 // For the next two, pass 'me' as the id to load the signed-in advising student's own record.
-export const getAdvisingStudent = (id, signal) => request(`/${encodeURIComponent(id)}`, { signal });
+export const getAdvisingStudent = (id, signal, termId) => request(`/${encodeURIComponent(id)}`, { signal, params: { termId } });
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
 export const getMyWallet = (signal) => request('/me/wallet', { signal });
