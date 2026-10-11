@@ -364,6 +364,11 @@ export default function CourseOfferings() {
           staff={meta.staff}
           onClose={() => setSlotModalOffering(null)}
           onSaved={handleUpdated}
+          onOpenDetails={() => {
+            const current = slotModalOffering;
+            setSlotModalOffering(null);
+            setStatusModalOffering(current);
+          }}
         />
       )}
 
