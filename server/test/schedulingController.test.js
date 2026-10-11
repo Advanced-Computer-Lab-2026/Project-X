@@ -15,6 +15,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import CourseOffering from '../models/CourseOffering.js';
+import Course from '../models/Course.js';
 import * as controller from '../controllers/schedulingController.js';
 const id = n => n.toString(16).padStart(24,'0');
 const TERM=id(1), SID=id(2), TEMPLATE=id(3), OFFERING=id(4), SLOT=id(5);
@@ -90,9 +91,22 @@ test('template list includes assignment lock metadata',async()=>{
   mock.method(AcademicTerm,'findById',()=>query(term));
   mock.method(ScheduleTemplate,'find',()=>query([template(),{...template(),_id:id(30),groupNumber:'2'}]));
   mock.method(ScheduleTemplateOffering,'find',()=>query([{template:TEMPLATE,courseOffering:OFFERING,slotIds:[SLOT]}]));
+  mock.method(CourseOffering,'find',()=>query([offering()]));
+  mock.method(Course,'find',()=>query([]));
   mock.method(StudentSchedule,'aggregate',async()=>[{_id:TEMPLATE,count:2}]);
   const result=await call(controller.listTemplates,{user:{id:id(10),role:'COORDINATOR'}});
-  assert.equal(result.status,200);assert.equal(result.body.data[0].assignedCount,2);assert.equal(result.body.data[1].assignedCount,0);
+  assert.equal(result.status,200);assert.equal(result.body.data[0].assignedCount,2);assert.equal(result.body.data[1].assignedCount,0);assert.equal(result.body.data[0].assignable,true);
+});
+test('template list marks published schedules with invalid saved sections as not assignable',async()=>{
+  mock.method(AcademicTerm,'findById',()=>query(term));
+  mock.method(ScheduleTemplate,'find',()=>query([{...template(),groupNumber:'3'}]));
+  mock.method(ScheduleTemplateOffering,'find',()=>query([{template:TEMPLATE,courseOffering:OFFERING,slotIds:[id(99)]}]));
+  mock.method(CourseOffering,'find',()=>query([offering()]));
+  mock.method(Course,'find',()=>query([]));
+  mock.method(StudentSchedule,'aggregate',async()=>[]);
+  const result=await call(controller.listTemplates,{user:{id:id(10),role:'COORDINATOR'}});
+  assert.equal(result.status,200);assert.equal(result.body.data[0].assignable,false);
+  assert.match(result.body.data[0].validationIssues[0],/selected slot/);
 });
 test('student search narrows assignment candidates by selected template and term status',async()=>{
   mock.method(AcademicTerm,'findById',()=>query(term));mock.method(ScheduleTemplate,'findById',()=>query(template()));
@@ -111,11 +125,12 @@ test('staff schedule lookup can search by student id without listing names by de
   assert.equal(result.status,200);assert.equal(result.body.data.students.length,1);
   assert.ok(found.mock.calls[0].arguments[0].studentId);assert.equal(found.mock.calls[0].arguments[0].$or,undefined);
 });
-function writes({existing=null,full=false,peers=[],peerEntries=null}={}) {
+function writes({existing=null,full=false,peers=[],peerEntries=null,curriculum=[]}={}) {
   const o=offering();if(full){o.enrolledCount=1;o.scheduleSlots[0].enrolledCount=1;}
   mock.method(AcademicTerm,'findById',()=>query(term));mock.method(Student,'findOne',()=>query(student()));
   mock.method(ScheduleTemplate,'findById',()=>query(template()));mock.method(StudentSchedule,'findOne',()=>query(existing));
   mock.method(ScheduleTemplate,'find',()=>query(peers));
+  mock.method(Course,'find',()=>query(curriculum));
   mock.method(ScheduleTemplateOffering,'find',()=>query(peerEntries || [{courseOffering:OFFERING,slotIds:[SLOT]}]));
   mock.method(CourseOffering,'findById',()=>query(o));
   const session={withTransaction:async fn=>fn(),endSession:async()=>{}};mock.method(mongoose,'startSession',async()=>session);
@@ -140,13 +155,13 @@ test('same-group reassignment does not double-count seats',async()=>{
   assert.equal((await call(controller.reassignStudent,{body:assignment})).status,200);assert.equal(o.enrolledCount,1);assert.equal(o.scheduleSlots[0].enrolledCount,1);
 });
 test('swap destinations include full selected timetables and exclude mismatched subjects',async()=>{
-  reads();mock.method(ScheduleTemplate,'find',()=>query([{...template(),_id:id(30),groupNumber:'2'},{...template(),_id:id(31)}]));
+  reads();mock.method(ScheduleTemplate,'find',()=>query([{...template(),_id:id(30),groupNumber:'1'},{...template(),_id:id(31)}]));
   mock.method(ScheduleTemplateOffering,'find',()=>query([{template:id(30),courseOffering:OFFERING,slotIds:[SLOT]},{template:id(31),courseOffering:id(40),slotIds:[SLOT]}]));
   mock.method(CourseOffering,'find',()=>query([offering(),{...offering(),_id:id(40),course:{code:'OTHER',name:'Other',creditHours:3}}]));
   const r=await call(controller.getSwapDestinationGroups);assert.equal(r.status,200);assert.equal(r.body.data.count,1);assert.equal(r.body.data.eligibleDestinationGroups[0].schedule.length,1);
 });
 test('swap destinations use a fixed number of queries however many groups the term has',async()=>{
-  reads();const many=Array.from({length:60},(_,n)=>({...template(),_id:id(100+n),groupNumber:String(n+2)}));
+  reads();const many=Array.from({length:60},(_,n)=>({...template(),_id:id(100+n),groupNumber:'1'}));
   const templates=mock.method(ScheduleTemplate,'find',()=>query(many));
   const selections=mock.method(ScheduleTemplateOffering,'find',()=>query(many.map(t=>({template:t._id,courseOffering:OFFERING,slotIds:[SLOT]}))));
   const offerings=mock.method(CourseOffering,'find',()=>query([offering()]));const single=mock.method(CourseOffering,'findById',()=>query(offering()));
@@ -158,7 +173,7 @@ test('swap destinations follow FR34: same term, exact subjects, any major, never
   reads();const other=id(41),otherSlot=id(42);
   const found=mock.method(ScheduleTemplate,'find',()=>query([
     {...template(),_id:TEMPLATE},                                   // the student's current group
-    {...template(),_id:id(50),groupNumber:'2'},                     // same subjects, same major
+    {...template(),_id:id(50),groupNumber:'1'},                     // same subjects, same major
     {...template(),_id:id(51),groupNumber:'1',major:'DMET'},        // same subjects, other major
     {...template(),_id:id(52),groupNumber:'3'},                     // one extra subject
     {...template(),_id:id(53),groupNumber:'4'},                     // selection points at a slot that no longer exists
@@ -207,6 +222,14 @@ test('groups for the same term, major and semester must contain the same courses
 test('invalid template selection cannot create a template',async()=>{
   writes();const created=mock.method(ScheduleTemplate,'create',async()=>{throw new Error('must not save');});
   assert.equal((await call(controller.createTemplate,{body:{...templateBody,offerings:[]}})).status,400);assert.equal(created.mock.calls.length,0);
+});
+test('template creation requires every official curriculum course for the semester',async()=>{
+  writes({curriculum:[{code:'CSEN301'},{code:'CSEN302'}]});
+  const created=mock.method(ScheduleTemplate,'create',async()=>{throw new Error('must not save');});
+  const result=await call(controller.createTemplate,{body:templateBody});
+  assert.equal(result.status,409);
+  assert.match(result.body.error.message,/CSEN302/);
+  assert.equal(created.mock.calls.length,0);
 });
 test('assigned templates and stale revisions cannot be edited',async()=>{
   writes();mock.method(StudentSchedule,'exists',()=>query({_id:id(50)}));

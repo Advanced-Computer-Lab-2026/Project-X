@@ -44,7 +44,7 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
         <div className="detail-grid">
           <div><small>MAJOR</small><b>{schedule.major || '—'}</b></div>
           <div><small>SEMESTER</small><b>{schedule.semester ?? '—'}</b></div>
-          <div><small>STUDENT GROUP</small><b>{schedule.groupNumber || 'Needs review'}</b></div>
+          <div><small>STUDENT GROUP</small><b>{schedule.groupNumber || 'Not set'}</b></div>
           <div><small>STATUS</small><span className={`workflow-label ${schedule.published ? 'green' : 'gray'}`}><i/>{schedule.published ? 'Published' : 'Draft'}</span></div>
           <div><small>ASSIGNED STUDENTS</small><b>{schedule.assignedCount}</b></div>
           <div><small>TOTAL CREDIT HOURS</small><b>{totalCredits ?? 'Unavailable'}</b></div>
@@ -56,10 +56,10 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
           {!entries.length && <p className="schedule-help">No courses have been added to this schedule.</p>}
           {entries.map(entry => <div className="schedule-offering" key={entry._id || String(entry.courseOffering)}>
             <div className="schedule-offering-head"><div><b>{entry.offering?.course?.code || 'Unavailable course'}</b> · {entry.offering?.course?.name || 'Course details are no longer available'}<small> · {Number(entry.offering?.course?.creditHours) > 0 ? `${entry.offering.course.creditHours} credit hours` : 'Credit hours unavailable'}</small></div></div>
-            {entry.needsReview && <p className="schedule-alert" role="status">Some saved course or section details are missing. Review this schedule before assigning it.</p>}
+            {entry.needsReview && <p className="schedule-alert" role="status">Some saved course or section details are missing. Complete this schedule before assigning it.</p>}
             {entry.slots.length > 0 && <div className="student-table-wrap"><table className="student-table schedule-details-table">
               <thead><tr><th>COMPONENT</th><th>GROUP</th><th>DAY</th><th>TIME</th><th>LOCATION</th></tr></thead>
-              <tbody>{entry.slots.map(slot => <tr key={slot._id}><td>{slot.type}</td><td>{slot.group || 'All'}</td><td>{slot.day}</td><td>{slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : 'Needs review'}</td><td>{slot.location || '—'}</td></tr>)}</tbody>
+              <tbody>{entry.slots.map(slot => <tr key={slot._id}><td>{slot.type}</td><td>{slot.group || 'All'}</td><td>{slot.day}</td><td>{slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : 'Time missing'}</td><td>{slot.location || '—'}</td></tr>)}</tbody>
             </table></div>}
           </div>)}
         </div>

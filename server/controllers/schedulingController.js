@@ -49,7 +49,7 @@ function assertSelection(entry) {
 }
 function courseFromSelection(template, entry, offering) {
   requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
-  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester, template.groupNumber);
+  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester);
 }
 async function templateCourses(template, selections, session = null) {
   assertTemplateReady(template, selections);
@@ -69,6 +69,25 @@ function templateCoursesFromLoaded(template, selections, offeringsById) {
     return courseFromSelection(template, entry, offeringsById.get(String(entry.courseOffering)));
   });
   assertCompleteCourses(courses); return courses;
+}
+async function assertCoversCurriculumCourses(template, courses, session = null) {
+  const official = await Course.find({ curriculumPlacements: { $elemMatch: { semester: template.semester, scope: { $in: ['Common', template.major] } } } })
+    .select('code').session(session).lean();
+  if (!official.length) return;
+  const selectedCodes = new Set(courses.map(course => course.courseCode.trim().toUpperCase()));
+  const missing = official.map(course => course.code.trim().toUpperCase()).filter(code => !selectedCodes.has(code));
+  requireRule(!missing.length, `This schedule is missing official semester ${template.semester} courses: ${missing.join(', ')}.`, 409,
+    'Prepare and open the missing course offerings, add their lecture/tutorial/lab slots, then include them in the schedule.');
+}
+async function templateValidationFromLoaded(template, selections, offeringsById) {
+  try {
+    const courses = templateCoursesFromLoaded(template, selections, offeringsById);
+    await assertCoversCurriculumCourses(template, courses);
+    return { assignable: true, validationIssues: [] };
+  } catch (error) {
+    if (error instanceof SchedulingError) return { assignable: false, validationIssues: [error.message] };
+    throw error;
+  }
 }
 const sameCourseSet = (left, right) => left.size === right.size && [...left].every(code => right.has(code));
 async function assertSameCohortCourseSet(template, courses, session, excludedTemplateId = null) {
@@ -144,7 +163,7 @@ export const prepareCurriculumOfferings = handler(async (req, res) => {
     try {
       const offering = await CourseOffering.findOneAndUpdate(
         { course: course._id, academicTerm: term._id },
-        { $setOnInsert: { status: 'Draft', notes: 'Draft offering prepared from the official curriculum. Add verified capacity and actual meeting slots before opening.' },
+        { $setOnInsert: { status: 'Draft', notes: 'Draft offering prepared from the official curriculum. Add verified capacity and actual timetable slots before opening.' },
           $addToSet: { eligibleCohorts: { $each: eligibleCohorts } } },
         { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
       );
@@ -164,15 +183,23 @@ export const listTemplates = handler(async (req, res) => {
   const term = await termById(req.query.termId);
   const templates = await ScheduleTemplate.find({ academicTerm: term._id }).sort({ major: 1, semester: 1, groupNumber: 1 }).lean();
   const entries = await ScheduleTemplateOffering.find({ template: { $in: templates.map(t => t._id) } }).lean();
+  const offeringIds = [...new Set(entries.map(entry => String(entry.courseOffering)).filter(value => /^[a-f\d]{24}$/i.test(value)))];
+  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course').lean() : [];
+  const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));
   const assignmentCounts = templates.length ? await StudentSchedule.aggregate([
     { $match: { template: { $in: templates.map(t => t._id) } } },
     { $group: { _id: '$template', count: { $sum: 1 } } },
   ]) : [];
   const assignedByTemplate = new Map(assignmentCounts.map(item => [String(item._id), item.count]));
-  res.json({ success: true, data: templates.map(t => ({ ...t,
-    assignedCount: assignedByTemplate.get(String(t._id)) || 0,
-    offerings: entries.filter(e => String(e.template) === String(t._id)),
-  })) });
+  const data = await Promise.all(templates.map(async t => {
+    const templateEntries = entries.filter(e => String(e.template) === String(t._id));
+    const validation = await templateValidationFromLoaded(t, templateEntries, offeringsById);
+    return { ...t, ...validation,
+      assignedCount: assignedByTemplate.get(String(t._id)) || 0,
+      offerings: templateEntries,
+    };
+  }));
+  res.json({ success: true, data });
 });
 export const getTemplate = handler(async (req, res) => {
   objectId(req.params.id, 'schedule');
@@ -243,6 +270,7 @@ export const createTemplate = handler(async (req, res) => {
   const template = await transaction(async session => {
     const draft = { ...fields, academicTerm: term._id };
     const courses = await templateCourses(draft, req.body.offerings, session);
+    await assertCoversCurriculumCourses(draft, courses, session);
     await assertSameCohortCourseSet(draft, courses, session);
     const [created] = await ScheduleTemplate.create([draft], { session });
     await ScheduleTemplateOffering.insertMany(req.body.offerings.map(e => ({ template: created._id, courseOffering: e.courseOffering, slotIds: e.slotIds })), { session });
@@ -260,6 +288,7 @@ export const updateTemplate = handler(async (req, res) => {
       'Create another group, reassign its students, then edit the unused template.');
     Object.assign(template, fields); template.revision += 1;
     const courses = await templateCourses(template, req.body.offerings, session);
+    await assertCoversCurriculumCourses(template, courses, session);
     await assertSameCohortCourseSet(template, courses, session, template._id);
     await template.save({ session });
     await ScheduleTemplateOffering.deleteMany({ template: template._id }, { session });
@@ -301,10 +330,11 @@ const assign = reassign => handler(async (req, res) => {
     requireRule(!issue, issue?.message, 409, issue?.hint);
     let record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id }).session(session);
     requireRule(reassign ? Boolean(record) : !record, reassign ? 'No assignment exists. Use Assign first.' : 'An assignment already exists. Use Reassign.', 409);
-    requireRule(!record || (record.complete && record.courses.length > 0), 'The legacy assignment needs review before seats can be moved safely.', 409,
+    requireRule(!record || (record.complete && record.courses.length > 0), 'The legacy assignment is incomplete, so seats cannot be moved safely.', 409,
       'Ask the administrator to reconcile its selected slots and capacity counts first.');
     const entries = await ScheduleTemplateOffering.find({ template: template._id }).session(session);
     const courses = await templateCourses(template, entries, session);
+    await assertCoversCurriculumCourses(template, courses, session);
     await moveSeats(record?.courses || [], courses, session);
     template.revision += 1; await template.save({ session });
     if (!record) record = new StudentSchedule({ student: student._id, academicTerm: term._id });

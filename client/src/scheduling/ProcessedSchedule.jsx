@@ -24,7 +24,7 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
       <div><small>TERM / GROUP</small><b>{data.academicTerm.name} · {data.group.name}</b></div>
       <div><small>STATUS</small><b>{data.status}</b></div>
     </div></div>
-    {data.validationIssues?.length > 0 && <p role="status">Needs review: {data.validationIssues.join('; ')}</p>}
+    {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
     <div className="directory-panel schedule-block"><h3>Registered courses</h3>
       <div className="student-table-wrap"><table className="student-table schedule-table"><thead><tr><th>Course</th><th>Name</th><th>Credit hours</th></tr></thead>
         <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}><td>{chooseCourse ? <button className="text-button" onClick={() => setCourse(c.courseCode)} aria-pressed={course === c.courseCode}>{c.courseCode}</button> : c.courseCode}</td><td>{c.courseName}</td><td>{c.creditHours}</td></tr>)}</tbody>

@@ -21,8 +21,8 @@ export function assertNoClashes(slots) {
       `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`);
   }
 }
-// A component group may meet more than once per week: select all its meetings.
-export function selectCourseSlots(offering, slotIds, major, semester, groupNumber) {
+// A component group may have more than one weekly slot; select all slots for that component group.
+export function selectCourseSlots(offering, slotIds, major, semester) {
   requireRule(offering.course && offering.status === 'Open', 'Use an open published course offering.');
   if (offering.eligibleCohorts?.length) {
     requireRule(offering.eligibleCohorts.some(cohort => cohort.major === major && cohort.semester === semester), 'Offering is not eligible for this major and semester.');
@@ -35,11 +35,6 @@ export function selectCourseSlots(offering, slotIds, major, semester, groupNumbe
   const selected = all.filter(slot => slotIds.map(String).includes(String(slot._id)));
   requireRule(selected.length === slotIds.length, 'A selected slot no longer exists.');
   requireRule(all.length > 0, 'This offering has no timetable slots.');
-  if (groupNumber !== undefined && groupNumber !== null && String(groupNumber).trim()) {
-    const targetGroup = String(groupNumber).trim();
-    requireRule(selected.every(slot => (slot.group || 'All') === 'All' || String(slot.group) === targetGroup),
-      `Group ${targetGroup} must use its matching course sections.`);
-  }
   const hoursByType = { Lecture: offering.course.contactHours?.lecture, Tutorial: offering.course.contactHours?.tutorial, Lab: offering.course.contactHours?.lab };
   const requiredTypes = Object.entries(hoursByType).filter(([, hours]) => Number(hours) > 0).map(([type]) => type);
   for (const type of new Set([...all.map(slot => slot.type), ...requiredTypes])) {
@@ -48,12 +43,7 @@ export function selectCourseSlots(offering, slotIds, major, semester, groupNumbe
     const groups = new Set(chosen.map(slot => slot.group || 'All'));
     requireRule(groups.size === 1, `Select only one ${type} group for ${offering.course.code}.`);
     const group = [...groups][0];
-    requireRule(chosen.length === all.filter(slot => slot.type === type && (slot.group || 'All') === group).length, `Select every meeting of ${type} group ${group}.`);
-    const hours = hoursByType[type];
-    if (Number.isFinite(Number(hours)) && Number(hours) > 0 && Number(hours) % 2 === 0) {
-      requireRule(chosen.length === Number(hours) / 2,
-        `${offering.course.code} needs ${Number(hours) / 2} ${type.toLowerCase()} meeting${Number(hours) === 2 ? '' : 's'} per week according to the workbook.`);
-    }
+    requireRule(chosen.length === all.filter(slot => slot.type === type && (slot.group || 'All') === group).length, `Select every slot of ${type} group ${group}.`);
   }
   return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours: offering.course.creditHours,
     slots: selected.map(slot => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period,
@@ -62,7 +52,7 @@ export function selectCourseSlots(offering, slotIds, major, semester, groupNumbe
 export function assertCompleteCourses(courses) {
   requireRule(Array.isArray(courses) && courses.length > 0, 'The schedule must contain courses.');
   requireRule(new Set(courses.map(c => c.courseCode)).size === courses.length, 'A course can appear only once in a schedule.');
-  for (const course of courses) requireRule(course.slots?.length > 0, 'Each course needs its required weekly meeting slots.');
+  for (const course of courses) requireRule(course.slots?.length > 0, 'Each course needs its required weekly section slots.');
   assertNoClashes(courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
 }
 export function canViewSchedule(role, studentType, record) {
