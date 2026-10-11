@@ -5,15 +5,17 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
+import { MAJORS } from '../models/Student.js';
 import { SchedulingError, requireRule, selectCourseSlots, assertCompleteCourses, canViewSchedule, sameSubjects, scheduleView } from '../services/schedulingRules.js';
 
 const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
+const escapeRegex = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const handler = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) {
     const duplicate = error.code === 11000;
     const status = error instanceof SchedulingError ? error.status : duplicate ? 409 : 500;
     if (status === 500) console.error('Scheduling operation failed:', error.name);
-    res.status(status).json({ success: false, error: { code: duplicate ? 'DUPLICATE' : 'SCHEDULING_ERROR',
+    res.status(status).json({ success: false, error: { code: duplicate ? 'DUPLICATE' : error.code || 'SCHEDULING_ERROR',
       message: duplicate ? 'This group name or student assignment already exists for the term.' : status === 500 ? 'Unable to complete the scheduling operation.' : error.message,
       hint: error.hint || 'Refresh and retry. If the problem continues, ask the administrator to check the MongoDB connection and transaction support.' } });
   }
@@ -64,7 +66,7 @@ function templateCoursesFromLoaded(template, selections, offeringsById) {
 const templateFields = body => {
   requireRule(body && typeof body === 'object', 'Send the template details.');
   requireRule(typeof body.name === 'string' && body.name.trim().length > 0 && body.name.length <= 100, 'Enter a group name of 1–100 characters.');
-  requireRule(['CS', 'DMET'].includes(body.major), 'Choose CS or DMET.');
+  requireRule(MAJORS.includes(body.major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
   requireRule(Number.isInteger(body.semester) && body.semester >= 1 && body.semester <= 12, 'Choose a semester from 1 to 12.');
   requireRule(typeof body.groupNumber === 'string' && body.groupNumber.trim().length > 0 && body.groupNumber.length <= 30, 'Enter a group number of 1–30 characters.');
   requireRule(body.description === undefined || typeof body.description === 'string', 'Description must be text.');
@@ -75,11 +77,65 @@ export const getSchedulingOptions = handler(async (req, res) => {
   const term = await termById(req.query.termId);
   res.json({ success: true, data: await CourseOffering.find({ academicTerm: term._id, status: 'Open' }).populate('course').lean() });
 });
+export const getSchedulingMajors = handler(async (_req, res) => {
+  res.json({ success: true, data: MAJORS });
+});
 export const listTemplates = handler(async (req, res) => {
   const term = await termById(req.query.termId);
   const templates = await ScheduleTemplate.find({ academicTerm: term._id }).sort({ major: 1, semester: 1, groupNumber: 1 }).lean();
   const entries = await ScheduleTemplateOffering.find({ template: { $in: templates.map(t => t._id) } }).lean();
-  res.json({ success: true, data: templates.map(t => ({ ...t, offerings: entries.filter(e => String(e.template) === String(t._id)) })) });
+  const assignmentCounts = templates.length ? await StudentSchedule.aggregate([
+    { $match: { template: { $in: templates.map(t => t._id) } } },
+    { $group: { _id: '$template', count: { $sum: 1 } } },
+  ]) : [];
+  const assignedByTemplate = new Map(assignmentCounts.map(item => [String(item._id), item.count]));
+  res.json({ success: true, data: templates.map(t => ({ ...t,
+    assignedCount: assignedByTemplate.get(String(t._id)) || 0,
+    offerings: entries.filter(e => String(e.template) === String(t._id)),
+  })) });
+});
+export const searchSchedulingStudents = handler(async (req, res) => {
+  if (req.query.termId) await termById(req.query.termId);
+  const role = req.user.role;
+  const requestedType = String(req.query.type || '').trim();
+  requireRule(!requestedType || ['Normal', 'Advising'].includes(requestedType), 'Choose Normal or Advising students.');
+  let type = requestedType;
+  if (role === 'ADVISOR') type = 'Advising';
+
+  const filter = {};
+  if (type) filter.type = type;
+  else if (['COORDINATOR', 'ADMINISTRATOR'].includes(role)) filter.type = { $in: ['Normal', 'Advising'] };
+  else throw new SchedulingError(403, 'Only staff can search student schedules.');
+
+  if (req.query.templateId) {
+    requireRule(role === 'COORDINATOR', 'Only Coordinators can use template assignment filters.', 403);
+    objectId(req.query.templateId, 'template');
+    const template = await ScheduleTemplate.findById(req.query.templateId).lean();
+    requireRule(template, 'Template not found.', 404);
+    filter.type = 'Normal';
+    filter.major = template.major;
+    filter.semester = template.semester;
+    filter.active = true;
+    filter.accountStatus = 'ACTIVE';
+  }
+  const q = String(req.query.q || '').trim();
+  if (q) {
+    const matcher = new RegExp(escapeRegex(q), 'i');
+    if (req.query.templateId || req.query.searchBy === 'studentId') filter.studentId = matcher;
+    else filter.$or = [{ studentId: matcher }, { fullName: matcher }, { email: matcher }];
+  }
+  const students = await Student.find(filter).sort({ fullName: 1, studentId: 1 }).limit(20).select('studentId fullName email major semester type active accountStatus').lean();
+  let assignments = new Map();
+  if (req.query.termId && students.length) {
+    const records = await StudentSchedule.find({ academicTerm: req.query.termId, student: { $in: students.map(student => student._id) } }).select('student template groupNumber status').lean();
+    assignments = new Map(records.map(record => [String(record.student), { templateId: record.template, groupNumber: record.groupNumber, status: record.status }]));
+  }
+  res.json({ success: true, data: { students: students.map(student => ({
+    id: student._id, studentId: student.studentId, fullName: student.fullName, email: student.email,
+    major: student.major, semester: student.semester, type: student.type,
+    active: student.active, accountStatus: student.accountStatus,
+    assignment: assignments.get(String(student._id)) || null,
+  })) } });
 });
 export const createTemplate = handler(async (req, res) => {
   const fields = templateFields(req.body); const term = await termById(req.body.academicTerm);

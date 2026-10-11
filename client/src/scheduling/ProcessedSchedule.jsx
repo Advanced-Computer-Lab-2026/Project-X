@@ -17,6 +17,7 @@ export const defaultTermId = (terms, today = new Date().toISOString().slice(0, 1
 export function ScheduleDetails({ data, chooseCourse = false }) {
   const [course, setCourse] = useState('');
   useEffect(() => setCourse(''), [data]);
+  const selectedSlots = data.schedule.filter(s => s.courseCode === course);
   return <>
     <div className="directory-panel schedule-summary"><div className="detail-grid">
       <div><small>STUDENT</small><b>{data.student.fullName} · {data.student.studentId}</b></div>
@@ -30,7 +31,8 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
         <tfoot><tr><td colSpan="2">Total credit hours</td><td>{data.totalCreditHours}</td></tr></tfoot></table></div>
     </div>
     {course && <section className="directory-panel schedule-block print-hide" aria-label="Selected course details"><h3>{course} · Assigned components</h3>
-      {data.schedule.filter(s => s.courseCode === course).map((s,i) => <p key={i}>{s.type} · Group {s.group || 'All'} · {s.day} {s.startTime}–{s.endTime} · {s.location}</p>)}
+      <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Group</th><th>Day</th><th>Time</th><th>Location</th></tr></thead>
+        <tbody>{selectedSlots.map((s,i) => <tr key={`${s.slotId || s.type}-${i}`}><td>{s.type}</td><td>{s.group || 'All'}</td><td>{s.day}</td><td>{s.startTime}–{s.endTime}</td><td>{s.location}</td></tr>)}</tbody></table></div>
       <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
     <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>
   </>;
@@ -95,12 +97,23 @@ export default function ProcessedSchedule() {
   const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
+  const [studentQuery, setStudentQuery] = useState(''), [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {
     let current = true; setLoading(true); setError('');
-    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(defaultTermId(list)); } })
+    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(''); } })
       .catch(e => { if (current) setError(failureText(e)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [termAttempt]);
+  useEffect(() => {
+    if (!staff || !termId || !studentQuery.trim()) { setStudentMatches([]); setStudentSearchError(''); setStudentSearchLoading(false); return undefined; }
+    let current = true; const controller = new AbortController(); setStudentSearchLoading(true); setStudentSearchError('');
+    const params = new URLSearchParams({ termId, q: studentQuery.trim(), searchBy: 'studentId' });
+    request(`/scheduling/students?${params}`, { signal: controller.signal })
+      .then((value) => { if (current) setStudentMatches(value.students || []); })
+      .catch((failure) => { if (current && failure.name !== 'AbortError') setStudentSearchError(failureText(failure)); })
+      .finally(() => { if (current) setStudentSearchLoading(false); });
+    return () => { current = false; controller.abort(); };
+  }, [staff, termId, studentQuery]);
   return <div className="portal-content scheduling-workspace">
     <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Schedule groups' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
       <label>Academic term <select className="filter-select" value={termId} onChange={e => { setTermId(e.target.value); setStudentId(''); }} disabled={loading}>
@@ -112,9 +125,20 @@ export default function ProcessedSchedule() {
       {user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
       {staff && <div className="directory-panel schedule-lookup print-hide"><h3>View a student's schedule</h3><p>Enter a student ID to open that student's weekly schedule for the selected term.</p>
         <form className="schedule-controls" onSubmit={e => { e.preventDefault(); setStudentId(studentInput.trim()); setAttempt(v => v + 1); }}>
+          <label>Search student ID <input value={studentQuery} onChange={e => setStudentQuery(e.target.value)} placeholder="64-12345"/></label>
           <label>Student ID <input required value={studentInput} onChange={e => setStudentInput(e.target.value)} placeholder="64-12345"/></label><button className="btn-primary">View schedule</button>
           {studentId && <button type="button" className="subtle-button" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
-        </form></div>}
+        </form>
+        {studentSearchLoading && <p className="schedule-help" role="status">Loading students…</p>}
+        {studentSearchError && <p className="api-error" role="alert">{studentSearchError}</p>}
+        {!studentSearchLoading && !studentSearchError && studentMatches.length > 0 && <div className="schedule-student-results">
+          {studentMatches.map((student) => <button type="button" className={`schedule-student-option ${student.studentId === studentInput ? 'selected' : ''}`} key={student.id} onClick={() => { setStudentInput(student.studentId); setStudentId(student.studentId); setAttempt(v => v + 1); }}>
+            <span><b>{student.fullName}</b><small>{student.studentId} · {student.type} · {student.major} semester {student.semester}</small></span>
+            <span className={student.assignment ? 'workflow-label green' : 'workflow-label gray'}><i/>{student.assignment ? student.assignment.status : 'No term schedule'}</span>
+          </button>)}
+        </div>}
+        {!studentSearchLoading && !studentSearchError && studentQuery.trim() && studentMatches.length === 0 && <p className="schedule-help">No student ID matches this search.</p>}
+      </div>}
       {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
       {(!staff || studentId) && <>
         <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/></>}

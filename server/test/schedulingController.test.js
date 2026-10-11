@@ -18,7 +18,7 @@ import CourseOffering from '../models/CourseOffering.js';
 import * as controller from '../controllers/schedulingController.js';
 const id = n => n.toString(16).padStart(24,'0');
 const TERM=id(1), SID=id(2), TEMPLATE=id(3), OFFERING=id(4), SLOT=id(5);
-const query = value => { const q = { session:()=>q, populate:()=>q, sort:()=>q, lean:()=>q, select:()=>q, then:(resolve,reject)=>Promise.resolve(value).then(resolve,reject) }; return q; };
+const query = value => { const q = { session:()=>q, populate:()=>q, sort:()=>q, limit:()=>q, lean:()=>q, select:()=>q, then:(resolve,reject)=>Promise.resolve(value).then(resolve,reject) }; return q; };
 const student = () => ({ _id:SID, studentId:'64-12345',fullName:'Test Student',major:'CS',semester:3,type:'Normal',active:true,accountStatus:'ACTIVE' });
 const term = { _id:TERM,name:'Winter' };
 const course = () => ({ offeringId:OFFERING,courseCode:'CSEN301',courseName:'Algorithms',creditHours:6,slots:[{slotId:SLOT,type:'Lecture',group:'1',day:'Sunday',startTime:'09:00',endTime:'10:00',location:'H1'}] });
@@ -85,6 +85,31 @@ test('legacy references without processed slot snapshots are not shown to studen
 test('invalid terms fail before database access and missing schedules give useful feedback',async()=>{
   assert.equal((await call(controller.getMySchedule,{query:{termId:'bad'}})).status,400);
   reads(student(),null);const result=await call(controller.getMySchedule);assert.equal(result.status,404);assert.match(result.body.error.hint,/term/);
+});
+test('template list includes assignment lock metadata',async()=>{
+  mock.method(AcademicTerm,'findById',()=>query(term));
+  mock.method(ScheduleTemplate,'find',()=>query([template(),{...template(),_id:id(30),groupNumber:'2'}]));
+  mock.method(ScheduleTemplateOffering,'find',()=>query([{template:TEMPLATE,courseOffering:OFFERING,slotIds:[SLOT]}]));
+  mock.method(StudentSchedule,'aggregate',async()=>[{_id:TEMPLATE,count:2}]);
+  const result=await call(controller.listTemplates,{user:{id:id(10),role:'COORDINATOR'}});
+  assert.equal(result.status,200);assert.equal(result.body.data[0].assignedCount,2);assert.equal(result.body.data[1].assignedCount,0);
+});
+test('student search narrows assignment candidates by selected template and term status',async()=>{
+  mock.method(AcademicTerm,'findById',()=>query(term));mock.method(ScheduleTemplate,'findById',()=>query(template()));
+  const found=mock.method(Student,'find',()=>query([student()]));
+  mock.method(StudentSchedule,'find',()=>query([{student:SID,template:TEMPLATE,groupNumber:'1',status:'Processed'}]));
+  const result=await call(controller.searchSchedulingStudents,{user:{id:id(10),role:'COORDINATOR'},query:{termId:TERM,templateId:TEMPLATE,type:'Normal',q:'64-'}});
+  assert.equal(result.status,200);assert.equal(result.body.data.students[0].assignment.status,'Processed');
+  assert.equal(found.mock.calls[0].arguments[0].type,'Normal');assert.equal(found.mock.calls[0].arguments[0].major,'CS');assert.equal(found.mock.calls[0].arguments[0].semester,3);
+  assert.ok(found.mock.calls[0].arguments[0].studentId);assert.equal(found.mock.calls[0].arguments[0].$or,undefined);
+});
+test('staff schedule lookup can search by student id without listing names by default',async()=>{
+  mock.method(AcademicTerm,'findById',()=>query(term));
+  const found=mock.method(Student,'find',()=>query([student()]));
+  mock.method(StudentSchedule,'find',()=>query([]));
+  const result=await call(controller.searchSchedulingStudents,{user:{id:id(10),role:'ADMINISTRATOR'},query:{termId:TERM,searchBy:'studentId',q:'64-'}});
+  assert.equal(result.status,200);assert.equal(result.body.data.students.length,1);
+  assert.ok(found.mock.calls[0].arguments[0].studentId);assert.equal(found.mock.calls[0].arguments[0].$or,undefined);
 });
 function writes({existing=null,full=false}={}) {
   const o=offering();if(full){o.enrolledCount=1;o.scheduleSlots[0].enrolledCount=1;}
