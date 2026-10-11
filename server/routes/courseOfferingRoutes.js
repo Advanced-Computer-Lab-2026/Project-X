@@ -7,8 +7,12 @@ import {
   updateOfferingStatus,
   deleteOffering,
 } from '../controllers/courseOfferingController.js';
+import { ROLES } from '../constants/identity.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
+
+router.use(requireAuth, requireRoles(ROLES.ADMINISTRATOR));
 
 // FR-26: View & Filter Offerings
 router.get('/', getOfferings);

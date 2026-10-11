@@ -7,4 +7,4 @@
  8. When saving the transcript as a pdf, the scroll bar stil appears in the pdf.
 
  
- 
+ 9. i shouldnt be able to to create a cousre offering as a coordinator
