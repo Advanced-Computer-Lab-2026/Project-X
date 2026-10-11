@@ -130,7 +130,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
         day: 'Sunday',
         period: 1,
         location: 'C7.218',
-        group: '1',
+        group: 'All',
         instructor: '',
         capacity: 30,
         enrolledCount: 0,
@@ -196,7 +196,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
           {offering.course?.code} — Schedule Slots &amp; Capacities
         </h2>
         <p style={{ marginBottom: '1.25rem' }}>
-          Define real lecture, tutorial, and lab meeting times, rooms, student groups, and capacities. The workbook gives weekly contact hours, not a timetable.
+          Lecture, tutorial and lab slots with their rooms and capacities.
         </p>
         {offering.course?.contactHours && (
           <div className="workflow-card" style={{ marginBottom: '1rem' }}>
@@ -335,7 +335,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '95px 95px 145px 85px 75px 1fr 65px 60px 34px',
+                gridTemplateColumns: '95px 95px 145px 85px 1fr 65px 60px 34px',
                 gap: '6px',
                 padding: '0 10px 4px 10px',
                 fontSize: '0.72rem',
@@ -349,7 +349,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
               <span>Day</span>
               <span>Period</span>
               <span>Room</span>
-              <span>Section</span>
               <span>Instructor / TA</span>
               <span>Cap</span>
               <span style={{ textAlign: 'center' }}>Seats</span>
@@ -368,7 +367,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                   key={index}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '95px 95px 145px 85px 75px 1fr 65px 60px 34px',
+                    gridTemplateColumns: '95px 95px 145px 85px 1fr 65px 60px 34px',
                     gap: '6px',
                     alignItems: 'center',
                     background: 'var(--surface-subtle)',
@@ -420,15 +419,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     onChange={(e) => updateSlot(index, 'location', e.target.value)}
                     title="Room / Lab / Hall"
                     required
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
-                  />
-
-                  <input
-                    type="text"
-                    placeholder="Grp"
-                    value={slot.group || ''}
-                    onChange={(e) => updateSlot(index, 'group', e.target.value)}
-                    title="Course section label (1, 2, or All)"
                     style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
