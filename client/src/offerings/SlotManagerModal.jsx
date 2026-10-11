@@ -1,17 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Trash2, X, Clock, MapPin, Users, Calendar, AlertCircle } from 'lucide-react';
 import { updateOfferingSlots } from './api.js';
+import { DAILY_PERIODS, TEACHING_DAYS } from '../scheduling/timetable.js';
 
-const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+const DAYS = TEACHING_DAYS;
 const TYPES = ['Lecture', 'Tutorial', 'Lab'];
-const PERIODS = [1, 2, 3, 4, 5];
-const SLOT_TIMES = {
-  1: { start: '08:15', end: '09:45' },
-  2: { start: '10:00', end: '11:30' },
-  3: { start: '11:45', end: '13:15' },
-  4: { start: '13:45', end: '15:15' },
-  5: { start: '15:45', end: '17:15' },
-};
+const PERIODS = DAILY_PERIODS.map(({ period }) => period);
+const SLOT_TIMES = Object.fromEntries(DAILY_PERIODS.map(({ period, start, end }) => [period, { start, end }]));
 const CONTACT_COMPONENTS = [['Lecture', 'lecture'], ['Tutorial', 'tutorial'], ['Lab', 'lab']];
 const contactRequirement = (hours) => {
   if (!Number.isFinite(Number(hours))) return 'Not provided in the curriculum workbook';
@@ -354,7 +349,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
               <span>Day</span>
               <span>Period</span>
               <span>Room</span>
-              <span>Group</span>
+              <span>Section</span>
               <span>Instructor / TA</span>
               <span>Cap</span>
               <span style={{ textAlign: 'center' }}>Seats</span>
@@ -433,7 +428,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     placeholder="Grp"
                     value={slot.group || ''}
                     onChange={(e) => updateSlot(index, 'group', e.target.value)}
-                    title="Student section (Group 1, Group 2, or All)"
+                    title="Course section label (1, 2, or All)"
                     style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 

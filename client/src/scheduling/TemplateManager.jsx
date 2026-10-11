@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 import ScheduleTemplateDetails from './ScheduleTemplateDetails.jsx';
+import CourseTimePicker from './CourseTimePicker.jsx';
+import { sectionOf, slotsForSection } from './timetable.js';
 
 const COMPONENT_ORDER = ['Lecture', 'Tutorial', 'Lab'];
 const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 const emptyForm = (major = '') => ({ name: '', description: '', major, semester: 1, groupNumber: '', published: false, offerings: [] });
 const failureText = (error) => `${error.message} ${error.hint || ''}`.trim();
-const groupOf = (slot) => slot.group || 'All';
+const groupOf = sectionOf;
 const componentTypes = (offering) => {
   const hours = offering.course?.contactHours || {};
   return COMPONENT_ORDER.filter((type) => {
@@ -16,21 +18,12 @@ const componentTypes = (offering) => {
     return Number(hours[key]) > 0 || offering.scheduleSlots.some((slot) => slot.type === type);
   });
 };
-const slotLabel = (slot) => `${slot.day} ${slot.startTime || '?'}–${slot.endTime || '?'} · ${slot.location}`;
 const contactHoursLabel = (hours) => hours
   ? `L ${hours.lecture ?? '—'} · T ${hours.tutorial ?? '—'} · Lab ${hours.lab ?? '—'} · ${hours.total ?? '—'} total hrs/week`
   : 'Contact hours not loaded';
-const sectionGroupsForType = (offering, type) => [...new Set(offering.scheduleSlots.filter((slot) => slot.type === type).map(groupOf))]
-  .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 const selectedSlotsFor = (offering, entry, type) => offering.scheduleSlots
   .filter((slot) => slot.type === type && (entry?.slotIds || []).includes(slot._id));
-const selectedGroupFor = (offering, entry, type) => {
-  const groups = [...new Set(selectedSlotsFor(offering, entry, type).map(groupOf))];
-  return groups.length === 1 ? groups[0] : '';
-};
-const slotIdsForGroup = (offering, type, group) => offering.scheduleSlots
-  .filter((slot) => slot.type === type && groupOf(slot) === group)
-  .map((slot) => slot._id);
+const slotIdsForGroup = (offering, type, group) => slotsForSection(offering, type, group).map((slot) => slot._id);
 const componentIssues = (offering, entry) => componentTypes(offering).flatMap((type) => {
   const selected = selectedSlotsFor(offering, entry, type);
   const groups = new Set(selected.map(groupOf));
@@ -113,7 +106,6 @@ export default function TemplateManager({ termId, onAssigned }) {
         request(`/scheduling/templates/${template._id}`),
         request(`/scheduling/options?termId=${termId}`),
       ]);
-      if (fresh.assignedCount > 0) throw new Error('This schedule has been assigned and is locked. Create a new schedule to replace it.');
       const savedEntries = (fresh.offerings || []).map(entry => ({ courseOffering: String(entry.courseOffering), slotIds: (entry.slotIds || []).map(String) }));
       setOptions(freshOptions);
       setForm({ ...emptyForm(majors[0] || ''), ...fresh, offerings: savedEntries, groupNumber: String(fresh.groupNumber ?? ''), revision: fresh.revision ?? 0 });
@@ -264,18 +256,9 @@ export default function TemplateManager({ termId, onAssigned }) {
                   <span className={`workflow-label ${state === 'Included' ? 'green' : entry ? '' : 'gray'}`}><i/>{state}</span>
                 </div>
                 {!types.length ? <p className="schedule-help">This offering has no timetable slots yet, so it cannot be added.</p> : entry ? <>
-                  <div className="schedule-fields">{types.map((type) => {
-                    const groups = sectionGroupsForType(offering, type);
-                    const selectedGroup = selectedGroupFor(offering, entry, type);
-                    const selectedSlots = selectedSlotsFor(offering, entry, type);
-                    return <label key={type}>{type}<select value={selectedGroup} onChange={(event) => selectSlots(offering, type, event.target.value)}>
-                      <option value="">Select section</option>
-                      {groups.map((group) => {
-                        const slots = offering.scheduleSlots.filter((slot) => slot.type === type && groupOf(slot) === group);
-                        return <option key={group} value={group}>{group === 'All' ? 'All students' : `Group ${group}`} · {slots.length} slot{slots.length === 1 ? '' : 's'}</option>;
-                      })}
-                    </select><small className="schedule-help">{selectedSlots.map(slotLabel).join('; ') || 'No section selected'}</small></label>;
-                  })}</div>
+                  <div className="schedule-fields">{types.map((type) => <CourseTimePicker key={type}
+                    offering={offering} type={type} slotIds={entry.slotIds}
+                    onSelect={(section) => selectSlots(offering, type, section)}/>)}</div>
                   {missing.length > 0 && <p className="schedule-alert">Choose a complete section for: {missing.join(', ')}.</p>}
                   <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>
                 </> : <button type="button" className="subtle-button" disabled={!types.length} onClick={() => toggleCourse(offering)}>Add course to schedule</button>}
@@ -314,18 +297,18 @@ export default function TemplateManager({ termId, onAssigned }) {
       {templates.length > 0 ? <div className="student-table-wrap schedule-list"><table className="student-table">
         <thead><tr><th>STUDENT GROUP</th><th>SCHEDULE NAME</th><th>MAJOR</th><th>SEMESTER</th><th>COURSES</th><th>STATUS</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{templates.map((template) => {
-          const locked = (template.assignedCount || 0) > 0;
-          return <tr key={template._id} className="schedule-row" tabIndex={0} aria-label={`View schedule ${template.name}`}
-            ref={element => { if (element) rowRefs.current.set(template._id, element); else rowRefs.current.delete(template._id); }}
-            onClick={() => setViewId(template._id)}
-            onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setViewId(template._id); } }}>
+          return <tr key={template._id} className="schedule-row"
+            ref={element => { if (element) rowRefs.current.set(template._id, element); else rowRefs.current.delete(template._id); }}>
             <td>{template.groupNumber || 'Not set'}</td>
             <td>{template.name}</td>
             <td>{template.major || '—'}</td>
             <td>{template.semester ?? '—'}</td>
             <td>{template.offerings?.length || 0}</td>
-            <td><span className={`workflow-label ${template.published && template.assignable ? 'green' : template.published ? 'gold' : 'gray'}`}><i/>{template.published ? template.assignable ? 'Published' : 'Incomplete' : 'Draft'}</span>{locked && <small className="blocker-label">{template.assignedCount} assigned · locked</small>}{template.published && !template.assignable && <small className="blocker-label">{template.validationIssues?.[0] || 'Complete the required course sections before assigning.'}</small>}</td>
-            <td>{locked ? <span className="table-muted">Create a new schedule to replace an assigned schedule.</span> : <button className="text-button" disabled={busy} onClick={event => { event.stopPropagation(); openEditor(template); }}>Edit schedule</button>}</td>
+            <td><span className={`workflow-label ${template.published && template.assignable ? 'green' : template.published ? 'gold' : 'gray'}`}><i/>{template.published ? template.assignable ? 'Published' : 'Incomplete' : 'Draft'}</span>{template.assignedCount > 0 && <small className="blocker-label">{template.assignedCount} assigned</small>}{template.published && !template.assignable && <small className="blocker-label">{template.validationIssues?.[0] || 'Complete the required course sections before assigning.'}</small>}</td>
+            <td>
+              <button type="button" className="text-button" disabled={busy} onClick={() => setViewId(template._id)}>View schedule</button>
+              <button type="button" className="text-button" disabled={busy} onClick={() => openEditor(template)}>Edit schedule</button>
+            </td>
           </tr>;
         })}</tbody>
       </table></div> : <div className="empty-state"><b>No schedules in this term yet.</b><span>Create a schedule from the open course offerings.</span></div>}

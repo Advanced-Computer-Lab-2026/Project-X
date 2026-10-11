@@ -31,7 +31,7 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
         <tfoot><tr><td colSpan="2">Total credit hours</td><td>{data.totalCreditHours}</td></tr></tfoot></table></div>
     </div>
     {course && <section className="directory-panel schedule-block print-hide" aria-label="Selected course details"><h3>{course} · Assigned components</h3>
-      <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Group</th><th>Day</th><th>Time</th><th>Location</th></tr></thead>
+      <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Section</th><th>Day</th><th>Time</th><th>Location</th></tr></thead>
         <tbody>{selectedSlots.map((s,i) => <tr key={`${s.slotId || s.type}-${i}`}><td>{s.type}</td><td>{s.group || 'All'}</td><td>{s.day}</td><td>{s.startTime}–{s.endTime}</td><td>{s.location}</td></tr>)}</tbody></table></div>
       <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
     <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>

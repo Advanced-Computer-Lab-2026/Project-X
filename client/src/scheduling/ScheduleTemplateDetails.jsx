@@ -34,7 +34,7 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
       <div className="schedule-panel-head">
         <div><h3 id="schedule-details-title" ref={heading} tabIndex={-1}>{schedule?.name || 'Schedule details'}</h3><p className="schedule-help">View the schedule’s courses and selected weekly sections.</p></div>
         <div className="schedule-actions">
-          {schedule && !schedule.assignedCount && <button className="btn-primary" onClick={() => onEdit(schedule)}>Edit schedule</button>}
+          {schedule && <button className="btn-primary" onClick={() => onEdit(schedule)}>Edit schedule</button>}
           <button className="subtle-button" onClick={onBack}>Back to schedules</button>
         </div>
       </div>
@@ -50,7 +50,7 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
           <div><small>TOTAL CREDIT HOURS</small><b>{totalCredits ?? 'Unavailable'}</b></div>
         </div>
         {schedule.description && <p className="schedule-help schedule-description">{schedule.description}</p>}
-        {schedule.assignedCount > 0 && <p className="schedule-help">This schedule has assigned students. Create a new schedule to replace it.</p>}
+        {schedule.assignedCount > 0 && <p className="schedule-help">This standard schedule has assigned students. Editing it updates future assignments; already processed student schedules keep their saved snapshot until reassigned.</p>}
         <div className="schedule-step">
           <div className="schedule-step-title"><h4>Courses and assigned sections</h4><span className="member-count">{entries.length} COURSES</span></div>
           {!entries.length && <p className="schedule-help">No courses have been added to this schedule.</p>}
@@ -58,7 +58,7 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
             <div className="schedule-offering-head"><div><b>{entry.offering?.course?.code || 'Unavailable course'}</b> · {entry.offering?.course?.name || 'Course details are no longer available'}<small> · {Number(entry.offering?.course?.creditHours) > 0 ? `${entry.offering.course.creditHours} credit hours` : 'Credit hours unavailable'}</small></div></div>
             {entry.needsReview && <p className="schedule-alert" role="status">Some saved course or section details are missing. Complete this schedule before assigning it.</p>}
             {entry.slots.length > 0 && <div className="student-table-wrap"><table className="student-table schedule-details-table">
-              <thead><tr><th>COMPONENT</th><th>GROUP</th><th>DAY</th><th>TIME</th><th>LOCATION</th></tr></thead>
+              <thead><tr><th>COMPONENT</th><th>SECTION</th><th>DAY</th><th>TIME</th><th>LOCATION</th></tr></thead>
               <tbody>{entry.slots.map(slot => <tr key={slot._id}><td>{slot.type}</td><td>{slot.group || 'All'}</td><td>{slot.day}</td><td>{slot.startTime && slot.endTime ? `${slot.startTime}–${slot.endTime}` : 'Time missing'}</td><td>{slot.location || '—'}</td></tr>)}</tbody>
             </table></div>}
           </div>)}
