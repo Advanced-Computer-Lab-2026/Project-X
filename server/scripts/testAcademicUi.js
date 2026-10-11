@@ -37,8 +37,11 @@ try {
     });
     await page.goto(`http://127.0.0.1:${app.httpServer.address().port}`);
     await page.getByRole('button', { name: 'Notifications', exact: true }).waitFor();
+    const burger = page.getByRole('button', { name: 'Toggle navigation menu' });
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    const openNav = async () => { if (await burger.isVisible() && !(await nav.isVisible())) await burger.click(); };
     if (['ADMINISTRATOR', 'COORDINATOR'].includes(role)) {
+      await openNav();
       await nav.getByRole('button', { name: 'Overview', exact: true }).click();
       await page.getByRole('button', { name: 'Open student directory' }).waitFor();
       await nav.getByRole('button', { name: 'Academic', exact: true }).click();
@@ -65,11 +68,11 @@ try {
         await page.getByRole('dialog', { name: 'Import courses' }).getByRole('button', { name: 'Cancel' }).click();
         assert.equal(writes, 2);
       } else assert.equal(await page.getByRole('button', { name: 'Add course', exact: true }).count(), 0);
-      await nav.getByRole('button', { name: 'Students', exact: true }).click();
+      await openNav(); await nav.getByRole('button', { name: 'Students', exact: true }).click();
       await page.getByRole('heading', { name: 'Student directory.' }).waitFor();
     } else assert.equal(await nav.getByRole('button', { name: 'Academic', exact: true }).count(), 0);
     if (['ADMINISTRATOR','COORDINATOR','ADVISOR'].includes(role)) {
-      await nav.getByRole('button', { name: 'Advising', exact: true }).click();
+      await openNav(); await nav.getByRole('button', { name: 'Advising', exact: true }).click();
       await page.getByRole('heading', { name: 'Advising students.' }).waitFor();
     }
     for (const width of [1280, 390]) {
@@ -78,10 +81,10 @@ try {
       assert.ok(box && box.x >= 0 && box.x + box.width <= width, 'Logout must remain within the viewport');
     }
     if (['ADMINISTRATOR', 'COORDINATOR'].includes(role)) {
-      await nav.getByRole('button', { name: 'Staff', exact: true }).click();
+      await openNav(); await nav.getByRole('button', { name: 'Staff', exact: true }).click();
       await page.getByRole('heading', { name: 'Staff directory.' }).waitFor();
       if (!terms.length) terms.push({ _id: '64b000000000000000000002', name: 'Test Winter' });
-      await nav.getByRole('button', { name: 'Scheduling', exact: true }).click();
+      await openNav(); await nav.getByRole('button', { name: 'Scheduling', exact: true }).click();
       await page.getByRole('heading', { name: 'Schedule management.' }).waitFor();
       await page.getByLabel('Academic term', { exact: true }).selectOption('64b000000000000000000002');
       await page.getByLabel('Template name', { exact: true }).fill('Group A');

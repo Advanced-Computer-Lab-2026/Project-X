@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid, Mail, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import LogoutButton from './components/LogoutButton.jsx';
@@ -46,6 +46,7 @@ function RegistryApp({ user }) {
   const [loading, setLoading] = useState(false), [detailLoading, setDetailLoading] = useState(false), [advisorLoading, setAdvisorLoading] = useState(false), [error, setError] = useState('');
   const [selected, setSelected] = useState(null), [history, setHistory] = useState([]), [advisorDialog, setAdvisorDialog] = useState(false), [advisorEmail, setAdvisorEmail] = useState(''), [matchedAdvisor, setMatchedAdvisor] = useState(null), [lookupError, setLookupError] = useState(''), [lookupLoading, setLookupLoading] = useState(false), [removeDialog, setRemoveDialog] = useState(false), [removeEmail, setRemoveEmail] = useState(''), [removeError, setRemoveError] = useState(''), [toast, setToast] = useState('');
   const [scrolled, setScrolled] = useState(0), [cursor, setCursor] = useState({ x: -40, y: -40, visible: false, active: false }), [pulseOpen, setPulseOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; localStorage.setItem('projectx-theme', dark ? 'dark' : 'light'); }, [dark]);
   useEffect(() => { const onScroll = () => setScrolled(window.scrollY); const onMove = (e) => setCursor({ x: e.clientX, y: e.clientY, visible: true, active: Boolean(e.target.closest('button,a,input,select,[role="button"]')) }); window.addEventListener('scroll', onScroll, { passive: true }); window.addEventListener('pointermove', onMove, { passive: true }); return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('pointermove', onMove); }; }, []);
@@ -101,7 +102,7 @@ function RegistryApp({ user }) {
     const initialFocus = dialog.querySelector('[autofocus]') || focusable[0];
     initialFocus?.focus();
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') { event.preventDefault(); if (removeDialog) setRemoveDialog(false); else if (advisorDialog) setAdvisorDialog(false); else setSelected(null); return; }
+      if (event.key === 'Escape') { event.preventDefault(); if (navOpen) setNavOpen(false); else if (removeDialog) setRemoveDialog(false); else if (advisorDialog) setAdvisorDialog(false); else setSelected(null); return; }
       if (event.key !== 'Tab' || focusable.length === 0) return;
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -109,7 +110,7 @@ function RegistryApp({ user }) {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [selected, advisorDialog, removeDialog]);
+  }, [selected, advisorDialog, removeDialog, navOpen]);
   const removeAdvisor = async (event) => { event.preventDefault(); const email = removeEmail.trim().toLowerCase(); if (!email) { setRemoveError('Enter the advisor’s GUC email.'); return; } try { const data = await request(`/coordinator/advisors?email=${encodeURIComponent(email)}`, { method: 'DELETE' }); setRemoveDialog(false); setRemoveEmail(''); setRemoveError(''); await loadAdvisors(); setToast(data.notification?.sent ? 'Advisor removed and notified by email. Past activity remains.' : `Advisor removed. ${data.notification?.message || 'Email notification needs SMTP configuration.'}`); } catch (e) { setRemoveError(`${e.message} ${e.hint}`.trim()); } };
   const filtersConfig = [
     ['type', 'All types', facets.types || []], ['advisorId', 'All advisors', facets.advisors || [], 'advisor'],
@@ -122,10 +123,39 @@ function RegistryApp({ user }) {
 
   return <div className={`app ${dark ? 'dark' : ''}`}>
     <div className={`cursor-glow ${cursor.visible ? 'visible' : ''} ${cursor.active ? 'active' : ''}`} style={{ transform: `translate3d(${cursor.x}px,${cursor.y}px,0)` }} aria-hidden="true"><span/></div>
-    <header className="topbar workspace-header"><a className="brand" href="#home" aria-label="Project-X home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></a>
-      <nav className="main-nav" aria-label="Main navigation">{isDirectoryRole(user.role) && <button className={section === 'Overview' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Overview'); setSelected(null); }}><LayoutGrid size={16}/>Overview</button>}{(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Advising' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Advising'); setSelected(null); }}><GraduationCap size={16}/>Advising</button>}{isDirectoryRole(user.role) && <button className={section === 'Academic' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Academic'); setSelected(null); }}><BookOpen size={16}/>Academic</button>}{(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Students' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Students'); setStudentView(user.role === 'ADVISOR' ? 'advising' : 'directory'); setSelected(null); }}><Users size={16}/>Students</button>}{['COORDINATOR','ADMINISTRATOR'].includes(user.role) && <button className={section === 'Offerings' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Offerings'); setSelected(null); }}><BookOpen size={16}/>Offerings</button>}{user.role === 'COORDINATOR' && <button className={section === 'Advisors' ? 'nav-item current' : 'nav-item'} onClick={() => { setSection('Advisors'); setSelected(null); }}><UserRound size={16}/>Advisors</button>}{user.role === 'ADVISING_STUDENT' && <button className="nav-item current"><UserRound size={16}/>My advisor</button>}{isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Staff')}><Users size={16}/>Staff</button>}{['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Scheduling')}><BookOpen size={16}/>Scheduling</button>}{user.role === 'NORMAL_STUDENT' && <button className={section !== 'Scheduling' ? 'nav-item current' : 'nav-item'} onClick={() => setSection('Students')}><LayoutGrid size={16}/>My schedule</button>}</nav>
+    <header className="topbar workspace-header">
+      <div className="brand-group">
+        <button type="button" className="icon-button burger-button" aria-label="Toggle navigation menu" aria-expanded={navOpen} onClick={() => setNavOpen((open) => !open)}>
+          {navOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+        <a className="brand" href="#home" aria-label="Project-X home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></a>
+      </div>
       <div className="header-actions"><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><span className="user-name">{user.fullName}</span><span className="user-role-label">{roleLabel(user.role)}</span></div><NotificationsButton/><ProfileButton/><LogoutButton/></div>
     </header>
+
+    <div className={`nav-drawer-backdrop ${navOpen ? 'visible' : ''}`} onClick={() => setNavOpen(false)} aria-hidden="true"/>
+    <aside className={`nav-drawer ${navOpen ? 'open' : ''}`} aria-label="Side navigation" aria-hidden={!navOpen}>
+      <div className="nav-drawer-head">
+        <div className="nav-drawer-brand"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></div>
+        <button type="button" className="icon-button" aria-label="Close navigation menu" onClick={() => setNavOpen(false)}><X size={17}/></button>
+      </div>
+      <div className="nav-drawer-label">CAMPUS WORKSPACES</div>
+      <nav className="side-nav" aria-label="Main navigation">
+        {isDirectoryRole(user.role) && <button className={section === 'Overview' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Overview'); setSelected(null); setNavOpen(false); }}><LayoutGrid size={17}/><span>Overview</span></button>}
+        {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Advising' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Advising'); setSelected(null); setNavOpen(false); }}><GraduationCap size={17}/><span>Advising</span></button>}
+        {isDirectoryRole(user.role) && <button className={section === 'Academic' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Academic'); setSelected(null); setNavOpen(false); }}><BookOpen size={17}/><span>Academic</span></button>}
+        {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Students' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Students'); setStudentView(user.role === 'ADVISOR' ? 'advising' : 'directory'); setSelected(null); setNavOpen(false); }}><Users size={17}/><span>Students</span></button>}
+        {['COORDINATOR','ADMINISTRATOR'].includes(user.role) && <button className={section === 'Offerings' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Offerings'); setSelected(null); setNavOpen(false); }}><BookOpen size={17}/><span>Offerings</span></button>}
+        {user.role === 'COORDINATOR' && <button className={section === 'Advisors' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Advisors'); setSelected(null); setNavOpen(false); }}><UserRound size={17}/><span>Advisors</span></button>}
+        {user.role === 'ADVISING_STUDENT' && <button className="side-nav-item current" onClick={() => setNavOpen(false)}><UserRound size={17}/><span>My advisor</span></button>}
+        {isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Staff'); setNavOpen(false); }}><Users size={17}/><span>Staff</span></button>}
+        {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
+        {user.role === 'NORMAL_STUDENT' && <button className={section !== 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Students'); setNavOpen(false); }}><LayoutGrid size={17}/><span>My schedule</span></button>}
+      </nav>
+      <div className="nav-drawer-foot">
+        <div className="user-menu"><span className="user-avatar">{initials(user.fullName)}</span><div><b style={{ display: 'block', fontSize: 12 }}>{user.fullName}</b><small style={{ color: 'var(--muted)', fontSize: 10 }}>{roleLabel(user.role)}</small></div></div>
+      </div>
+    </aside>
 
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home"><section className={`hero ${scrolled > 180 ? 'hero-scrolled' : ''}`} style={{ '--parallax': `${Math.min(scrolled * .16, 70)}px` }}><div className="hero-grain" /><div className="hero-orbit orbit-one" /><div className="hero-orbit orbit-two" /><div className="hero-facet" />
       <div className="hero-inner"><div className="breadcrumb"><span>ACADEMIC SERVICES</span><i>/</i><span>{section.toUpperCase()}</span></div><div className="hero-copy"><div className="hero-kicker"><span className="kicker-line" />A campus in motion · Fall 2026</div><h1>{section === 'Students' ? <>Make room for<br /><em>every student.</em></> : <>People who help<br /><em>students thrive.</em></>}</h1><p>A thoughtful workspace for the people guiding every student’s next step.</p><div className="hero-meta"><span><Users size={14} />{total} students in view</span><span className="meta-divider" /><span><Activity size={14} />{openWorkflows} advising workflows active</span></div></div><button className="hero-seal" onClick={() => setPulseOpen(!pulseOpen)} aria-label="Open campus pulse detail"><span className="seal-ring"><span className="seal-guc">GUC</span><span className="seal-text">LEARN · LEAD · CREATE</span><GraduationCap size={21} /></span><span className="seal-tip">{pulseOpen ? 'Live student records' : 'CAMPUS PULSE · 01'}</span></button></div><div className="hero-bottom"><span>REGISTRAR’S OFFICE</span><span>31° 26′ N · 30° 01′ E</span></div></section>

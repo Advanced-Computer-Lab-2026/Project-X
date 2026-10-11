@@ -1,12 +1,166 @@
-/* Scoped to the shared workspace: keep every role's navigation/account actions visible. */
-.workspace-header { height: auto; min-height: 72px; flex-wrap: wrap; gap: 12px; padding-top: 12px; padding-bottom: 8px; }
-.workspace-header .main-nav { order: 3; flex: 1 0 100%; height: auto; flex-wrap: wrap; }
-.workspace-header .nav-item { min-height: 40px; width: auto; font-size: 11px; padding: 0 12px; }
-.workspace-header .header-actions { flex-wrap: wrap; justify-content: flex-end; }
-.workspace-header .user-name { display: inline; }
-.workspace-header .user-menu { flex-wrap: wrap; }
+/* Scoped to the shared workspace: keep navigation in a sleek side drawer and preserve topbar alignment. */
+.workspace-header {
+  height: 72px;
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: nowrap;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.workspace-header .brand-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.workspace-header .burger-button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease, border-color .18s ease;
+}
+.workspace-header .burger-button:hover {
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+  color: var(--teal);
+  border-color: var(--teal);
+}
+.workspace-header .header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+.workspace-header .user-name {
+  display: inline;
+}
+.workspace-header .user-menu {
+  flex-wrap: nowrap;
+}
+
+/* Side Navigation Drawer */
+.nav-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 29, 26, 0.45);
+  backdrop-filter: blur(3px);
+  z-index: 90;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .25s ease;
+}
+.nav-drawer-backdrop.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.nav-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 290px;
+  max-width: 85vw;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  box-shadow: 0 16px 48px rgba(12, 29, 26, 0.22);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-100%);
+  transition: transform .28s cubic-bezier(.16, 1, .3, 1);
+}
+.nav-drawer.open {
+  transform: translateX(0);
+}
+
+.nav-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.nav-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nav-drawer-label {
+  padding: 16px 20px 8px;
+  font: 600 10px 'DM Mono', monospace;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 12px;
+  flex: 1;
+  overflow-y: auto;
+}
+.side-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background .18s ease, color .18s ease;
+}
+.side-nav-item:hover {
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+  color: var(--teal);
+}
+.side-nav-item.current {
+  background: color-mix(in srgb, var(--teal) 12%, transparent);
+  color: var(--teal);
+  font-weight: 650;
+  position: relative;
+}
+.side-nav-item.current::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  background: var(--gold);
+  border-radius: 0 3px 3px 0;
+}
+
+.nav-drawer-foot {
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 92%, var(--paper));
+}
+
 @media (max-width: 680px) {
-  .workspace-header .header-actions { flex: 1 0 100%; justify-content: flex-start; gap: 10px; }
-  .workspace-header .main-nav { gap: 4px; }
-  .workspace-header .nav-item { min-height: 36px; padding: 0 8px; }
+  .workspace-header {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+  .workspace-header .header-actions {
+    gap: 8px;
+  }
+  .workspace-header .user-name {
+    display: none;
+  }
 }

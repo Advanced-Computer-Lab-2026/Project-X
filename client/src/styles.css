@@ -52,8 +52,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (hover: none), (prefers-reduced-motion: reduce) { .cursor-glow { display:none; } }
 .topbar { height:72px;position:relative;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:22px;padding:0 clamp(18px,4.5vw,72px);background:var(--surface);border-bottom:1px solid var(--line); }
 .brand { display:flex;align-items:center;gap:11px;color:var(--ink);text-decoration:none;flex-shrink:0; }
-.brand-mark { width:37px;height:39px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;isolation:isolate;background:var(--teal);color:#fff;font:600 17px 'Playfair Display',serif;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%);transition:transform .3s cubic-bezier(.2,.8,.2,1); }
-.brand:hover .brand-mark { transform:rotate(-5deg) translateY(-2px); }
+.brand-mark { width:37px;height:39px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;isolation:isolate;background:var(--teal);color:#fff;font:600 17px 'Playfair Display',serif;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%);transition:opacity .2s ease; }
+.brand:hover .brand-mark { opacity:.92; }
 .brand-mark span { position:relative;z-index:2;text-shadow:0 1px 4px rgba(0,0,0,.35); }
 .brand-mark .flag { position:absolute;z-index:1;left:0;width:100%;height:34%;opacity:.92; }
 .brand-mark .flag.black { top:0;background:#161616; }
@@ -61,7 +61,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .brand-mark .flag.gold { top:66%;background:#dfa72c; }
 .brand-copy strong { display:block;font-size:11px;letter-spacing:.14em;line-height:1.35; }
 .brand-copy small { display:block;margin-top:3px;color:var(--muted);font-family:'DM Mono',monospace;font-size:8px;letter-spacing:.09em; }
-.main-nav { height:100%;display:flex;align-items:center;gap:4px; }
+.main-nav { height:100%;display:flex;align-items:center;justify-content:center;gap:4px; }
 .nav-item { height:100%;position:relative;display:flex;align-items:center;gap:8px;padding:0 13px;border:0;background:none;color:var(--muted);font-size:12px;transition:color .2s ease,background .2s ease; }
 .nav-item:hover { color:var(--teal);background:color-mix(in srgb,var(--teal) 6%,transparent); }
 .nav-item.current { color:var(--teal);font-weight:650; }
@@ -70,8 +70,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .header-actions { display:flex;align-items:center;gap:13px; }
 .term-chip { display:flex;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:5px;color:var(--muted);font:10px 'DM Mono',monospace;white-space:nowrap; }
 .online-dot,.notification-dot { width:6px;height:6px;display:inline-block;border-radius:50%;background:#5e9c78; }
-.icon-button { width:34px;height:34px;position:relative;display:grid;place-items:center;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--muted);transition:color .2s ease,border-color .2s ease,transform .2s ease; }
-.icon-button:hover { border-color:var(--line);color:var(--teal);transform:rotate(-8deg); }
+.icon-button { width:34px;height:34px;position:relative;display:grid;place-items:center;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--muted);transition:color .2s ease,border-color .2s ease,background .2s ease; }
+.icon-button:hover { border-color:var(--line);color:var(--teal);background:color-mix(in srgb,var(--teal) 6%,transparent); }
 .notification-dot { position:absolute;top:6px;right:6px;width:5px;height:5px;background:var(--gold);box-shadow:0 0 0 2px var(--surface); }
 .user-menu { display:flex;align-items:center;gap:7px;padding-left:4px;color:var(--muted);font-size:11px;white-space:nowrap; }
 .user-avatar { width:29px;height:29px;display:grid;place-items:center;border-radius:50%;background:var(--teal);color:#fff;font:600 12px 'Playfair Display',serif; }
@@ -172,7 +172,7 @@ kbd { display:flex;align-items:center;gap:2px;padding:3px 5px;border:1px solid v
 .student-table tbody tr.row-selected { background:color-mix(in srgb,var(--teal) 8%,var(--surface)); }
 .person-cell { display:flex;align-items:center;gap:9px; }
 .student-avatar { width:31px;height:31px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--soft);color:var(--teal);font:600 10px 'Playfair Display',serif;transition:transform .25s ease; }
-tr:hover .student-avatar { transform:rotate(-7deg) scale(1.05); }
+tr:hover .student-avatar { transform:scale(1.04); }
 .student-avatar.avatar-dmet { background:var(--soft-blue);color:#587587; }
 .person-cell b,.advisor-identity b { display:block;color:var(--ink);font-weight:600; }
 .person-cell small,.advisor-identity small { display:block;margin-top:3px;color:var(--muted);font-size:9px; }
