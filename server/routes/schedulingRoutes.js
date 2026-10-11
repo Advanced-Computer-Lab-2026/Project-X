@@ -11,6 +11,7 @@ router.get('/options', coordinator, controller.getSchedulingOptions);
 router.get('/curriculum-courses', coordinator, controller.getCurriculumCourses);
 router.post('/prepare-offerings', coordinator, controller.prepareCurriculumOfferings);
 router.get('/templates', staff, controller.listTemplates);
+router.get('/templates/:id', staff, controller.getTemplate);
 router.get('/students', staff, controller.searchSchedulingStudents);
 router.post('/templates', coordinator, controller.createTemplate);
 router.put('/templates/:id', coordinator, controller.updateTemplate);

@@ -224,3 +224,121 @@ test('snapshot model retains nested slot objects and validates their required fi
   const model=new StudentSchedule(record());await model.validate();assert.equal(model.courses[0].slots[0].type,'Lecture');
   model.courses[0].slots[0].slotId=undefined;await assert.rejects(model.validate(),/slotId/);
 });
+
+test('schedule detail includes closed offerings and assignment lock metadata', async () => {
+  mock.method(ScheduleTemplate, 'findById', () => query(template()));
+  mock.method(ScheduleTemplateOffering, 'find', () => query([
+    { template: TEMPLATE, courseOffering: OFFERING, slotIds: [SLOT] },
+    { template: TEMPLATE, courseOffering: id(99), slotIds: [] },
+  ]));
+  mock.method(CourseOffering, 'find', () => query([{ ...offering(), status: 'Closed' }]));
+  mock.method(StudentSchedule, 'countDocuments', async () => 2);
+  const result = await call(controller.getTemplate, { params: { id: TEMPLATE } });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.assignedCount, 2);
+  assert.equal(result.body.data.major, 'CS');
+  assert.equal(result.body.data.semester, 3);
+  assert.equal(result.body.data.offerings[0].offering.status, 'Closed');
+  assert.deepEqual(result.body.data.offerings[0].slotIds, [SLOT]);
+  assert.equal(result.body.data.offerings[1].offering, null);
+});
+
+test('schedule detail rejects invalid IDs and explains missing schedules', async () => {
+  assert.equal((await call(controller.getTemplate, { params: { id: 'bad' } })).status, 400);
+  mock.method(ScheduleTemplate, 'findById', () => query(null));
+  const result = await call(controller.getTemplate, { params: { id: TEMPLATE } });
+  assert.equal(result.status, 404);
+  assert.match(result.body.error.hint, /schedule list/);
+});
+
+test('schedule detail endpoint permits staff and blocks student accounts', async () => {
+  let role = 'COORDINATOR';
+  const account = () => query({ ...student(), role, advisingStatus: 'ACTIVE', email: role.endsWith('_STUDENT') ? 'test@student.guc.edu.eg' : 'test@guc.edu.eg' });
+  mock.method(User, 'findById', account);
+  mock.method(Student, 'findById', account);
+  mock.method(ScheduleTemplate, 'findById', () => query(template()));
+  mock.method(ScheduleTemplateOffering, 'find', () => query([]));
+  mock.method(CourseOffering, 'find', () => query([]));
+  mock.method(StudentSchedule, 'countDocuments', async () => 0);
+  await withHttp(async send => {
+    assert.equal((await send('GET', `/templates/${TEMPLATE}`)).status, 401);
+    for (role of ['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR', 'NORMAL_STUDENT', 'ADVISING_STUDENT']) {
+      const response = await send('GET', `/templates/${TEMPLATE}`, role);
+      assert.equal(response.status, role.endsWith('_STUDENT') ? 403 : 200);
+    }
+  });
+});
+
+test('Coordinator student ID lookup works before selecting a term', async () => {
+  const found = mock.method(Student, 'find', () => query([student()]));
+  const assignments = mock.method(StudentSchedule, 'find', () => { throw new Error('No term was selected'); });
+  const result = await call(controller.searchSchedulingStudents, { user: { id: id(10), role: 'COORDINATOR' }, query: { searchBy: 'studentId', q: '64-12345' } });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.students[0].studentId, '64-12345');
+  assert.equal(result.body.data.students[0].assignment, null);
+  assert.ok(found.mock.calls[0].arguments[0].studentId.test('64-12345'));
+  assert.equal(assignments.mock.calls.length, 0);
+});
+
+test('created schedule can be read and edited using its saved revision and sections', async () => {
+  writes();
+  const saved = template();
+  mock.method(ScheduleTemplate, 'create', async () => [saved]);
+  mock.method(ScheduleTemplate, 'findById', () => query(saved));
+  mock.method(StudentSchedule, 'exists', () => query(null));
+  mock.method(StudentSchedule, 'countDocuments', async () => 0);
+  mock.method(CourseOffering, 'find', () => query([offering()]));
+  mock.method(ScheduleTemplateOffering, 'insertMany', async () => []);
+  mock.method(ScheduleTemplateOffering, 'deleteMany', async () => {});
+  assert.equal((await call(controller.createTemplate, { body: templateBody })).status, 201);
+  const detail = await call(controller.getTemplate, { params: { id: TEMPLATE } });
+  assert.equal(detail.status, 200);
+  const result = await call(controller.updateTemplate, { params: { id: TEMPLATE }, body: { ...detail.body.data, name: 'Edited schedule' } });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.name, 'Edited schedule');
+  assert.equal(result.body.data.groupNumber, '1');
+  assert.equal(result.body.data.revision, 1);
+});
+
+test('assignment search explains an Advising student with matching semester', async () => {
+  mock.method(AcademicTerm, 'findById', () => query(term));
+  mock.method(ScheduleTemplate, 'findById', () => query({ ...template(), semester: 7 }));
+  mock.method(Student, 'find', () => query([]));
+  mock.method(Student, 'findOne', () => query({ ...student(), studentId: '63-05570', semester: 7, type: 'Advising' }));
+  const result = await call(controller.searchSchedulingStudents, { user: { role: 'COORDINATOR' }, query: { termId: TERM, templateId: TEMPLATE, q: '63-05570' } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.data.students, []);
+  assert.match(result.body.data.assignmentFeedback.message, /Advising/);
+  assert.match(result.body.data.assignmentFeedback.hint, /advising workflow/);
+});
+
+test('assignment search explains mismatched semester rather than hiding the student', async () => {
+  mock.method(ScheduleTemplate, 'findById', () => query({ ...template(), semester: 7 }));
+  mock.method(Student, 'find', () => query([]));
+  mock.method(Student, 'findOne', () => query({ ...student(), semester: 6 }));
+  const result = await call(controller.searchSchedulingStudents, { user: { role: 'COORDINATOR' }, query: { templateId: TEMPLATE, q: '64-12345' } });
+  assert.equal(result.status, 200);
+  assert.match(result.body.data.assignmentFeedback.message, /semester 6.*semester 7/);
+});
+
+test('assignment rejects Advising students even when major and semester match', async () => {
+  const { saved } = writes();
+  mock.method(Student, 'findOne', () => query({ ...student(), semester: 7, type: 'Advising' }));
+  mock.method(ScheduleTemplate, 'findById', () => query({ ...template(), semester: 7 }));
+  const result = await call(controller.assignStudent, { body: assignment });
+  assert.equal(result.status, 409);
+  assert.match(result.body.error.message, /Advising/);
+  assert.match(result.body.error.hint, /advising workflow/);
+  assert.equal(saved.mock.calls.length, 0);
+});
+
+test('active Normal semester 7 student can receive a matching semester 7 schedule', async () => {
+  const { saved } = writes();
+  mock.method(CourseOffering, 'findById', () => query({ ...offering(), eligibleSemesters: [7] }));
+  mock.method(Student, 'findOne', () => query({ ...student(), semester: 7 }));
+  mock.method(ScheduleTemplate, 'findById', () => query({ ...template(), semester: 7 }));
+  const result = await call(controller.assignStudent, { body: assignment });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.data.status, 'Processed');
+  assert.equal(saved.mock.calls.length, 1);
+});

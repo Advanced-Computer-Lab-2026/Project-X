@@ -92,6 +92,15 @@
 .schedule-manager .student-table { min-width:560px; }
 .schedule-manager .student-table td { height:44px; }
 .schedule-manager .student-table tbody tr { cursor:default; }
+.schedule-manager .schedule-list .schedule-row { cursor:pointer; }
+.schedule-manager .schedule-list .schedule-row:focus-visible { outline:2px solid var(--gold);outline-offset:-2px; }
+.schedule-template-details .schedule-panel-head .schedule-actions { margin-top:0; }
+.schedule-template-details .schedule-description { margin:16px 0; }
+.schedule-template-details .schedule-offering .student-table-wrap { margin:0; }
+.schedule-template-details .schedule-offering small { color:var(--muted); }
+.schedule-template-details .schedule-details-table { min-width:480px; }
+.schedule-template-details .schedule-details-table tbody tr:hover { background:transparent; }
+@media(max-width:640px) { .schedule-template-details .schedule-panel-head { flex-direction:column; } }
 .schedule-manager .blocker-label { display:block;margin-top:5px; }
 .scheduling-workspace .schedule-student-results { display:grid;gap:8px;margin:12px 0; }
 .scheduling-workspace .schedule-student-option { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer; }

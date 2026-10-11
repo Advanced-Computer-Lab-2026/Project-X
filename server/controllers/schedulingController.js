@@ -11,6 +11,12 @@ import { SchedulingError, requireRule, selectCourseSlots, assertCompleteCourses,
 
 const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
 const escapeRegex = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const assignmentIssue = (student, template) => {
+  if (student.type !== 'Normal') return { message: 'This is an Advising student. Standard schedules can only be assigned to Normal students.', hint: 'Use the advising workflow to prepare and process this student’s schedule.' };
+  if (!student.active || student.accountStatus !== 'ACTIVE') return { message: 'This student is not active for schedule assignment.', hint: 'Ask the administrator to check the student’s enrollment and account status.' };
+  if (student.major !== template.major || student.semester !== template.semester) return { message: `This student is ${student.major} semester ${student.semester}; the schedule is ${template.major} semester ${template.semester}.`, hint: 'Choose a published schedule matching both the student’s major and semester.' };
+  return null;
+};
 const handler = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) {
     const duplicate = error.code === 11000;
@@ -168,6 +174,20 @@ export const listTemplates = handler(async (req, res) => {
     offerings: entries.filter(e => String(e.template) === String(t._id)),
   })) });
 });
+export const getTemplate = handler(async (req, res) => {
+  objectId(req.params.id, 'schedule');
+  const template = await ScheduleTemplate.findById(req.params.id).lean();
+  requireRule(template, 'Schedule not found.', 404, 'Return to the schedule list and choose an available schedule.');
+  const entries = await ScheduleTemplateOffering.find({ template: template._id }).lean();
+  const [offerings, assignedCount] = await Promise.all([
+    CourseOffering.find({ _id: { $in: entries.map(entry => entry.courseOffering) } }).populate('course').lean(),
+    StudentSchedule.countDocuments({ template: template._id }),
+  ]);
+  const byId = new Map(offerings.map(offering => [String(offering._id), offering]));
+  res.json({ success: true, data: { ...template, assignedCount,
+    offerings: entries.map(entry => ({ ...entry, offering: byId.get(String(entry.courseOffering)) || null })),
+  } });
+});
 export const searchSchedulingStudents = handler(async (req, res) => {
   if (req.query.termId) await termById(req.query.termId);
   const role = req.user.role;
@@ -181,11 +201,13 @@ export const searchSchedulingStudents = handler(async (req, res) => {
   else if (['COORDINATOR', 'ADMINISTRATOR'].includes(role)) filter.type = { $in: ['Normal', 'Advising'] };
   else throw new SchedulingError(403, 'Only staff can search student schedules.');
 
+  let assignmentTemplate = null;
   if (req.query.templateId) {
     requireRule(role === 'COORDINATOR', 'Only Coordinators can use template assignment filters.', 403);
     objectId(req.query.templateId, 'template');
     const template = await ScheduleTemplate.findById(req.query.templateId).lean();
     requireRule(template, 'Template not found.', 404);
+    assignmentTemplate = template;
     filter.type = 'Normal';
     filter.major = template.major;
     filter.semester = template.semester;
@@ -199,12 +221,17 @@ export const searchSchedulingStudents = handler(async (req, res) => {
     else filter.$or = [{ studentId: matcher }, { fullName: matcher }, { email: matcher }];
   }
   const students = await Student.find(filter).sort({ fullName: 1, studentId: 1 }).limit(20).select('studentId fullName email major semester type active accountStatus').lean();
+  let assignmentFeedback = null;
+  if (assignmentTemplate && q && !students.length) {
+    const excluded = await Student.findOne({ studentId: q }).select('type major semester active accountStatus').lean();
+    assignmentFeedback = excluded ? assignmentIssue(excluded, assignmentTemplate) : { message: 'No student has this ID.', hint: 'Check the complete student ID and try again.' };
+  }
   let assignments = new Map();
   if (req.query.termId && students.length) {
     const records = await StudentSchedule.find({ academicTerm: req.query.termId, student: { $in: students.map(student => student._id) } }).select('student template groupNumber status').lean();
     assignments = new Map(records.map(record => [String(record.student), { templateId: record.template, groupNumber: record.groupNumber, status: record.status }]));
   }
-  res.json({ success: true, data: { students: students.map(student => ({
+  res.json({ success: true, data: { assignmentFeedback, students: students.map(student => ({
     id: student._id, studentId: student.studentId, fullName: student.fullName, email: student.email,
     major: student.major, semester: student.semester, type: student.type,
     active: student.active, accountStatus: student.accountStatus,
@@ -267,11 +294,11 @@ const assign = reassign => handler(async (req, res) => {
   objectId(templateId, 'template'); const term = await termById(academicTermId);
   const result = await transaction(async session => {
     const student = await Student.findOne({ studentId: studentId.trim() }).session(session);
-    requireRule(student && student.type === 'Normal', 'Select an existing normal student.');
-    requireRule(student.active && student.accountStatus === 'ACTIVE', 'Activate this student before assigning a schedule.', 409);
+    requireRule(student, 'Student not found.', 404, 'Check the complete student ID and try again.');
     const template = await ScheduleTemplate.findById(templateId).session(session);
     requireRule(template && template.published && String(template.academicTerm) === String(term._id), 'Choose a published template in this term.');
-    requireRule(student.major === template.major && student.semester === template.semester, 'The template major and semester must match the student.');
+    const issue = assignmentIssue(student, template);
+    requireRule(!issue, issue?.message, 409, issue?.hint);
     let record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id }).session(session);
     requireRule(reassign ? Boolean(record) : !record, reassign ? 'No assignment exists. Use Assign first.' : 'An assignment already exists. Use Reassign.', 409);
     requireRule(!record || (record.complete && record.courses.length > 0), 'The legacy assignment needs review before seats can be moved safely.', 409,
