@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
-import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates, getTranscript, updateMyPreferences } from './api.js';
+import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
+import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -14,7 +14,7 @@ const tabs = [
   { id: 'preferences', label: 'Scheduling preferences' }, // FR57-58
 ];
 // An advising student sees their own record (FR54-57), not the advisor overview (FR53, FR61).
-const selfTabs = tabs.filter((tab) => tab.id !== 'overview');
+const selfTabs = [...tabs.filter((tab) => tab.id !== 'overview'), { id: 'wallet', label: 'Wallet' }];
 
 function StatePanel({ icon, title, text, action, role = 'status' }) {
   return <div className="empty-state" role={role}>{icon}<b>{title}</b><span>{text}</span>{action}</div>;
@@ -405,6 +405,71 @@ function PreferenceValueInput({ category, value, onChange, availableGroups = [] 
   );
 }
 
+function walletAmount(amount) {
+  return Number(amount || 0).toLocaleString();
+}
+
+function Wallet() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(null);
+    setError(null);
+    getMyWallet(controller.signal)
+      .then(setData)
+      .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  if (error) {
+    return <div className="directory-panel"><StatePanel role="alert" icon={<TriangleAlert size={22}/>} title={error.message} text={error.hint} action={<button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}/></div>;
+  }
+  if (!data) {
+    return <div className="directory-panel"><StatePanel icon={<LoaderCircle size={22}/>} title="Loading wallet" text="Fetching your current balance and transaction history."/></div>;
+  }
+
+  return (
+    <>
+      <div className="directory-panel" style={{ marginBottom: 19 }}>
+        <div className="drawer-body">
+          <div className="drawer-section-title">WALLET BALANCE <span>01</span></div>
+          <div className="detail-grid">
+            <div><small>CURRENT BALANCE</small><b>{walletAmount(data.balance)}</b></div>
+            <div><small>TRANSACTIONS</small><b>{data.transactions.length}</b></div>
+          </div>
+        </div>
+      </div>
+      <div className="advisor-panel">
+        <div className="advisor-panel-head">
+          <div><h3>Transaction history</h3><p>Payments appear as debits and refunds appear as credits.</p></div>
+          <span className="member-count">{data.transactions.length} {data.transactions.length === 1 ? 'ENTRY' : 'ENTRIES'}</span>
+        </div>
+        <div className="student-table-wrap">
+          {data.transactions.length === 0 ? (
+            <StatePanel icon={<WalletCards size={22}/>} title="No wallet transactions" text="Your wallet has no payment or refund transactions yet."/>
+          ) : (
+            <table className="student-table">
+              <thead><tr><th>TYPE</th><th>AMOUNT</th><th>DATE</th><th>RELATED REQUEST / PAYMENT</th><th>RESULTING BALANCE</th></tr></thead>
+              <tbody>{data.transactions.map((transaction) => (
+                <tr key={transaction.id} style={{ cursor: 'default' }}>
+                  <td><span className={transaction.direction === 'CREDIT' ? 'workflow-label green' : 'account-label inactive'}><i/>{transaction.direction === 'CREDIT' ? 'Credit' : 'Debit'}</span></td>
+                  <td><b>{transaction.direction === 'CREDIT' ? '+' : '−'}{walletAmount(transaction.amount)}</b></td>
+                  <td><span className="table-muted">{dateLabel(transaction.date)}</span></td>
+                  <td><b>{transaction.related.type}</b><br/><span className="table-muted">{transaction.related.reference}</span></td>
+                  <td>{walletAmount(transaction.balanceAfter)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 // FR57: the advising student's own scheduling preferences (add, rank, save).
 // Only rendered on the student's own page; advisors get the read-only FR58 view below.
 function SchedulingPreferencesEditor({ student, setStudent, onSaved }) {
@@ -659,6 +724,7 @@ function TabContent({ tab, student, self, onPreferencesSaved }) {
   if (tab.id === 'preferences') return self
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
+  if (tab.id === 'wallet' && self) return <Wallet/>;
 
   return (
     <div className="directory-panel">
