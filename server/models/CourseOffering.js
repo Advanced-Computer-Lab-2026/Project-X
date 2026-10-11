@@ -118,6 +118,11 @@ const courseOfferingSchema = new mongoose.Schema(
         type: Number,
       },
     ],
+    eligibleCohorts: [{
+      _id: false,
+      major: { type: String, enum: ['CS', 'DMET'], required: true },
+      semester: { type: Number, min: 1, max: 10, required: true },
+    }],
     scheduleSlots: [slotSchema],
     notes: {
       type: String,

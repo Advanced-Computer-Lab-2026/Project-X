@@ -12,6 +12,13 @@ const SLOT_TIMES = {
   4: { start: '13:45', end: '15:15' },
   5: { start: '15:45', end: '17:15' },
 };
+const CONTACT_COMPONENTS = [['Lecture', 'lecture'], ['Tutorial', 'tutorial'], ['Lab', 'lab']];
+const contactRequirement = (hours) => {
+  if (!Number.isFinite(Number(hours))) return 'Not provided in the curriculum workbook';
+  if (Number(hours) === 0) return 'No weekly meeting required';
+  if (Number(hours) % 2 === 0) return `${Number(hours) / 2} weekly meeting${Number(hours) === 2 ? '' : 's'} (2 contact hours per meeting)`;
+  return `${hours} weekly contact hours; the workbook’s 2-hours-per-meeting rule does not give a whole meeting count`;
+};
 
 export default function SlotManagerModal({ offering, staff = [], onClose, onSaved }) {
   const [capacity, setCapacity] = useState(offering.capacity || 60);
@@ -27,7 +34,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
         day: 'Sunday',
         period: 1,
         location: 'C7.218',
-        group: 'T11',
+        group: '1',
         instructor: '',
         capacity: 30,
         enrolledCount: 0,
@@ -88,8 +95,13 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
           {offering.course?.code} — Schedule Slots &amp; Capacities
         </h2>
         <p style={{ marginBottom: '1.25rem' }}>
-          Define lecture, tutorial, and lab slots, assign teaching rooms, tutorial groups, and seat capacities.
+          Define real lecture, tutorial, and lab meeting times, rooms, student groups, and capacities. The workbook gives weekly contact hours, not a timetable.
         </p>
+        {offering.course?.contactHours && <div className="workflow-card" style={{ marginBottom: '1rem' }}>
+          <b>Weekly workload from the official curriculum</b>
+          {CONTACT_COMPONENTS.map(([type, key]) => Number(offering.course.contactHours[key]) > 0 && <p key={key} style={{ margin: '0.25rem 0' }}>{type}: {offering.course.contactHours[key]} contact hours · {contactRequirement(offering.course.contactHours[key])}</p>)}
+          {CONTACT_COMPONENTS.some(([, key]) => Number(offering.course.contactHours[key]) > 0 && Number(offering.course.contactHours[key]) % 2 !== 0) && <p className="schedule-alert">Confirm the number of meetings for the odd-hour component with the coordinator; the workbook note does not define a whole number of sessions.</p>}
+        </div>}
 
         {error && (
           <div className="field-hint" style={{ color: '#ef4444', marginBottom: '1rem', display: 'flex', gap: '6px' }}>
@@ -197,7 +209,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     placeholder="Grp"
                     value={slot.group || ''}
                     onChange={(e) => updateSlot(index, 'group', e.target.value)}
-                    title="Group (e.g. T11, All)"
+                    title="Student section (Group 1, Group 2, or All)"
                     style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 

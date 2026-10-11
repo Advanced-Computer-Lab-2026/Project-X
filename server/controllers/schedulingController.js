@@ -5,6 +5,7 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
+import Course from '../models/Course.js';
 import { MAJORS } from '../models/Student.js';
 import { SchedulingError, requireRule, selectCourseSlots, assertCompleteCourses, canViewSchedule, sameSubjects, scheduleView } from '../services/schedulingRules.js';
 
@@ -98,6 +99,57 @@ const templateFields = body => {
 export const getSchedulingOptions = handler(async (req, res) => {
   const term = await termById(req.query.termId);
   res.json({ success: true, data: await CourseOffering.find({ academicTerm: term._id, status: 'Open' }).populate('course').lean() });
+});
+export const getCurriculumCourses = handler(async (req, res) => {
+  const major = String(req.query.major || '');
+  const semester = Number(req.query.semester);
+  requireRule(MAJORS.includes(major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
+  requireRule(Number.isInteger(semester) && semester >= 1 && semester <= 10, 'Choose a curriculum semester from 1 to 10.');
+  const courses = await Course.find({ curriculumPlacements: { $elemMatch: { semester, scope: { $in: ['Common', major] } } } })
+    .select('code name creditHours contactHours prerequisites curriculumPlacements curriculumFlags')
+    .sort({ code: 1 }).lean();
+  const term = await termById(req.query.termId);
+  const offerings = courses.length ? await CourseOffering.find({ academicTerm: term._id, course: { $in: courses.map(course => course._id) } })
+    .select('course status scheduleSlots eligibleMajors eligibleSemesters eligibleCohorts').lean() : [];
+  const byCourse = new Map(offerings.map(offering => [String(offering.course), offering]));
+  res.json({ success: true, data: courses.map(course => ({ ...course, offering: byCourse.get(String(course._id)) || null })) });
+});
+export const prepareCurriculumOfferings = handler(async (req, res) => {
+  const { termId, major } = req.body || {};
+  const semester = Number(req.body?.semester);
+  requireRule(MAJORS.includes(major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
+  requireRule(Number.isInteger(semester) && semester >= 1 && semester <= 10, 'Choose a curriculum semester from 1 to 10.');
+  const term = await termById(termId);
+  const courses = await Course.find({ curriculumPlacements: { $elemMatch: { semester, scope: { $in: ['Common', major] } } } })
+    .select('_id code curriculumPlacements').lean();
+  requireRule(courses.length > 0, semester === 8
+    ? 'The workbook identifies semester 8 for bachelor projects but provides no coded course entries to schedule.'
+    : `No official curriculum courses are loaded for ${major} semester ${semester}. Import the workbook curriculum into the course catalog first.`, 409,
+  'Use the official curriculum import; it stores course codes and contact hours without creating invented days, times or rooms.');
+  const existing = new Set((await CourseOffering.find({ academicTerm: term._id, course: { $in: courses.map(course => course._id) } }).select('course').lean())
+    .map(offering => String(offering.course)));
+  const results = await Promise.all(courses.map(async course => {
+    const cohortMap = new Map();
+    for (const placement of course.curriculumPlacements) {
+      const placementMajors = placement.scope === 'Common' ? MAJORS : [placement.scope];
+      for (const placementMajor of placementMajors) cohortMap.set(`${placementMajor}:${placement.semester}`, { major: placementMajor, semester: placement.semester });
+    }
+    const eligibleCohorts = [...cohortMap.values()];
+    try {
+      const offering = await CourseOffering.findOneAndUpdate(
+        { course: course._id, academicTerm: term._id },
+        { $setOnInsert: { status: 'Draft', notes: 'Draft offering prepared from the official curriculum. Add verified capacity and actual meeting slots before opening.' },
+          $addToSet: { eligibleCohorts: { $each: eligibleCohorts } } },
+        { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      );
+      return { course: course.code, created: !existing.has(String(course._id)), status: offering.status };
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      const offering = await CourseOffering.findOne({ course: course._id, academicTerm: term._id }).select('status').lean();
+      return { course: course.code, created: false, status: offering?.status || 'Existing' };
+    }
+  }));
+  res.status(201).json({ success: true, data: { term: term.name, major, semester, courses: results, createdCount: results.filter(result => result.created).length } });
 });
 export const getSchedulingMajors = handler(async (_req, res) => {
   res.json({ success: true, data: MAJORS });

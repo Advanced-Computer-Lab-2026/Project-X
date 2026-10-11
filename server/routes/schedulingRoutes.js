@@ -8,6 +8,8 @@ const staff = requireRoles('COORDINATOR', 'ADMINISTRATOR', 'ADVISOR');
 const students = requireRoles('NORMAL_STUDENT', 'ADVISING_STUDENT');
 router.get('/majors', staff, controller.getSchedulingMajors);
 router.get('/options', coordinator, controller.getSchedulingOptions);
+router.get('/curriculum-courses', coordinator, controller.getCurriculumCourses);
+router.post('/prepare-offerings', coordinator, controller.prepareCurriculumOfferings);
 router.get('/templates', staff, controller.listTemplates);
 router.get('/students', staff, controller.searchSchedulingStudents);
 router.post('/templates', coordinator, controller.createTemplate);

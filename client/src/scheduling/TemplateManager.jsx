@@ -3,13 +3,26 @@ import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 
 const COMPONENT_ORDER = ['Lecture', 'Tutorial', 'Lab'];
-const SEMESTERS = Array.from({ length: 12 }, (_, index) => index + 1);
+const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 const emptyForm = (major = '') => ({ name: '', description: '', major, semester: 1, groupNumber: '', published: false, offerings: [] });
 const failureText = (error) => `${error.message} ${error.hint || ''}`.trim();
 const groupOf = (slot) => slot.group || 'All';
-const componentTypes = (offering) => COMPONENT_ORDER.filter((type) => offering.scheduleSlots.some((slot) => slot.type === type));
+const componentTypes = (offering) => {
+  const hours = offering.course?.contactHours || {};
+  return COMPONENT_ORDER.filter((type) => {
+    const key = type.toLowerCase();
+    return Number(hours[key]) > 0 || offering.scheduleSlots.some((slot) => slot.type === type);
+  });
+};
+const requiredMeetings = (offering, type) => {
+  const hours = Number(offering.course?.contactHours?.[type.toLowerCase()]);
+  return Number.isFinite(hours) && hours > 0 && hours % 2 === 0 ? hours / 2 : null;
+};
 const meetingLabel = (slot) => `${slot.day} ${slot.startTime || '?'}–${slot.endTime || '?'} · ${slot.location}`;
+const contactHoursLabel = (hours) => hours
+  ? `L ${hours.lecture ?? '—'} · T ${hours.tutorial ?? '—'} · Lab ${hours.lab ?? '—'} · ${hours.total ?? '—'} total hrs/week`
+  : 'Contact hours not loaded';
 const groupSelection = (offering, groupNumber) => {
   const slotIds = [], missingTypes = [], selectedByType = {};
   for (const type of componentTypes(offering)) {
@@ -17,19 +30,28 @@ const groupSelection = (offering, groupNumber) => {
     const matching = slots.filter((slot) => groupOf(slot) === String(groupNumber));
     const universal = slots.filter((slot) => groupOf(slot) === 'All');
     selectedByType[type] = matching.length ? matching : universal;
-    if (!selectedByType[type].length) missingTypes.push(type);
+    const expected = requiredMeetings(offering, type);
+    if (!selectedByType[type].length) missingTypes.push(expected ? `${type} (${expected} meeting${expected === 1 ? '' : 's'})` : type);
+    else if (expected && selectedByType[type].length !== expected) missingTypes.push(`${type} needs ${expected} meetings`);
     slotIds.push(...selectedByType[type].map((slot) => slot._id));
   }
   return { slotIds, missingTypes, selectedByType };
 };
 const sectionGroups = (offerings) => [...new Set(offerings.flatMap((offering) => offering.scheduleSlots.map(groupOf)).filter((group) => group !== 'All'))]
   .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+// A cohort group exists independently of whether its offering sections have
+// been entered yet. Keep the expected baseline groups selectable during setup;
+// real section labels are added to this list as soon as offerings are configured.
+const BASE_STUDENT_GROUPS = ['1', '2'];
 const isEligible = (offering, major, semester) =>
-  (!offering.eligibleMajors?.length || offering.eligibleMajors.includes(major)) &&
-  (!offering.eligibleSemesters?.length || offering.eligibleSemesters.includes(semester));
+  offering.eligibleCohorts?.length
+    ? offering.eligibleCohorts.some((cohort) => cohort.major === major && cohort.semester === semester)
+    : (!offering.eligibleMajors?.length || offering.eligibleMajors.includes(major)) &&
+      (!offering.eligibleSemesters?.length || offering.eligibleSemesters.includes(semester));
 
 export default function TemplateManager({ termId, onAssigned }) {
   const [templates, setTemplates] = useState([]), [options, setOptions] = useState([]), [majors, setMajors] = useState([]), [form, setForm] = useState(null);
+  const [curriculumCourses, setCurriculumCourses] = useState([]), [curriculumLoading, setCurriculumLoading] = useState(false), [curriculumError, setCurriculumError] = useState('');
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
   const [studentId, setStudentId] = useState(''), [templateId, setTemplateId] = useState(''), [reassign, setReassign] = useState(false);
   const [studentQuery, setStudentQuery] = useState(''), [studentMatches, setStudentMatches] = useState([]), [studentLoading, setStudentLoading] = useState(false), [studentError, setStudentError] = useState('');
@@ -46,6 +68,17 @@ export default function TemplateManager({ termId, onAssigned }) {
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
   }, [termId, attempt]);
+
+  useEffect(() => {
+    if (!form?.major) { setCurriculumCourses([]); setCurriculumError(''); return undefined; }
+    let current = true; const controller = new AbortController(); setCurriculumLoading(true); setCurriculumError('');
+    const params = new URLSearchParams({ termId, major: form.major, semester: String(form.semester) });
+    request(`/scheduling/curriculum-courses?${params}`, { signal: controller.signal })
+      .then((courses) => { if (current) setCurriculumCourses(courses); })
+      .catch((failure) => { if (current && failure.name !== 'AbortError') setCurriculumError(failureText(failure)); })
+      .finally(() => { if (current) setCurriculumLoading(false); });
+    return () => { current = false; controller.abort(); };
+  }, [termId, attempt, form?.major, form?.semester]);
 
   useEffect(() => {
     if (!templateId || !studentQuery.trim()) { setStudentMatches([]); setStudentError(''); setStudentLoading(false); return undefined; }
@@ -80,7 +113,9 @@ export default function TemplateManager({ termId, onAssigned }) {
 
   const offerings = options.filter((offering) => offering.course);
   const entryFor = (offering) => form.offerings.find((entry) => String(entry.courseOffering) === offering._id);
-  const groupChoices = sectionGroups(offerings.filter((offering) => !form || isEligible(offering, form.major, form.semester)));
+  const eligibleOfferings = offerings.filter((offering) => !form || isEligible(offering, form.major, form.semester));
+  const groupChoices = [...new Set([...BASE_STUDENT_GROUPS, ...sectionGroups(eligibleOfferings)])]
+    .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
   if (form?.groupNumber && !groupChoices.includes(String(form.groupNumber))) groupChoices.push(String(form.groupNumber));
 
   // The template group number is also the section group selected for every course.
@@ -125,6 +160,17 @@ export default function TemplateManager({ termId, onAssigned }) {
       await request(`/scheduling/templates${form._id ? `/${form._id}` : ''}`, { method: form._id ? 'PUT' : 'POST', body: { ...form, academicTerm: termId } });
       setForm(null);
     }, 'Group saved.');
+  };
+  const prepareOfferings = async () => {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await request('/scheduling/prepare-offerings', { method: 'POST', body: { termId, major: form.major, semester: form.semester } });
+      setNotice(result.createdCount
+        ? `Prepared ${result.createdCount} draft course offering${result.createdCount === 1 ? '' : 's'} for ${result.major} semester ${result.semester}. Add verified capacity and actual timetable slots in Offerings before opening them.`
+        : `All curriculum course offerings for ${result.major} semester ${result.semester} already exist in this term; existing records were kept.`);
+      setAttempt((value) => value + 1);
+    } catch (failure) { setError(failureText(failure)); }
+    finally { setBusy(false); }
   };
   const assign = (event) => {
     event.preventDefault();
@@ -172,15 +218,30 @@ export default function TemplateManager({ termId, onAssigned }) {
               <label className="schedule-field-wide">Description (optional)<input value={form.description || ''} onChange={(e) => change('description', e.target.value)}/></label>
               <label className="schedule-check schedule-field-wide"><input type="checkbox" checked={form.published} onChange={(e) => change('published', e.target.checked)}/>Publish this group so students can be assigned to it</label>
             </div>
-            {!groupChoices.length && <p className="schedule-alert" role="status">The open offerings for this major and semester do not define section group numbers yet. Add group labels such as 1 and 2 to their timetable slots before creating student cohorts.</p>}
+            {!eligibleOfferings.length
+              ? <p className="schedule-help" role="status">Groups 1 and 2 can be selected now. This term has no open {form.major || 'major'} semester {form.semester} offerings yet; prepare the workbook courses below, then add real timetable sections before saving.</p>
+              : sectionGroups(eligibleOfferings).length === 0
+                ? <p className="schedule-alert" role="status">Choose Group 1 or 2, then label each real offering slot with that same group number in the Offerings tab. The course catalog by itself does not create term offerings or meeting times.</p>
+                : null}
           </div>
 
           <div className="schedule-step">
             <div className="schedule-step-title"><span className="schedule-step-index">02</span><h4>Shared courses and group sections</h4><span className="member-count">{included.length} INCLUDED · {creditHoursKnown ? `${creditHours} CREDIT HOURS` : 'CREDIT HOURS UNAVAILABLE'}</span></div>
             <p className="schedule-help">Groups with the same major and semester share the same course list. Group {form.groupNumber || '—'} students use Group {form.groupNumber || '—'} sections throughout their schedule.</p>
             {closed.length > 0 && <p className="schedule-alert" role="alert">{closed.length} saved course{closed.length > 1 ? 's are' : ' is'} no longer open in this term. {closed.map((entry) => <button type="button" className="text-button" key={String(entry.courseOffering)} onClick={() => removeCourse(String(entry.courseOffering))}>Remove</button>)}</p>}
-            {!offerings.length && <div className="empty-state"><b>This term has no open course offerings.</b><span>Open the Offerings tab, add offerings with lecture, tutorial and lab slots for this term and set them to Open, or choose another term.</span></div>}
-            {offerings.length > 0 && !eligible.length && <div className="empty-state"><b>No open offerings are eligible for {form.major} semester {form.semester}.</b><span>Change the major or semester above, or ask the administrator to update the offerings' eligible groups.</span></div>}
+            {!offerings.length && <div className="empty-state"><b>This term has no open course offerings.</b><span>Use Prepare course offerings below to create Drafts from the imported workbook courses. Then set verified capacities, enter actual meeting slots in Offerings, and mark complete offerings Open.</span></div>}
+            {offerings.length > 0 && !eligible.length && <div className="empty-state"><b>This term has no open offerings for {form.major} semester {form.semester}.</b><span>Use Prepare course offerings below to create Drafts from this semester’s catalog rows, then add their actual meeting slots in Offerings and mark them Open. No days, times or rooms are generated from the workbook.</span></div>}
+            {curriculumCourses.length > 0 && <div className="workflow-card">
+              <div className="schedule-panel-head"><div><h4>Official curriculum for {form.major} · semester {form.semester}</h4><p className="schedule-help">Course codes, placement and weekly contact hours come from the imported workbook. This creates Draft offerings only; it does not invent meeting days, times, rooms or capacity.</p></div>
+                <button type="button" className="subtle-button" disabled={busy || curriculumLoading} onClick={prepareOfferings}>Prepare course offerings</button></div>
+              <div className="student-table-wrap"><table className="student-table"><thead><tr><th>COURSE</th><th>WEEKLY CONTACT HOURS</th><th>TERM OFFERING</th></tr></thead><tbody>{curriculumCourses.map((course) => <tr key={course._id}><td><b>{course.code}</b><small className="blocker-label">{course.name}</small></td><td>{contactHoursLabel(course.contactHours)}</td><td>{course.offering ? `${course.offering.status} · ${course.offering.scheduleSlots?.length || 0} slots` : 'Not prepared'}</td></tr>)}</tbody></table></div>
+              {curriculumCourses.some((course) => (course.curriculumFlags || []).length) && <p className="schedule-help">Some workbook rows have notes, including contact-hour counts that do not divide evenly into 2-hour meetings. Review the course notes before defining slots.</p>}
+            </div>}
+            {curriculumLoading && <p className="schedule-help" role="status">Loading official curriculum entries…</p>}
+            {curriculumError && <p className="schedule-alert" role="alert">{curriculumError}</p>}
+            {!curriculumLoading && !curriculumError && form.semester === 8 && !curriculumCourses.length && <div className="empty-state"><b>The workbook has no coded course rows for semester 8.</b><span>It identifies this semester for bachelor projects, but provides no project course code or contact-hour breakdown to create an offering from.</span></div>}
+            {!curriculumLoading && !curriculumError && form.semester !== 8 && !curriculumCourses.length && <div className="empty-state"><b>No imported workbook courses found for {form.major} semester {form.semester}.</b><span>Import the official curriculum into the course catalog first. This page will then show its course codes and contact hours here.</span></div>}
+            {(form.semester === 9 || form.semester === 10) && <p className="schedule-help">The workbook lists elective placeholders for this semester but gives no official course codes or titles, so placeholders are not included as schedulable courses.</p>}
             {eligible.map((offering) => {
               const types = componentTypes(offering), entry = entryFor(offering);
               const selection = groupSelection(offering, form.groupNumber);
