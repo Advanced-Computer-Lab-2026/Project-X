@@ -206,8 +206,83 @@ export const updateOfferingSlots = async (req, res) => {
         if (slot.capacity !== undefined && slot.enrolledCount !== undefined && slot.capacity < slot.enrolledCount) {
            return res.status(400).json({
              success: false,
-             message: `Cannot reduce capacity (${slot.capacity}) below assigned-student count (${slot.enrolledCount}) for ${slot.type} ${slot.group}.`
+             message: `Cannot reduce capacity (${slot.capacity}) below assigned-student count (${slot.enrolledCount}) for ${slot.type} ${slot.group}.`,
+             hint: 'Increase slot capacity or reassign enrolled students before lowering capacity.'
            });
+        }
+      }
+
+      // Validate that assigned slot instructor belongs to offering's designated teaching staff
+      const hasConfiguredStaff =
+        (offering.instructors && offering.instructors.length > 0) ||
+        (offering.teachingAssistants && offering.teachingAssistants.length > 0) ||
+        Boolean(offering.coordinator);
+
+      if (hasConfiguredStaff) {
+        const assignedUsers = offering.instructors?.length > 0
+          ? await User.find({ _id: { $in: offering.instructors } }).select('fullName email')
+          : [];
+        const coordUser = offering.coordinator
+          ? await User.findById(offering.coordinator).select('fullName email')
+          : null;
+
+        const validStaffNames = new Set(
+          [
+            ...assignedUsers.flatMap((u) => [u.fullName, u.email]),
+            ...(offering.teachingAssistants || []),
+            coordUser?.fullName,
+            coordUser?.email,
+          ]
+            .filter(Boolean)
+            .map((name) => String(name).trim().toLowerCase())
+        );
+
+        for (const slot of scheduleSlots) {
+          if (slot.instructor && slot.instructor.trim()) {
+            const trimmedName = slot.instructor.trim().toLowerCase();
+            const old = offering.scheduleSlots.find((s) => String(s._id) === String(slot._id));
+            const oldName = old?.instructor?.trim().toLowerCase();
+
+            if (!validStaffNames.has(trimmedName) && trimmedName !== oldName) {
+              return res.status(400).json({
+                success: false,
+                message: `Instructor or TA "${slot.instructor}" is not assigned to this course offering.`,
+                hint: 'Please assign this instructor or teaching assistant under Course Offering Details before assigning them to a schedule slot.',
+              });
+            }
+          }
+        }
+      }
+
+      // Constraint: Total added slots cannot be greater than the course workload
+      if (offering.course) {
+        const courseDoc = await Course.findById(offering.course).select('code name contactHours');
+        if (courseDoc?.contactHours) {
+          const ch = courseDoc.contactHours;
+          const l = Number(ch.lecture) || 0;
+          const t = Number(ch.tutorial) || 0;
+          const b = Number(ch.lab) || 0;
+          const tot = Number(ch.total) || (l + t + b);
+          const hasBreakdown = l > 0 || t > 0 || b > 0;
+          const totalMeetings = hasBreakdown
+            ? (Math.ceil(l / 2) + Math.ceil(t / 2) + Math.ceil(b / 2))
+            : Math.ceil(tot / 2);
+
+          if (totalMeetings > 0) {
+            const distinctGroups = new Set(
+              scheduleSlots.map((s) => String(s.group || '').trim()).filter((g) => g && g !== 'All')
+            );
+            const multiplier = Math.max(1, distinctGroups.size);
+            const maxAllowed = totalMeetings * multiplier;
+
+            if (scheduleSlots.length > maxAllowed) {
+              return res.status(400).json({
+                success: false,
+                message: `Total added slots (${scheduleSlots.length}) cannot be greater than the course workload (${maxAllowed} weekly meetings).`,
+                hint: `${courseDoc.code} curriculum specifies ${totalMeetings} weekly meeting(s) (${tot} contact hours). Reduce the number of schedule slots to comply with the course workload.`,
+              });
+            }
+          }
         }
       }
 
@@ -220,6 +295,7 @@ export const updateOfferingSlots = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: 'Cannot remove slots that have students actively assigned to them.',
+          hint: 'Reassign or withdraw students from this slot before deleting it.',
         });
       }
 
