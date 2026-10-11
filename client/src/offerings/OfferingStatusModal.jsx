@@ -4,7 +4,7 @@ import { updateOfferingStatus, deleteOffering } from './api.js';
 
 const STATUSES = ['Open', 'Closed', 'Cancelled', 'Draft'];
 
-export default function OfferingStatusModal({ offering, staffList = [], onClose, onUpdated, onDeleted }) {
+export default function OfferingStatusModal({ offering, staffList = [], onClose, onUpdated, onDeleted, onToast }) {
   const [status, setStatus] = useState(offering.status || 'Open');
   const [capacity, setCapacity] = useState(offering.capacity || 60);
   const [coordinatorId, setCoordinatorId] = useState(offering.coordinator?._id || offering.coordinator || '');
@@ -15,12 +15,14 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
   const [notes, setNotes] = useState(offering.notes || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [errorHint, setErrorHint] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const handleSave = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setErrorHint(null);
     try {
       const res = await updateOfferingStatus(offering._id, {
         status,
@@ -33,9 +35,13 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         notes,
       });
       onUpdated(res.data);
+      onToast?.('success', `Offering status updated to ${status}.`);
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to update offering status.');
+      const msg = err.message || 'Failed to update offering status.';
+      setError(msg);
+      setErrorHint(err.hint || null);
+      onToast?.('error', msg, err.hint);
     } finally {
       setLoading(false);
     }
@@ -44,12 +50,17 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
   const handleDelete = async () => {
     setLoading(true);
     setError(null);
+    setErrorHint(null);
     try {
       await deleteOffering(offering._id);
       onDeleted(offering._id);
+      onToast?.('success', 'Course offering deleted successfully.');
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to delete course offering.');
+      const msg = err.message || 'Failed to delete course offering.';
+      setError(msg);
+      setErrorHint(err.hint || null);
+      onToast?.('error', msg, err.hint);
     } finally {
       setLoading(false);
     }
@@ -72,9 +83,12 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         </p>
 
         {error && (
-          <div className="field-hint" style={{ color: '#ef4444', marginBottom: '1rem', display: 'flex', gap: '6px' }}>
-            <AlertCircle size={15} />
-            <span>{error}</span>
+          <div className="field-hint" style={{ color: '#ef4444', marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '4px', background: 'rgba(239, 68, 68, 0.08)', padding: '10px 12px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
+              <AlertCircle size={15} />
+              <span>{error}</span>
+            </div>
+            {errorHint && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Hint: {errorHint}</span>}
           </div>
         )}
 
@@ -82,16 +96,24 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="field-label">Offering Status</label>
+                <label className="field-label">Offering Status (FR-27)</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 >
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
+                  <option value="Open">Open (Published)</option>
+                  <option value="Draft">Draft (Unpublished)</option>
+                  <option value="Closed">Closed</option>
+                  <option value="Cancelled">Cancelled</option>
                 </select>
+                <div style={{ fontSize: '0.75rem', marginTop: '4px', opacity: 0.75 }}>
+                  {status === 'Open'
+                    ? 'Published: Visible in student schedules and registration.'
+                    : status === 'Draft'
+                    ? 'Unpublished: Hidden from schedules and graduation plans.'
+                    : `${status} status.`}
+                </div>
               </div>
 
               <div>

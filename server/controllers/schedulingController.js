@@ -284,8 +284,6 @@ export const updateTemplate = handler(async (req, res) => {
     const template = await ScheduleTemplate.findById(req.params.id).session(session);
     requireRule(template, 'Template not found.', 404);
     requireRule(Number.isInteger(req.body.revision) && req.body.revision === template.revision, 'This template changed. Reload it before saving.', 409);
-    requireRule(!await StudentSchedule.exists({ template: template._id }).session(session), 'This template has assigned students and cannot be edited.', 409,
-      'Create another group, reassign its students, then edit the unused template.');
     Object.assign(template, fields); template.revision += 1;
     const courses = await templateCourses(template, req.body.offerings, session);
     await assertCoversCurriculumCourses(template, courses, session);

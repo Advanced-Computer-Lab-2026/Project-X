@@ -13,6 +13,14 @@
 .scheduling-workspace .schedule-day h4 { margin:0 0 12px;font-size:12px; }
 .scheduling-workspace .schedule-slot { background:var(--paper);border-left:3px solid var(--teal);padding:9px;margin-bottom:9px;font-size:11px;overflow-wrap:anywhere; }
 .scheduling-workspace .schedule-slot>* { display:block;margin:4px 0; }
+.scheduling-workspace .schedule-timetable-wrap { margin:16px 0;overflow-x:auto; }
+.scheduling-workspace .student-table.schedule-timetable { min-width:1040px;width:100%;table-layout:fixed; }
+.scheduling-workspace .schedule-timetable th,.scheduling-workspace .schedule-timetable td { white-space:normal;vertical-align:top;padding:8px;overflow-wrap:anywhere; }
+.scheduling-workspace .schedule-timetable small { display:block;margin-top:5px; }
+.scheduling-workspace .schedule-timetable tbody th { font-size:11px;font-weight:500; }
+.scheduling-workspace .student-table.schedule-timetable td { height:120px; }
+.scheduling-workspace .schedule-timetable .schedule-slot { margin:0 0 6px; }
+.schedule-manager .schedule-time-picker { min-width:0;display:flex;flex-direction:column;gap:8px; }
 .scheduling-workspace details { margin:14px 0; }
 @media(max-width:700px) { .scheduling-workspace .schedule-calendar { grid-template-columns:1fr;overflow:visible; } }
 @media print {
@@ -22,6 +30,9 @@
   html.schedule-print-root .schedule-printable .print-hide { display:none !important; }
   .scheduling-workspace .schedule-calendar { grid-template-columns:repeat(7,minmax(0,1fr));overflow:visible; }
   .scheduling-workspace .schedule-slot { font-size:8pt;break-inside:avoid; }
+  .scheduling-workspace .student-table.schedule-timetable { min-width:0; }
+  .scheduling-workspace .schedule-timetable-wrap { overflow:visible; }
+  .scheduling-workspace .schedule-timetable th,.scheduling-workspace .schedule-timetable td { padding:3px;font-size:8pt; }
 }
 .schedule-page .schedule-summary { margin-bottom:19px;padding:0 17px 14px; }
 .schedule-page .schedule-summary .detail-grid { grid-template-columns:repeat(3,1fr); }
@@ -89,6 +100,7 @@
 .schedule-manager .schedule-actions { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px; }
 .schedule-manager .empty-state { min-height:120px;padding:0 18px;text-align:center; }
 .schedule-manager .student-table-wrap { margin:0 -18px -18px; }
+.schedule-manager .schedule-timetable-wrap { margin:16px 0; }
 .schedule-manager .student-table { min-width:560px; }
 .schedule-manager .student-table td { height:44px; }
 .schedule-manager .student-table tbody tr { cursor:default; }

@@ -231,13 +231,18 @@ test('template creation requires every official curriculum course for the semest
   assert.match(result.body.error.message,/CSEN302/);
   assert.equal(created.mock.calls.length,0);
 });
-test('assigned templates and stale revisions cannot be edited',async()=>{
-  writes();mock.method(StudentSchedule,'exists',()=>query({_id:id(50)}));
-  assert.equal((await call(controller.updateTemplate,{params:{id:TEMPLATE},body:templateBody})).status,409);
+test('assigned templates can be edited for future assignments, but stale revisions cannot',async()=>{
+  writes();
+  const deleted=mock.method(ScheduleTemplateOffering,'deleteMany',async()=>{}), inserted=mock.method(ScheduleTemplateOffering,'insertMany',async()=>[]);
+  const result=await call(controller.updateTemplate,{params:{id:TEMPLATE},body:{...templateBody,name:'Assigned template updated'}});
+  assert.equal(result.status,200);
+  assert.equal(result.body.data.name,'Assigned template updated');
+  assert.equal(deleted.mock.calls.length,1);
+  assert.equal(inserted.mock.calls.length,1);
   assert.equal((await call(controller.updateTemplate,{params:{id:TEMPLATE},body:{...templateBody,revision:99}})).status,409);
 });
 test('unused template edit replaces selections atomically and advances revision',async()=>{
-  writes();mock.method(StudentSchedule,'exists',()=>query(null));
+  writes();
   const deleted=mock.method(ScheduleTemplateOffering,'deleteMany',async()=>{}), inserted=mock.method(ScheduleTemplateOffering,'insertMany',async()=>[]);
   const result=await call(controller.updateTemplate,{params:{id:TEMPLATE},body:{...templateBody,name:'Updated'}});
   assert.equal(result.status,200);assert.equal(result.body.data.name,'Updated');assert.equal(result.body.data.revision,1);
@@ -246,6 +251,11 @@ test('unused template edit replaces selections atomically and advances revision'
 test('snapshot model retains nested slot objects and validates their required fields',async()=>{
   const model=new StudentSchedule(record());await model.validate();assert.equal(model.courses[0].slots[0].type,'Lecture');
   model.courses[0].slots[0].slotId=undefined;await assert.rejects(model.validate(),/slotId/);
+});
+test('processed schedule snapshots allow workbook courses without credit hours',async()=>{
+  const model=new StudentSchedule({...record(),courses:[{...course(),creditHours:null}]});
+  await model.validate();
+  assert.equal(model.courses[0].creditHours,null);
 });
 
 test('schedule detail includes closed offerings and assignment lock metadata', async () => {

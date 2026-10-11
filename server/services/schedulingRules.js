@@ -21,7 +21,7 @@ export function assertNoClashes(slots) {
       `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`);
   }
 }
-// A component group may have more than one weekly slot; select all slots for that component group.
+// A schedule selects one slot and room for each required course component.
 export function selectCourseSlots(offering, slotIds, major, semester) {
   requireRule(offering.course && offering.status === 'Open', 'Use an open published course offering.');
   if (offering.eligibleCohorts?.length) {
@@ -39,11 +39,8 @@ export function selectCourseSlots(offering, slotIds, major, semester) {
   const requiredTypes = Object.entries(hoursByType).filter(([, hours]) => Number(hours) > 0).map(([type]) => type);
   for (const type of new Set([...all.map(slot => slot.type), ...requiredTypes])) {
     const chosen = selected.filter(slot => slot.type === type);
-    requireRule(chosen.length > 0, `Select the required ${type} group for ${offering.course.code}.`);
-    const groups = new Set(chosen.map(slot => slot.group || 'All'));
-    requireRule(groups.size === 1, `Select only one ${type} group for ${offering.course.code}.`);
-    const group = [...groups][0];
-    requireRule(chosen.length === all.filter(slot => slot.type === type && (slot.group || 'All') === group).length, `Select every slot of ${type} group ${group}.`);
+    requireRule(chosen.length === 1, `Select exactly one ${type} slot and room for ${offering.course.code}.`, 400,
+      `Edit the schedule and choose one day, time slot and room for ${type.toLowerCase()}.`);
   }
   return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours: offering.course.creditHours,
     slots: selected.map(slot => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period,
@@ -52,7 +49,11 @@ export function selectCourseSlots(offering, slotIds, major, semester) {
 export function assertCompleteCourses(courses) {
   requireRule(Array.isArray(courses) && courses.length > 0, 'The schedule must contain courses.');
   requireRule(new Set(courses.map(c => c.courseCode)).size === courses.length, 'A course can appear only once in a schedule.');
-  for (const course of courses) requireRule(course.slots?.length > 0, 'Each course needs its required weekly section slots.');
+  for (const course of courses) {
+    requireRule(course.slots?.length > 0, 'Each course needs its required timetable slots.');
+    requireRule(new Set(course.slots.map(slot => slot.type)).size === course.slots.length,
+      `Choose only one slot and room for each component of ${course.courseCode}.`);
+  }
   assertNoClashes(courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
 }
 export function canViewSchedule(role, studentType, record) {
