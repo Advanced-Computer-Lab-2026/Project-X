@@ -28,17 +28,37 @@ async function termById(id, session = null) {
   const term = await AcademicTerm.findById(id).session(session);
   requireRule(term, 'Academic term not found.', 404); return term;
 }
-async function templateCourses(template, selections, session = null) {
+// The template rules are split into three steps so the one-group loader below and the batched
+// swap-destination lookup apply exactly the same checks in the same order.
+function assertTemplateReady(template, selections) {
   requireRule(template.major && template.semester && template.groupNumber, 'This legacy template needs a major, semester and group number before use.', 409);
   requireRule(Array.isArray(selections) && selections.length > 0, 'Add at least one course to the template.');
+}
+function assertSelection(entry) {
+  requireRule(entry && typeof entry === 'object', 'Each course selection needs an offering and slot IDs.');
+  objectId(String(entry.courseOffering), 'course offering');
+}
+function courseFromSelection(template, entry, offering) {
+  requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
+  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester);
+}
+async function templateCourses(template, selections, session = null) {
+  assertTemplateReady(template, selections);
   const courses = [];
   for (const entry of selections) {
-    requireRule(entry && typeof entry === 'object', 'Each course selection needs an offering and slot IDs.');
-    objectId(String(entry.courseOffering), 'course offering');
+    assertSelection(entry);
     const offering = await CourseOffering.findById(entry.courseOffering).populate('course').session(session);
-    requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
-    courses.push(selectCourseSlots(offering, entry.slotIds, template.major, template.semester));
+    courses.push(courseFromSelection(template, entry, offering));
   }
+  assertCompleteCourses(courses); return courses;
+}
+// Same result as templateCourses, but from offerings that were already loaded in one query.
+function templateCoursesFromLoaded(template, selections, offeringsById) {
+  assertTemplateReady(template, selections);
+  const courses = selections.map(entry => {
+    assertSelection(entry);
+    return courseFromSelection(template, entry, offeringsById.get(String(entry.courseOffering)));
+  });
   assertCompleteCourses(courses); return courses;
 }
 const templateFields = body => {
@@ -162,12 +182,33 @@ export const getCourseDetails = handler(async (req, res) => {
 export const getSwapDestinationGroups = handler(async (req, res) => {
   const { student, term, record } = await readableSchedule(req, true);
   requireRule(student.type === 'Normal', 'Whole-schedule groups are available only to normal students.', 403);
-  const candidates = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
+  // Same term, published, and never the student's current group. The major is deliberately not part of
+  // the rule: FR34 asks only for the same term and exactly the same registered course codes.
+  const published = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
+  const candidates = published.filter(template => String(template._id) !== String(record.template));
+  // Three queries in total, however many groups the term has: the groups, all their course
+  // selections, and all the offerings those selections point at.
+  const selections = candidates.length ? await ScheduleTemplateOffering.find({ template: { $in: candidates.map(template => template._id) } }) : [];
+  const selectionsByTemplate = new Map();
+  for (const entry of selections) {
+    const key = String(entry.template);
+    if (!selectionsByTemplate.has(key)) selectionsByTemplate.set(key, []);
+    selectionsByTemplate.get(key).push(entry);
+  }
+  const offeringIds = [...new Set(selections.map(entry => String(entry.courseOffering)).filter(value => /^[a-f\d]{24}$/i.test(value)))];
+  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course') : [];
+  const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));
+  const slotKey = list => list.flatMap(course => course.slots.map(slot => String(slot.slotId))).sort().join(',');
+  const currentSlots = slotKey(record.courses);
   const groups = [];
   for (const template of candidates) {
-    const entries = await ScheduleTemplateOffering.find({ template: template._id }); let courses;
-    try { courses = await templateCourses(template, entries); } catch (error) { if (error instanceof SchedulingError) continue; throw error; }
+    let courses;
+    try { courses = templateCoursesFromLoaded(template, selectionsByTemplate.get(String(template._id)) || [], offeringsById); }
+    catch (error) { if (error instanceof SchedulingError) continue; throw error; }
+    // A different group can select exactly the student's current slots (for example a group of the
+    // other major built from common courses). It stays eligible; the flag only lets the screen say so.
     if (sameSubjects(record.courses, courses)) groups.push({ templateId: template._id, name: template.name, groupNumber: template.groupNumber,
+      sameTimetable: slotKey(courses) === currentSlots,
       ...scheduleView(student, term, { courses, template: template._id, groupNumber: template.groupNumber, status: 'Published', complete: true }) });
   }
   res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length } });

@@ -115,9 +115,41 @@ test('same-group reassignment does not double-count seats',async()=>{
 });
 test('swap destinations include full selected timetables and exclude mismatched subjects',async()=>{
   reads();mock.method(ScheduleTemplate,'find',()=>query([{...template(),_id:id(30),groupNumber:'2'},{...template(),_id:id(31)}]));
-  mock.method(ScheduleTemplateOffering,'find',filter=>query([{courseOffering:String(filter.template)===id(30)?OFFERING:id(40),slotIds:[SLOT]}]));
-  mock.method(CourseOffering,'findById',value=>query(String(value)===OFFERING?offering():{...offering(),course:{code:'OTHER',name:'Other',creditHours:3}}));
+  mock.method(ScheduleTemplateOffering,'find',()=>query([{template:id(30),courseOffering:OFFERING,slotIds:[SLOT]},{template:id(31),courseOffering:id(40),slotIds:[SLOT]}]));
+  mock.method(CourseOffering,'find',()=>query([offering(),{...offering(),_id:id(40),course:{code:'OTHER',name:'Other',creditHours:3}}]));
   const r=await call(controller.getSwapDestinationGroups);assert.equal(r.status,200);assert.equal(r.body.data.count,1);assert.equal(r.body.data.eligibleDestinationGroups[0].schedule.length,1);
+});
+test('swap destinations use a fixed number of queries however many groups the term has',async()=>{
+  reads();const many=Array.from({length:60},(_,n)=>({...template(),_id:id(100+n),groupNumber:String(n+2)}));
+  const templates=mock.method(ScheduleTemplate,'find',()=>query(many));
+  const selections=mock.method(ScheduleTemplateOffering,'find',()=>query(many.map(t=>({template:t._id,courseOffering:OFFERING,slotIds:[SLOT]}))));
+  const offerings=mock.method(CourseOffering,'find',()=>query([offering()]));const single=mock.method(CourseOffering,'findById',()=>query(offering()));
+  const r=await call(controller.getSwapDestinationGroups);assert.equal(r.status,200);assert.equal(r.body.data.count,60);
+  assert.equal(templates.mock.callCount(),1);assert.equal(selections.mock.callCount(),1);assert.equal(offerings.mock.callCount(),1);assert.equal(single.mock.callCount(),0);
+  assert.equal(selections.mock.calls[0].arguments[0].template.$in.length,60);assert.deepEqual(offerings.mock.calls[0].arguments[0]._id.$in,[OFFERING]);
+});
+test('swap destinations follow FR34: same term, exact subjects, any major, never the current group',async()=>{
+  reads();const other=id(41),otherSlot=id(42);
+  const found=mock.method(ScheduleTemplate,'find',()=>query([
+    {...template(),_id:TEMPLATE},                                   // the student's current group
+    {...template(),_id:id(50),groupNumber:'2'},                     // same subjects, same major
+    {...template(),_id:id(51),groupNumber:'1',major:'DMET'},        // same subjects, other major
+    {...template(),_id:id(52),groupNumber:'3'},                     // one extra subject
+    {...template(),_id:id(53),groupNumber:'4'},                     // selection points at a slot that no longer exists
+    {...template(),_id:id(54),groupNumber:'5',major:undefined},     // legacy group without a major
+  ]));
+  mock.method(ScheduleTemplateOffering,'find',()=>query([
+    {template:TEMPLATE,courseOffering:OFFERING,slotIds:[SLOT]},{template:id(50),courseOffering:OFFERING,slotIds:[SLOT]},{template:id(51),courseOffering:OFFERING,slotIds:[SLOT]},
+    {template:id(52),courseOffering:OFFERING,slotIds:[SLOT]},{template:id(52),courseOffering:other,slotIds:[otherSlot]},
+    {template:id(53),courseOffering:OFFERING,slotIds:[id(77)]},{template:id(54),courseOffering:OFFERING,slotIds:[SLOT]},
+  ]));
+  mock.method(CourseOffering,'find',()=>query([{...offering(),eligibleMajors:[]},{...offering(),_id:other,eligibleMajors:[],course:{code:'MATH301',name:'Maths',creditHours:8},
+    scheduleSlots:[{...course().slots[0],_id:otherSlot,day:'Monday',capacity:1,enrolledCount:0}]}]));
+  const r=await call(controller.getSwapDestinationGroups);assert.equal(r.status,200);
+  assert.deepEqual(r.body.data.eligibleDestinationGroups.map(g=>String(g.templateId)),[id(50),id(51)]);
+  // Both select the student's current slot, so both stay listed and are flagged rather than hidden.
+  assert.deepEqual(r.body.data.eligibleDestinationGroups.map(g=>g.sameTimetable),[true,true]);
+  const filter=found.mock.calls[0].arguments[0];assert.equal(String(filter.academicTerm),TERM);assert.equal(filter.published,true);assert.equal(String(filter._id.$ne),TEMPLATE);
 });
 test('unexpected database errors return generic messages without stack traces',async()=>{
   mock.method(AcademicTerm,'findById',()=>{throw new Error('sensitive internal details');});

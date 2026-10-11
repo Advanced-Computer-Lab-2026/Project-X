@@ -5,6 +5,14 @@ import WeeklyCalendar from './WeeklyCalendar.jsx';
 import TemplateManager from './TemplateManager.jsx';
 import './schedule.css';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
+// Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
+// Term dates arrive as YYYY-MM-DD strings, which compare correctly as text.
+export const defaultTermId = (terms, today = new Date().toISOString().slice(0, 10)) => {
+  const running = terms.find(term => term.termStart <= today && today <= term.termEnd);
+  const upcoming = terms.filter(term => term.termStart > today).sort((a, b) => a.termStart.localeCompare(b.termStart))[0];
+  const latest = [...terms].sort((a, b) => b.termStart.localeCompare(a.termStart))[0];
+  return (running || upcoming || latest)?.id || '';
+};
 
 export function ScheduleDetails({ data, chooseCourse = false }) {
   const [course, setCourse] = useState('');
@@ -78,7 +86,7 @@ function ScheduleReader({ termId, studentId, role, attempt }) {
         {groupsLoading && <p role="status">Loading destination groups…</p>}
         {groupsError && <p role="alert">{groupsError} <button className="text-button" onClick={() => setGroupAttempt(v => v + 1)}>Retry</button></p>}
         {groups?.length === 0 && <p>No other eligible groups are available.</p>}
-        {groups?.map(group => <details key={group.templateId}><summary>Group {group.groupNumber} · {group.name}</summary><WeeklyCalendar slots={group.schedule}/></details>)}
+        {groups?.map(group => <details key={group.templateId}><summary>Group {group.groupNumber} · {group.name}{group.sameTimetable && <span className="table-muted"> · Same timetable as your current group</span>}</summary><WeeklyCalendar slots={group.schedule}/></details>)}
       </section>}
     </>}
   </section>;
@@ -89,12 +97,12 @@ export default function ProcessedSchedule() {
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
   useEffect(() => {
     let current = true; setLoading(true); setError('');
-    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(list[0]?.id || ''); } })
+    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(defaultTermId(list)); } })
       .catch(e => { if (current) setError(failureText(e)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [termAttempt]);
   return <div className="portal-content scheduling-workspace">
-    <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{staff ? 'Schedule groups' : 'My timetable'}</h2></div>
+    <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Schedule groups' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
       <label>Academic term <select className="filter-select" value={termId} onChange={e => { setTermId(e.target.value); setStudentId(''); }} disabled={loading}>
         <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
     {loading && <p role="status">Loading terms…</p>}
