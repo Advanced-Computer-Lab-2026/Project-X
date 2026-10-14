@@ -6,9 +6,19 @@ import {
   updateOfferingSlots,
   updateOfferingStatus,
   deleteOffering,
+  publishTermOfferings,
+  unpublishTermOfferings,
 } from '../controllers/courseOfferingController.js';
+import { ROLES } from '../constants/identity.js';
+import { requireAuth, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
+
+router.use(requireAuth, requireRoles(ROLES.ADMINISTRATOR));
+
+// FR-27: Publish or Unpublish all offerings for an academic term
+router.post('/term/:termId/publish', publishTermOfferings);
+router.post('/term/:termId/unpublish', unpublishTermOfferings);
 
 // FR-26: View & Filter Offerings
 router.get('/', getOfferings);

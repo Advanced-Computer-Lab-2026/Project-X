@@ -1,15 +1,34 @@
 import mongoose from 'mongoose';
+import { assertCompleteCourses } from '../services/schedulingRules.js';
 
 const studentScheduleSchema = new mongoose.Schema(
   {
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
-    template: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleTemplate', required: true },
+    template: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleTemplate' },
     academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', required: true },
+    status: { type: String, enum: ['Draft', 'Ready for Student Review', 'Processed'], default: 'Draft' },
+    validationIssues: [String],
+    complete: { type: Boolean, default: false },
+    groupNumber: String,
+    processedAt: Date,
+    courses: [{
+      offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
+      courseCode: { type: String, required: true },
+      courseName: { type: String, required: true },
+      creditHours: { type: Number, default: null },
+      slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
+        group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
+    }],
   },
   { timestamps: true }
 );
 
 // Compound unique constraint: a student can only have one schedule per academic term
+studentScheduleSchema.pre('validate', function () {
+  if (this.status === 'Draft') return;
+  if (!this.complete || this.validationIssues.length) this.invalidate('status', 'Only complete schedules without blocking issues may be review-ready or processed.');
+  try { assertCompleteCourses(this.courses); } catch (error) { this.invalidate('courses', error.message); }
+});
 studentScheduleSchema.index({ student: 1, academicTerm: 1 }, { unique: true });
 
 const StudentSchedule = mongoose.model('StudentSchedule', studentScheduleSchema);

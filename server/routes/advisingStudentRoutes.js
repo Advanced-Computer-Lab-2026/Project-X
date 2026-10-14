@@ -9,12 +9,13 @@ import {
     getTranscript,
     updatePreferences
 } from '../controllers/advisingStudentController.js';
+import { getMyWallet } from '../controllers/walletController.js';
 
 const router = express.Router();
 
 // An advising student may only reach their own record (FR54-57), so the id always
 // comes from the login token and never from the URL.
-const selfOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
+const selfOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT)];
 const ownRecord = (handler) => (req, res) => {
     req.params.id = req.auth.id;
     return handler(req, res);
@@ -22,6 +23,7 @@ const ownRecord = (handler) => (req, res) => {
 router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
+router.get('/me/wallet', selfOnly, getMyWallet);
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/', getAdvisingStudents);

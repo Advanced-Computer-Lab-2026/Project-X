@@ -1,136 +1,143 @@
-import React, { useEffect, useState } from 'react';
-import { Calendar, ChevronDown, LoaderCircle, Printer, RotateCw, TriangleAlert } from 'lucide-react';
-import { getAcademicTerms } from '../api.js';
-import { getMyProcessedSchedule } from './api.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { getAcademicTerms, request } from '../api.js';
+import { useAuth } from '../hooks/useAuth.js';
+import WeeklyCalendar from './WeeklyCalendar.jsx';
+import TemplateManager from './TemplateManager.jsx';
+import SwapDestinationGroups from './SwapDestinationGroups.jsx';
 import './schedule.css';
+const failureText = error => `${error.message} ${error.hint || ''}`.trim();
+// Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
+// Term dates arrive as YYYY-MM-DD strings, which compare correctly as text.
+export const defaultTermId = (terms, today = new Date().toISOString().slice(0, 10)) => {
+  const running = terms.find(term => term.termStart <= today && today <= term.termEnd);
+  const upcoming = terms.filter(term => term.termStart > today).sort((a, b) => a.termStart.localeCompare(b.termStart))[0];
+  const latest = [...terms].sort((a, b) => b.termStart.localeCompare(a.termStart))[0];
+  return (running || upcoming || latest)?.id || '';
+};
 
-const today = () => new Date().toISOString().slice(0, 10);
-// Open on the term that is running today; otherwise the newest one (the list arrives newest first).
-const defaultTermId = (terms) => (terms.find((term) => term.termStart <= today() && today() <= term.termEnd) || terms[0])?.id || '';
-const timeRange = (slot) => (slot.startTime && slot.endTime ? `${slot.startTime} – ${slot.endTime}` : slot.startTime || slot.endTime || '—');
-
-function StatePanel({ icon, title, text, onRetry }) {
-  return <div className="directory-panel print-hide"><div className="empty-state">{icon}<b>{title}</b><span>{text}</span>
-    {onRetry && <button className="subtle-button" onClick={onRetry}><RotateCw size={14}/>Try again</button>}
-  </div></div>;
+export function ScheduleDetails({ data, chooseCourse = false }) {
+  const [course, setCourse] = useState('');
+  useEffect(() => setCourse(''), [data]);
+  const selectedSlots = data.schedule.filter(s => s.courseCode === course);
+  return <>
+    <div className="directory-panel schedule-summary"><div className="detail-grid">
+      <div><small>STUDENT</small><b>{data.student.fullName} · {data.student.studentId}</b></div>
+      <div><small>TERM / GROUP</small><b>{data.academicTerm.name} · {data.group.name}</b></div>
+      <div><small>STATUS</small><b>{data.status}</b></div>
+    </div></div>
+    {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
+    <div className="directory-panel schedule-block"><h3>Registered courses</h3>
+      <div className="student-table-wrap"><table className="student-table schedule-table"><thead><tr><th>Course</th><th>Name</th><th>Credit hours</th></tr></thead>
+        <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}
+          className={chooseCourse ? 'schedule-course-row' : undefined}
+          tabIndex={chooseCourse ? 0 : undefined}
+          aria-label={chooseCourse ? `View assigned components for ${c.courseCode}, ${c.courseName}` : undefined}
+          onClick={chooseCourse ? () => setCourse(c.courseCode) : undefined}
+          onKeyDown={chooseCourse ? event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setCourse(c.courseCode); } } : undefined}
+        ><td>{chooseCourse ? <button className="text-button" onClick={() => setCourse(c.courseCode)} aria-pressed={course === c.courseCode}>{c.courseCode}</button> : c.courseCode}</td><td>{c.courseName}</td><td>{c.creditHours ?? 'Not provided'}</td></tr>)}</tbody>
+        <tfoot><tr><td colSpan="2">Total registered credit hours</td><td>{data.totalCreditHours ?? 'Unavailable — missing course credits'}</td></tr></tfoot></table></div>
+    </div>
+    {course && <section className="directory-panel schedule-block print-hide" aria-label="Selected course details"><h3>{course} · Assigned components</h3>
+      <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Day</th><th>Time</th><th>Room</th></tr></thead>
+        <tbody>{selectedSlots.map((s,i) => <tr key={`${s.slotId || s.type}-${i}`}><td>{s.type}</td><td>{s.day}</td><td>{s.startTime}–{s.endTime}</td><td>{s.location}</td></tr>)}</tbody></table></div>
+      <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
+    <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>
+  </>;
 }
-
-// FR49: Download/Print Processed Schedule
-// Rendered inside the signed-in app shell, which owns the header, theme and sign-out. The student shown
-// is the one the server resolves from the login token, so no user is passed in.
-export default function ProcessedSchedule() {
-  const [terms, setTerms] = useState([]);
-  const [termsError, setTermsError] = useState('');
-  const [termsLoading, setTermsLoading] = useState(true);
-  const [termId, setTermId] = useState('');
-  const [result, setResult] = useState({ status: 'idle', data: null, message: '' });
-  // Bumping an attempt counter re-runs the matching load below; that is all "Try again" does.
-  const [termsAttempt, setTermsAttempt] = useState(0);
-  const [scheduleAttempt, setScheduleAttempt] = useState(0);
-
+function ScheduleReader({ termId, studentId, role, attempt }) {
+  const self = role.endsWith('_STUDENT');
+  const [data, setData] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
+  const [printLoading, setPrintLoading] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    // Lets schedule.css whiten the sheet behind this page when printing, without touching other pages.
+    const controller = new AbortController(); let current = true;
+    setData(null); setError(''); setLoading(true);
+    const path = self ? '/my/schedule' : `/student/${encodeURIComponent(studentId)}/weekly-schedule`;
+    request(`/scheduling${path}?termId=${encodeURIComponent(termId)}`, { signal: controller.signal })
+      .then(value => { if (current) setData(value); }).catch(e => { if (current && e.name !== 'AbortError') setError(failureText(e)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; controller.abort(); };
+  }, [termId, studentId, self, attempt]);
+  useEffect(() => {
+    if (!self || data?.status !== 'Processed') return;
     document.documentElement.classList.add('schedule-print-root');
     return () => document.documentElement.classList.remove('schedule-print-root');
-  }, []);
-
+  }, [self, data]);
+  const print = async () => {
+    setPrintLoading(true); setError('');
+    try {
+      const fresh = await request(`/scheduling/my/processed-schedule?termId=${encodeURIComponent(termId)}`);
+      if (!mounted.current) return;
+      setData(fresh); requestAnimationFrame(() => requestAnimationFrame(() => { if (mounted.current) window.print(); }));
+    } catch (e) { if (mounted.current) setError(failureText(e)); } finally { if (mounted.current) setPrintLoading(false); }
+  };
+  return <section className={`schedule-page ${data?.status === 'Processed' && self ? 'schedule-printable' : 'print-hide'}`}>
+    {loading && <p role="status">Loading schedule…</p>}
+    {error && <p className="api-error print-hide" role="alert">{error}</p>}
+    {data && <><div className="section-heading"><h3>{self ? 'My schedule' : 'Student schedule'}</h3>
+      {self && data.status === 'Processed' && <button className="btn-primary print-hide" onClick={print} disabled={printLoading}>{printLoading ? 'Checking schedule…' : 'Print / Save as PDF'}</button>}</div>
+      <ScheduleDetails data={data} chooseCourse/>
+    </>}
+  </section>;
+}
+export default function ProcessedSchedule() {
+  const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
+  const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
+  const [view, setView] = useState('schedule');
+  const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
+  const [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    setTermsLoading(true);
-    setTermsError('');
-    getAcademicTerms()
-      .then((list) => { if (!cancelled) { setTerms(list); setTermId(defaultTermId(list)); } })
-      .catch((failure) => { if (!cancelled) setTermsError(failure.message); })
-      .finally(() => { if (!cancelled) setTermsLoading(false); });
-    return () => { cancelled = true; };
-  }, [termsAttempt]);
-
+    let current = true; setLoading(true); setError('');
+    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(''); } })
+      .catch(e => { if (current) setError(failureText(e)); }).finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [termAttempt]);
   useEffect(() => {
-    if (!termId) return undefined;
-    const controller = new AbortController();
-    // Once a newer term or retry has started, nothing from this request may touch the page.
-    let current = true;
-    setResult({ status: 'loading', data: null, message: '' });
-    getMyProcessedSchedule(termId, controller.signal)
-      .then((data) => { if (current) setResult({ status: 'ready', data, message: '' }); })
-      .catch((failure) => {
-        if (!current || failure.name === 'AbortError') return;
-        // 404 means the student has nothing assigned for this term; anything else is a real failure.
-        setResult({ status: failure.status === 404 ? 'none' : 'error', data: null, message: failure.message });
-      });
+    if (!staff || !studentInput.trim()) { setStudentMatches([]); setStudentSearchError(''); setStudentSearchLoading(false); return undefined; }
+    let current = true; const controller = new AbortController(); setStudentSearchLoading(true); setStudentSearchError(''); setStudentMatches([]);
+    const params = new URLSearchParams({ q: studentInput.trim(), searchBy: 'studentId' });
+    if (termId) params.set('termId', termId);
+    request(`/scheduling/students?${params}`, { signal: controller.signal })
+      .then((value) => { if (current) setStudentMatches(value.students || []); })
+      .catch((failure) => { if (current && failure.name !== 'AbortError') setStudentSearchError(failureText(failure)); })
+      .finally(() => { if (current) setStudentSearchLoading(false); });
     return () => { current = false; controller.abort(); };
-  }, [termId, scheduleAttempt]);
-
-  const schedule = result.data;
-  const hasCourses = Boolean(schedule && schedule.registeredCourses.length);
-
-  return <main className="portal-content self-service schedule-page">
-      <section className="directory-section" aria-labelledby="schedule-title">
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">NORMAL STUDENT <span className="eyebrow-dot">·</span> FR-49</div>
-            <h2 id="schedule-title">My schedule<span className="title-period">.</span></h2>
-            <p>Your processed schedule for the selected academic term.</p>
-          </div>
-          <div className="heading-actions print-hide">
-            {terms.length > 0 && <label className="filter-select-wrap">
-              <span className="sr-only">Academic term</span>
-              <select className="filter-select" value={termId} onChange={(event) => setTermId(event.target.value)}>
-                {terms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
-              </select>
-              <ChevronDown size={12}/>
-            </label>}
-            {hasCourses && <button className="btn-primary" onClick={() => window.print()}><Printer size={15}/>Print / Download PDF</button>}
-          </div>
-        </div>
-
-        {termsLoading && <StatePanel icon={<LoaderCircle size={22}/>} title="Loading academic terms" text="Fetching the terms you can choose from."/>}
-        {!termsLoading && termsError && <StatePanel icon={<TriangleAlert size={22}/>} title="We could not load the academic terms" text={termsError} onRetry={() => setTermsAttempt((attempt) => attempt + 1)}/>}
-        {!termsLoading && !termsError && terms.length === 0 && <StatePanel icon={<Calendar size={22}/>} title="No academic terms yet" text="Your schedule will appear here once an academic term has been set up."/>}
-
-        {result.status === 'loading' && <StatePanel icon={<LoaderCircle size={22}/>} title="Loading your schedule" text="Fetching your assigned schedule for this term."/>}
-        {result.status === 'error' && <StatePanel icon={<TriangleAlert size={22}/>} title="We could not load your schedule" text={`${result.message} Please try again, or choose another term.`} onRetry={() => setScheduleAttempt((attempt) => attempt + 1)}/>}
-        {result.status === 'none' && <StatePanel icon={<Calendar size={22}/>} title="No schedule for this term" text={`${result.message} Choose another term, or contact the scheduling office.`}/>}
-
-        {schedule && <>
-          <div className="directory-panel schedule-summary">
-            <div className="detail-grid">
-              <div><small>STUDENT</small><b>{schedule.student.fullName}</b></div>
-              <div><small>STUDENT ID</small><b>{schedule.student.studentId}</b></div>
-              <div><small>MAJOR · SEMESTER</small><b>{schedule.student.major} · {schedule.student.semester}</b></div>
-              <div><small>ACADEMIC TERM</small><b>{schedule.academicTerm.name}</b></div>
-              <div><small>GROUP</small><b>{schedule.group.name}</b></div>
-              <div><small>TOTAL CREDIT HOURS</small><b>{schedule.totalCreditHours}</b></div>
-            </div>
-          </div>
-
-          {!hasCourses && <StatePanel icon={<Calendar size={22}/>} title="Your schedule has no courses yet" text="A group is assigned to you for this term, but it does not contain any courses. Contact the scheduling office."/>}
-
-          {hasCourses && <div className="directory-panel schedule-block">
-            <div className="academic-panel-head"><div><h3>Registered courses</h3><p>Each course is counted once towards your credit hours.</p></div><span className="member-count">{schedule.registeredCourses.length} {schedule.registeredCourses.length === 1 ? 'COURSE' : 'COURSES'}</span></div>
-            <div className="student-table-wrap"><table className="student-table schedule-table">
-              <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th></tr></thead>
-              <tbody>{schedule.registeredCourses.map((course) => <tr key={course.courseCode}><td><b>{course.courseCode}</b></td><td className="schedule-wrap">{course.courseName}</td><td>{course.creditHours}</td></tr>)}</tbody>
-              <tfoot><tr><td colSpan="2"><b>Total credit hours</b></td><td><b>{schedule.totalCreditHours}</b></td></tr></tfoot>
-            </table></div>
-          </div>}
-
-          {hasCourses && <div className="directory-panel schedule-block">
-            <div className="academic-panel-head"><div><h3>Weekly timetable</h3><p>Ordered by day, then period.</p></div><span className="member-count">{schedule.schedule.length} {schedule.schedule.length === 1 ? 'SLOT' : 'SLOTS'}</span></div>
-            {schedule.schedule.length === 0
-              ? <div className="empty-state"><Calendar size={22}/><b>No timetable slots yet</b><span>Your courses have no scheduled slots for this term.</span></div>
-              : <div className="student-table-wrap"><table className="student-table schedule-table">
-                <thead><tr><th>DAY</th><th>PERIOD</th><th>TIME</th><th>COURSE</th><th>TYPE</th><th>LOCATION</th></tr></thead>
-                <tbody>{schedule.schedule.map((slot, index) => <tr key={`${slot.offeringId}-${slot.day}-${slot.period}-${slot.type}-${index}`}>
-                  <td><b>{slot.day}</b></td><td>{slot.period}</td><td>{timeRange(slot)}</td>
-                  <td className="schedule-wrap"><b>{slot.courseCode}</b> <span className="table-muted">{slot.courseName}</span></td>
-                  <td>{slot.type}</td><td>{slot.location}</td>
-                </tr>)}</tbody>
-              </table></div>}
-          </div>}
-
-          <p className="schedule-print-note">Printed from Project-X on {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.</p>
-        </>}
-      </section>
-  </main>;
+  }, [staff, termId, studentInput]);
+  return <div className="portal-content scheduling-workspace">
+    <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
+      <label>Academic term <select aria-label="Academic term" className="filter-select" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
+        <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
+    {user.role === 'NORMAL_STUDENT' && <div className="academic-tabs schedule-view-tabs print-hide" aria-label="Schedule views">
+      <button className={`subtle-button${view === 'schedule' ? ' current' : ''}`} aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>My schedule</button>
+      <button className={`subtle-button${view === 'destinations' ? ' current' : ''}`} aria-pressed={view === 'destinations'} onClick={() => setView('destinations')}>Swap destination groups</button>
+    </div>}
+    {loading && <p role="status">Loading terms…</p>}
+    {error && <p role="alert">{error} <button onClick={() => setTermAttempt(v => v + 1)}>Retry</button></p>}
+    {!loading && !error && !terms.length && <p>No academic terms exist yet. Ask the administrator to create one.</p>}
+    {!staff && !loading && !error && terms.length > 0 && !termId && <p role="status">Choose an academic term to view {view === 'destinations' ? 'eligible swap destination groups' : 'your schedule'}.</p>}
+      {staff && <div className="directory-panel schedule-lookup print-hide"><h3>View a student's schedule</h3><p>Enter a student ID to open that student's weekly schedule for the selected term.</p>
+        <form className="schedule-controls" onSubmit={e => { e.preventDefault(); setStudentId(studentInput.trim()); setAttempt(v => v + 1); }}>
+          <label>Student ID <input required pattern=".*\S.*" title="Enter a student ID." value={studentInput} onChange={e => { setStudentInput(e.target.value); setStudentId(''); }} placeholder="64-12345"/></label><button className="btn-primary">View schedule</button>
+          {termId && studentId && <button type="button" className="subtle-button" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+        </form>
+        {!termId && <p className="schedule-help" role="status">You can search for a student now. Choose an academic term to view their schedule.</p>}
+        {studentSearchLoading && <p className="schedule-help" role="status">Loading students…</p>}
+        {studentSearchError && <p className="api-error" role="alert">{studentSearchError}</p>}
+        {!studentSearchLoading && !studentSearchError && studentMatches.length > 0 && <div className="schedule-student-results">
+          {studentMatches.map((student) => <button type="button" className={`schedule-student-option ${student.studentId === studentInput ? 'selected' : ''}`} key={student.id} onClick={() => { setStudentInput(student.studentId); setStudentId(student.studentId); setAttempt(v => v + 1); }}>
+            <span><b>{student.fullName}</b><small>{student.studentId} · {student.type} · {student.major} semester {student.semester}</small></span>
+            <span className={student.assignment ? 'workflow-label green' : 'workflow-label gray'}><i/>{!termId ? 'Choose a term' : student.assignment ? student.assignment.status : 'No term schedule'}</span>
+          </button>)}
+        </div>}
+        {!studentSearchLoading && !studentSearchError && studentInput.trim() && studentMatches.length === 0 && <p className="schedule-help">No student ID matches this search.</p>}
+      </div>}
+    {termId && <>
+      {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+      {user.role === 'NORMAL_STUDENT' && view === 'destinations'
+        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId}/>
+        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/>}
+    </>}
+    {termId && user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
+  </div>;
 }

@@ -8,8 +8,10 @@ import { notifyAdvisorMembership } from '../services/advisorEmail.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
-router.use(requireAuth, requireRoles(ROLES.COORDINATOR));
-const emailPattern = /^[^\s@]+@guc\.edu\.eg$/i;
+router.use(requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR));
+// GUC advisor accounts may use either the staff or student GUC domain.
+// Notice delivery uses notificationEmail when one is configured.
+const emailPattern = /^[^\s@]+@(?:student\.)?guc\.edu\.eg$/i;
 const advisorView = (advisor, assigned = 0) => ({ id: String(advisor._id), fullName: advisor.fullName, email: advisor.email, assignedStudents: assigned, advisingStatus: advisor.advisingStatus || 'ACTIVE' });
 const activeMembership = { role: ROLES.ADVISOR, accountStatus: ACCOUNT_STATUS.ACTIVE, $or: [{ advisingStatus: 'ACTIVE' }, { advisingStatus: { $exists: false } }] };
 
@@ -27,9 +29,9 @@ router.get('/', async (_req, res, next) => {
 router.get('/lookup', async (req, res, next) => {
   try {
     const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
-    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid staff GUC email.', hint: 'Use the advisor’s @guc.edu.eg address.' } });
+    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid GUC email for the advisor.', hint: 'Use the email address on the advisor’s GUC account.' } });
     const advisor = await User.findOne({ email, role: ROLES.ADVISOR }).select('fullName email advisingStatus accountStatus').lean();
-    if (!advisor) return res.status(404).json({ success: false, error: { code: 'ADVISOR_NOT_FOUND', message: 'No advisor account matches that email.', hint: 'Check the spelling or ask the Administrator to create the staff account.' } });
+    if (!advisor) return res.status(404).json({ success: false, error: { code: 'ADVISOR_NOT_FOUND', message: 'No advisor account matches that email.', hint: 'Check the spelling or ask the Administrator to create the advisor account.' } });
     if (advisor.accountStatus !== ACCOUNT_STATUS.ACTIVE) return res.status(409).json({ success: false, error: { code: 'ADVISOR_ACCOUNT_INACTIVE', message: 'That advisor account is inactive.', hint: 'Reactivate the account before adding advising membership.' } });
     return res.json({ success: true, data: { advisor: advisorView(advisor), alreadyMember: (advisor.advisingStatus || 'ACTIVE') === 'ACTIVE' } });
   } catch (error) { return next(error); }
@@ -38,9 +40,9 @@ router.get('/lookup', async (req, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid staff GUC email.', hint: 'Use the advisor’s @guc.edu.eg address.' } });
+    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid GUC email for the advisor.', hint: 'Use the email address on the advisor’s GUC account.' } });
     const advisor = await User.findOne({ email, role: ROLES.ADVISOR });
-    if (!advisor) return res.status(404).json({ success: false, error: { code: 'ADVISOR_NOT_FOUND', message: 'No advisor account matches that email.', hint: 'Check the spelling or ask the Administrator to create the staff account.' } });
+    if (!advisor) return res.status(404).json({ success: false, error: { code: 'ADVISOR_NOT_FOUND', message: 'No advisor account matches that email.', hint: 'Check the spelling or ask the Administrator to create the advisor account.' } });
     if (advisor.accountStatus !== ACCOUNT_STATUS.ACTIVE) return res.status(409).json({ success: false, error: { code: 'ADVISOR_ACCOUNT_INACTIVE', message: 'That advisor account is inactive.', hint: 'Reactivate the account before adding advising membership.' } });
     if ((advisor.advisingStatus || 'ACTIVE') === 'ACTIVE') return res.status(409).json({ success: false, error: { code: 'ADVISOR_ALREADY_MEMBER', message: 'This advisor is already in the advising system.', hint: 'Choose another advisor or review the current roster.' } });
     advisor.advisingStatus = 'ACTIVE';
@@ -54,7 +56,7 @@ router.post('/', async (req, res, next) => {
 router.delete('/', async (req, res, next) => {
   try {
     const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
-    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid staff GUC email.', hint: 'Use the advisor’s @guc.edu.eg address.' } });
+    if (!emailPattern.test(email)) return res.status(400).json({ success: false, error: { code: 'INVALID_GUC_EMAIL', message: 'Enter a valid GUC email for the advisor.', hint: 'Use the email address on the advisor’s GUC account.' } });
     const advisor = await User.findOne({ email, role: ROLES.ADVISOR });
     if (!advisor) return res.status(404).json({ success: false, error: { code: 'ADVISOR_NOT_FOUND', message: 'No advisor account matches that email.', hint: 'Refresh the roster and check the address.' } });
     if ((advisor.advisingStatus || 'ACTIVE') !== 'ACTIVE') return res.status(409).json({ success: false, error: { code: 'ADVISOR_NOT_MEMBER', message: 'This advisor is already removed from the advising system.', hint: 'Refresh the advisor roster.' } });

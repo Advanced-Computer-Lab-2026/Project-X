@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { passwordResetFields } from './passwordResetFields.js';
 import {
   ACCOUNT_STATUS,
+  ROLES,
   STAFF_ROLES,
 } from '../constants/identity.js';
 
@@ -20,6 +21,20 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
       unique: true,
+    },
+
+    // Optional delivery address, kept separate from the staff account email
+    // used for authentication and advisor membership operations.
+    notificationEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      validate: {
+        validator(value) {
+          return !value || /^[^\s@]+@(?:student\.)?guc\.edu\.eg$/i.test(value);
+        },
+        message: 'Use a GUC address for advisor notifications.',
+      },
     },
 
     passwordHash: {
@@ -49,6 +64,7 @@ const userSchema = new mongoose.Schema(
         delete result.passwordHash;
         delete result.passwordReset;
         delete result.authVersion;
+        delete result.notificationEmail;
         delete result.__v;
         return result;
       },
@@ -59,18 +75,18 @@ const userSchema = new mongoose.Schema(
 userSchema.pre('validate', function () {
   if (!this.email || !this.role) return;
 
-  const expectedDomain = 'guc.edu.eg';
+  // Advisors may use their student GUC address as their account/membership
+  // email. Other staff roles continue to require the staff GUC domain.
+  const validEmail = this.role === ROLES.ADVISOR
+    ? /^[^\s@]+@(?:student\.)?guc\.edu\.eg$/i.test(this.email)
+    : /^[^\s@]+@guc\.edu\.eg$/i.test(this.email);
 
-  const parts = this.email.split('@');
-
-  if (
-    parts.length !== 2 ||
-    !/^[^\s@]+$/.test(parts[0]) ||
-    parts[1] !== expectedDomain
-  ) {
+  if (!validEmail) {
     this.invalidate(
       'email',
-      `This role requires an email ending in @${expectedDomain}`,
+      this.role === ROLES.ADVISOR
+        ? 'Advisor accounts require a GUC email ending in @guc.edu.eg or @student.guc.edu.eg'
+        : 'This role requires an email ending in @guc.edu.eg',
     );
   }
 });

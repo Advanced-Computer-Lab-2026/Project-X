@@ -9,7 +9,11 @@ import Student, {
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
+import CourseOffering from '../models/CourseOffering.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import ScheduleTemplate from '../models/ScheduleTemplate.js';
+import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
@@ -29,11 +33,12 @@ const serverError = (res, error, action) => {
         'Please try again in a moment. If it keeps happening, check that the server is connected to MongoDB.');
 };
 
-// Accepts either the MongoDB _id or the student ID (for example 64-12345).
-const findAdvisingStudent = async (idParam) => {
+// Accepts the MongoDB _id, the student ID (for example 64-12345), or the GUC email.
+const findAdvisingStudent = async (idParam, normalStudent = false) => {
     const id = String(idParam).trim();
     let filter;
     if (STUDENT_ID_FORMAT.test(id)) filter = { studentId: id };
+    else if (id.includes('@')) filter = { email: id.toLowerCase() };
     else if (mongoose.isValidObjectId(id)) filter = { _id: id };
     else {
         return {
@@ -44,7 +49,7 @@ const findAdvisingStudent = async (idParam) => {
         };
     }
 
-    const student = await Student.findOne({ ...filter, type: 'Advising' }).populate('advisor', ADVISOR_FIELDS).lean();
+    const student = await Student.findOne({ ...filter, type: normalStudent ? 'Normal' : 'Advising' }).populate('advisor', ADVISOR_FIELDS).lean();
     if (!student) {
         return {
             status: 404,
@@ -54,6 +59,153 @@ const findAdvisingStudent = async (idParam) => {
         };
     }
     return { student };
+};
+
+// Resolves a student's currently enrolled courses from their latest assigned schedule template.
+export const fetchCurrentCourses = async (studentId, studentView = false, studentType = 'Advising', termId = '') => {
+    const now = new Date();
+    const activeTerm = termId ? { _id: termId } : await AcademicTerm.findOne({
+        termStart: { $lte: now },
+        termEnd: { $gte: now },
+    }).sort({ createdAt: -1 }).lean();
+
+    let schedule = null;
+    if (activeTerm) {
+        schedule = await StudentSchedule.findOne({
+            student: studentId,
+            academicTerm: activeTerm._id,
+        }).lean();
+    }
+    if (!schedule && !termId) {
+        schedule = await StudentSchedule.findOne({ student: studentId }).sort({ createdAt: -1 }).lean();
+    }
+    if (!schedule) return [];
+    if (studentView && (!schedule.complete || schedule.validationIssues?.length || !['Ready for Student Review', 'Processed'].includes(schedule.status))) return [];
+    if (studentView && studentType === 'Normal' && schedule.status !== 'Processed') return [];
+    if (schedule.courses?.length) return schedule.courses.map(course => ({
+        _id: course.offeringId,
+        courseCode: course.courseCode,
+        courseName: course.courseName,
+        creditHours: course.creditHours,
+        academicTerm: schedule.academicTerm,
+        slots: course.slots || [],
+    })).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    if (!schedule.template) return [];
+
+    // 1. Check the join model (ScheduleTemplateOffering) for linked CourseOfferings
+    const templateLinks = await ScheduleTemplateOffering.find({
+        $or: [{ template: schedule.template }, { scheduleTemplate: schedule.template }],
+    }).lean();
+
+    const offeringIds = new Set();
+    const directCourseIds = new Set();
+
+    for (const link of templateLinks) {
+        const offId = link.courseOffering || link.offering;
+        if (offId) offeringIds.add(String(offId));
+        if (link.course) directCourseIds.add(String(link.course));
+    }
+
+    // 2. Fallback: Check if ScheduleTemplate embeds offerings or course references directly
+    if (offeringIds.size === 0 && directCourseIds.size === 0) {
+        const templateDoc = await ScheduleTemplate.findById(schedule.template).lean();
+        if (templateDoc) {
+            const embedded = templateDoc.offerings || templateDoc.courseOfferings || templateDoc.slots || [];
+            for (const item of embedded) {
+                const rawId = item?.courseOffering || item?.offering || item?._id || item;
+                if (rawId && mongoose.isValidObjectId(rawId)) offeringIds.add(String(rawId));
+                if (item?.course && mongoose.isValidObjectId(item.course)) directCourseIds.add(String(item.course));
+            }
+        }
+    }
+
+    if (offeringIds.size > 0) {
+        const offerings = await CourseOffering.find({ _id: { $in: [...offeringIds] } }).select('course scheduleSlots').lean();
+        for (const off of offerings) {
+            if (off.course) directCourseIds.add(String(off.course));
+        }
+        schedule.assignedSlots = new Map(offerings.map(off => [String(off.course), (off.scheduleSlots || []).filter(slot => templateLinks.some(link => String(link.courseOffering || link.offering) === String(off._id) && link.slotIds?.some(id => String(id) === String(slot._id))))]));
+    }
+
+    if (directCourseIds.size === 0) return [];
+
+    const courses = await Course.find({ _id: { $in: [...directCourseIds] } })
+        .select('code name creditHours')
+        .sort({ code: 1 })
+        .lean();
+
+    return courses.map((course) => ({
+        _id: course._id,
+        courseCode: course.code,
+        courseName: course.name,
+        creditHours: course.creditHours,
+        academicTerm: schedule.academicTerm,
+        slots: schedule.assignedSlots?.get(String(course._id)) || [],
+    }));
+};
+
+// Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
+// Normalizes course codes (e.g. "CSEN 702" -> "CSEN702") so CourseRecord and Course always match
+const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCase();
+
+// Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
+// Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
+const attachAcademicHistory = async (student, studentView = false, termId = '') => {
+    const majorPatterns = [student.major, student.faculty]
+        .filter(Boolean)
+        .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
+
+    const [completedCourses, currentCourses, catalogCourses, offerings] = await Promise.all([
+        CourseRecord.find({
+            student: student._id,
+            status: 'passed',
+        }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
+        fetchCurrentCourses(student._id, studentView, student.type, termId),
+        Course.find({ major: { $in: majorPatterns } }).lean(),
+        CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
+    ]);
+
+    const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
+    const excludedCodes = new Set([
+        ...completedCourses.map((c) => normalizeCode(c.courseCode)),
+        ...currentCourses.map((c) => normalizeCode(c.courseCode)),
+    ]);
+
+    const remaining = catalogCourses
+        .filter((course) => !excludedCodes.has(normalizeCode(course.code)))
+        .map((course) => ({
+            _id: course._id,
+            courseCode: course.code,
+            courseName: course.name,
+            creditHours: course.creditHours,
+            prerequisites: course.prerequisites,
+            offeringSeason: course.offeringSeason,
+        }))
+        .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+
+    // Extract distinct tutorial/lab groups from open course offerings
+    const groupSet = new Set();
+    for (const off of offerings) {
+        for (const slot of off.scheduleSlots || []) {
+            if (slot.group && slot.group !== 'All') {
+                groupSet.add(slot.group.trim());
+            }
+        }
+    }
+    const availableGroups = groupSet.size > 0
+        ? [...groupSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+        : ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'];
+
+    student.completedHours = completedHours;
+    student.availableGroups = availableGroups;
+    student.registeredCreditHoursKnown = currentCourses.every(course => Number.isFinite(course.creditHours) && course.creditHours > 0);
+    student.totalRegisteredCreditHours = student.registeredCreditHoursKnown ? currentCourses.reduce((sum, course) => sum + course.creditHours, 0) : null;
+    student.courseRecord = {
+        completed: completedCourses,
+        current: currentCourses,
+        remaining,
+    };
+    return student;
 };
 
 // GET /api/advising-students
@@ -129,39 +281,12 @@ export const getAdvisingStudentFilters = async (req, res) => {
 // GET /api/advising-students/:id (staff) and /me (the signed-in advising student)
 export const getAdvisingStudentById = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
-        // Fetch completed courses
-        const completedCourses = await CourseRecord.find({
-            student: student._id,
-            status: 'passed'
-        }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean();
-
-        const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
-        const completedCodes = completedCourses.map(c => c.courseCode);
-
-        // FR54: Fetch Remaining Courses from the Course Catalogue
-        // We find courses belonging to the student's major that they haven't passed yet
-        const catalogCourses = await Course.find({ major: student.major }).lean();
-
-        const remaining = catalogCourses
-            .filter(course => !completedCodes.includes(course.code))
-            .map(course => ({
-                courseCode: course.code,
-                courseName: course.name,
-                creditHours: course.creditHours,
-                prerequisites: course.prerequisites,
-                offeringSeason: course.offeringSeason
-            }))
-            .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
-
-        student.completedHours = completedHours;
-        student.courseRecord = {
-            completed: completedCourses,
-            current: [], // Requires a future Enrollment/Schedule model to track active slots
-            remaining: remaining
-        };
+        const termId = req.query?.termId || '';
+        if (termId && (!mongoose.isValidObjectId(termId) || !await AcademicTerm.exists({ _id: termId }))) return fail(res, 400, 'INVALID_TERM', 'Choose an available academic term.', 'Refresh the terms and select one from the list.');
+        await attachAcademicHistory(student, ['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(req.user?.role), termId);
 
         res.json({ student });
     } catch (error) {
@@ -172,7 +297,7 @@ export const getAdvisingStudentById = async (req, res) => {
 // GET /api/advising-students/:id/mandatory-candidates
 export const getMandatoryCandidates = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         const candidates = await CourseRecord.find({
@@ -198,7 +323,7 @@ export const getMandatoryCandidates = async (req, res) => {
 // GET /api/advising-students/:id/transcript (staff) and /me/transcript
 export const getTranscript = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         // Fetch all course records for the student and sort by latest academic year
@@ -220,10 +345,10 @@ export const getTranscript = async (req, res) => {
     }
 };
 
-// PUT /api/advising-students/me/preferences
+// PUT /api/advising-students/:id/preferences and /me/preferences
 export const updatePreferences = async (req, res) => {
     try {
-        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id);
+        const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
         // FR57: Enforce advising deadline
@@ -286,9 +411,15 @@ export const updatePreferences = async (req, res) => {
                 }
             },
             { new: true, runValidators: true }
-        ).select('preferences preferencesUpdatedAt').lean();
+        ).populate('advisor', ADVISOR_FIELDS).lean();
 
-        res.json({ preferences: updatedStudent.preferences, preferencesUpdatedAt: updatedStudent.preferencesUpdatedAt });
+        await attachAcademicHistory(updatedStudent, ['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(req.user?.role));
+
+        res.json({
+            student: updatedStudent,
+            preferences: updatedStudent.preferences,
+            preferencesUpdatedAt: updatedStudent.preferencesUpdatedAt,
+        });
     } catch (error) {
         serverError(res, error, 'update scheduling preferences');
     }

@@ -1,7 +1,71 @@
+import mongoose from 'mongoose';
 import CourseOffering from '../models/CourseOffering.js';
 import Course from '../models/Course.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import User from '../models/User.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import ScheduleTemplate from '../models/ScheduleTemplate.js';
+import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
+
+const canQueryModel = (model) => {
+  return mongoose.connection?.readyState === 1 || Boolean(model?.findOne?.mock || model?.find?.mock);
+};
+
+/**
+ * Validates whether unpublishing or cancelling an offering would invalidate
+ * active student enrollments, active/processed student schedules, or published templates.
+ */
+export const checkUnpublishInvalidation = async (offering) => {
+  // 1. Enrollment check
+  const hasEnrolled =
+    (offering.enrolledCount > 0) ||
+    (Array.isArray(offering.scheduleSlots) && offering.scheduleSlots.some((s) => s.enrolledCount > 0));
+  if (hasEnrolled) {
+    return {
+      blocked: true,
+      reason: 'Students are actively assigned or enrolled in this offering.',
+      hint: 'Reassign or withdraw students before unpublishing or cancelling this offering.',
+    };
+  }
+
+  // 2. Active or processed StudentSchedule check
+  if (canQueryModel(StudentSchedule)) {
+    const scheduleQuery = StudentSchedule.findOne({
+      'courses.offeringId': offering._id,
+      status: { $in: ['Ready for Student Review', 'Processed'] },
+    });
+    const activeSchedule = scheduleQuery?.select ? await scheduleQuery.select('_id status student') : await scheduleQuery;
+    if (activeSchedule) {
+      return {
+        blocked: true,
+        reason: `Offering is included in an active student schedule (${activeSchedule.status}).`,
+        hint: 'Student schedules must be withdrawn or updated before unpublishing this course offering.',
+      };
+    }
+  }
+
+  // 3. Published ScheduleTemplate check
+  if (canQueryModel(ScheduleTemplateOffering) && canQueryModel(ScheduleTemplate)) {
+    const templateLinksQuery = ScheduleTemplateOffering.find({ courseOffering: offering._id });
+    const templateLinks = templateLinksQuery?.select ? await templateLinksQuery.select('template') : await templateLinksQuery;
+    if (Array.isArray(templateLinks) && templateLinks.length > 0) {
+      const templateIds = templateLinks.map((tl) => tl.template).filter(Boolean);
+      if (templateIds.length > 0) {
+        const pubQuery = ScheduleTemplate.findOne({ _id: { $in: templateIds }, published: true });
+        const pubTemplate = pubQuery?.select ? await pubQuery.select('name') : await pubQuery;
+        if (pubTemplate) {
+          return {
+            blocked: true,
+            reason: `Offering is part of the published schedule template "${pubTemplate.name || 'Published Template'}".`,
+            hint: 'Unpublish or update the schedule template before unpublishing this course offering.',
+          };
+        }
+      }
+    }
+  }
+
+  return { blocked: false };
+};
 
 /**
  * FR-26: View & Filter Course Offerings
@@ -181,6 +245,18 @@ export const updateOfferingSlots = async (req, res) => {
     }
 
     if (scheduleSlots !== undefined) {
+      if (!Array.isArray(scheduleSlots)) return res.status(400).json({ success: false, message: 'Slots must be an array.' });
+      // Selected slots are copied into processed schedules. Protect their identity and
+      // timing, and never accept client-supplied seat counts.
+      const fields = ['type', 'group', 'day', 'period', 'startTime', 'endTime', 'location'];
+      for (const slot of scheduleSlots) {
+        const old = offering.scheduleSlots.find(s => String(s._id) === String(slot._id));
+        if (old?.enrolledCount > 0 && fields.some(field => String(slot[field] ?? '') !== String(old[field] ?? ''))) {
+          return res.status(409).json({ success: false, message: 'An assigned slot cannot be changed. Move its students to another group first.' });
+        }
+        slot.enrolledCount = old?.enrolledCount || 0;
+        if (old && slot.capacity === undefined) slot.capacity = old.capacity;
+      }
       // Validate slot fields
       for (const slot of scheduleSlots) {
         if (!slot.type || !slot.day || !slot.period || !slot.location) {
@@ -194,8 +270,83 @@ export const updateOfferingSlots = async (req, res) => {
         if (slot.capacity !== undefined && slot.enrolledCount !== undefined && slot.capacity < slot.enrolledCount) {
            return res.status(400).json({
              success: false,
-             message: `Cannot reduce capacity (${slot.capacity}) below assigned-student count (${slot.enrolledCount}) for ${slot.type} ${slot.group}.`
+             message: `Cannot reduce capacity (${slot.capacity}) below assigned-student count (${slot.enrolledCount}) for ${slot.type} ${slot.group}.`,
+             hint: 'Increase slot capacity or reassign enrolled students before lowering capacity.'
            });
+        }
+      }
+
+      // Validate that assigned slot instructor belongs to offering's designated teaching staff
+      const hasConfiguredStaff =
+        (offering.instructors && offering.instructors.length > 0) ||
+        (offering.teachingAssistants && offering.teachingAssistants.length > 0) ||
+        Boolean(offering.coordinator);
+
+      if (hasConfiguredStaff) {
+        const assignedUsers = offering.instructors?.length > 0
+          ? await User.find({ _id: { $in: offering.instructors } }).select('fullName email')
+          : [];
+        const coordUser = offering.coordinator
+          ? await User.findById(offering.coordinator).select('fullName email')
+          : null;
+
+        const validStaffNames = new Set(
+          [
+            ...assignedUsers.flatMap((u) => [u.fullName, u.email]),
+            ...(offering.teachingAssistants || []),
+            coordUser?.fullName,
+            coordUser?.email,
+          ]
+            .filter(Boolean)
+            .map((name) => String(name).trim().toLowerCase())
+        );
+
+        for (const slot of scheduleSlots) {
+          if (slot.instructor && slot.instructor.trim()) {
+            const trimmedName = slot.instructor.trim().toLowerCase();
+            const old = offering.scheduleSlots.find((s) => String(s._id) === String(slot._id));
+            const oldName = old?.instructor?.trim().toLowerCase();
+
+            if (!validStaffNames.has(trimmedName) && trimmedName !== oldName) {
+              return res.status(400).json({
+                success: false,
+                message: `Instructor or TA "${slot.instructor}" is not assigned to this course offering.`,
+                hint: 'Please assign this instructor or teaching assistant under Course Offering Details before assigning them to a schedule slot.',
+              });
+            }
+          }
+        }
+      }
+
+      // Constraint: Total added slots cannot be greater than the course workload
+      if (offering.course) {
+        const courseDoc = await Course.findById(offering.course).select('code name contactHours');
+        if (courseDoc?.contactHours) {
+          const ch = courseDoc.contactHours;
+          const l = Number(ch.lecture) || 0;
+          const t = Number(ch.tutorial) || 0;
+          const b = Number(ch.lab) || 0;
+          const tot = Number(ch.total) || (l + t + b);
+          const hasBreakdown = l > 0 || t > 0 || b > 0;
+          const totalMeetings = hasBreakdown
+            ? (Math.ceil(l / 2) + Math.ceil(t / 2) + Math.ceil(b / 2))
+            : Math.ceil(tot / 2);
+
+          if (totalMeetings > 0) {
+            const distinctGroups = new Set(
+              scheduleSlots.map((s) => String(s.group || '').trim()).filter((g) => g && g !== 'All')
+            );
+            const multiplier = Math.max(1, distinctGroups.size);
+            const maxAllowed = totalMeetings * multiplier;
+
+            if (scheduleSlots.length > maxAllowed) {
+              return res.status(400).json({
+                success: false,
+                message: `Total added slots (${scheduleSlots.length}) cannot be greater than the course workload (${maxAllowed} weekly meetings).`,
+                hint: `${courseDoc.code} curriculum specifies ${totalMeetings} weekly meeting(s) (${tot} contact hours). Reduce the number of schedule slots to comply with the course workload.`,
+              });
+            }
+          }
         }
       }
 
@@ -208,6 +359,7 @@ export const updateOfferingSlots = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: 'Cannot remove slots that have students actively assigned to them.',
+          hint: 'Reassign or withdraw students from this slot before deleting it.',
         });
       }
 
@@ -283,10 +435,10 @@ export const updateOfferingSlots = async (req, res) => {
     }
 
     if (capacity !== undefined) {
-      if (Number(capacity) < 1) {
+      if (!Number.isInteger(Number(capacity)) || Number(capacity) < Math.max(1, offering.enrolledCount || 0)) {
         return res.status(400).json({
           success: false,
-          message: 'Offering capacity must be at least 1.',
+          message: 'Offering capacity must be a whole number and cannot be below its assigned-student count.',
         });
       }
       offering.capacity = Number(capacity);
@@ -341,11 +493,12 @@ export const updateOfferingStatus = async (req, res) => {
       }
 
       if (['Draft', 'Cancelled'].includes(status)) {
-        const hasEnrolled = offering.enrolledCount > 0 || offering.scheduleSlots.some(s => s.enrolledCount > 0);
-        if (hasEnrolled) {
+        const invalidation = await checkUnpublishInvalidation(offering);
+        if (invalidation.blocked) {
           return res.status(400).json({
             success: false,
-            message: 'Cannot unpublish or cancel this offering because students are actively assigned to it.',
+            message: `Cannot change status to ${status}: ${invalidation.reason}`,
+            hint: invalidation.hint,
           });
         }
       }
@@ -359,15 +512,21 @@ export const updateOfferingStatus = async (req, res) => {
     if (eligibleMajors !== undefined) offering.eligibleMajors = eligibleMajors;
     if (eligibleSemesters !== undefined) offering.eligibleSemesters = eligibleSemesters;
     if (notes !== undefined) offering.notes = notes;
-    if (capacity !== undefined) offering.capacity = Number(capacity);
+    if (capacity !== undefined) {
+      if (!Number.isInteger(Number(capacity)) || Number(capacity) < Math.max(1, offering.enrolledCount || 0)) {
+        return res.status(400).json({ success: false, message: 'Capacity must be a whole number and cannot be below its assigned-student count.' });
+      }
+      offering.capacity = Number(capacity);
+    }
 
     await offering.save();
 
-    const populated = await CourseOffering.findById(id)
+    const query = CourseOffering.findById(id);
+    const populated = query?.populate ? await query
       .populate('course')
       .populate('academicTerm')
       .populate('coordinator', 'fullName email role')
-      .populate('instructors', 'fullName email role');
+      .populate('instructors', 'fullName email role') : await query;
 
     res.json({
       success: true,
@@ -399,16 +558,19 @@ export const deleteOffering = async (req, res) => {
       });
     }
 
-    // Constraint: Cannot delete an offering with assigned students
-    const hasEnrolled = offeringCheck.enrolledCount > 0 || offeringCheck.scheduleSlots.some(s => s.enrolledCount > 0);
-    if (hasEnrolled) {
+    // Constraint: Cannot delete an offering with assigned students or active schedules
+    const invalidation = await checkUnpublishInvalidation(offeringCheck);
+    if (invalidation.blocked) {
       return res.status(400).json({
         success: false,
-        message: 'Cannot delete offering: Students are currently assigned to it. Please remove student assignments first.',
+        message: `Cannot delete offering: ${invalidation.reason}`,
+        hint: invalidation.hint,
       });
     }
 
-    await CourseOffering.findByIdAndDelete(id);
+    const deleted = await CourseOffering.deleteOne({ _id: id, __v: offeringCheck.__v,
+      enrolledCount: { $in: [0, null] }, scheduleSlots: { $not: { $elemMatch: { enrolledCount: { $gt: 0 } } } } });
+    if (!deleted.deletedCount) return res.status(409).json({ success: false, message: 'This offering changed or received an assignment. Refresh before deleting it.' });
 
     res.json({
       success: true,
@@ -422,3 +584,127 @@ export const deleteOffering = async (req, res) => {
     });
   }
 };
+
+/**
+ * FR-27: Publish all course offerings for an academic term
+ * POST /api/offerings/term/:termId/publish
+ */
+export const publishTermOfferings = async (req, res) => {
+  try {
+    const { termId } = req.params;
+
+    const term = await AcademicTerm.findById(termId);
+    if (!term) {
+      return res.status(404).json({
+        success: false,
+        message: 'Academic term not found.',
+        hint: 'Please select a valid academic term to publish.',
+      });
+    }
+
+    // Find offerings that are not already Open (e.g. Draft)
+    const toPublish = await CourseOffering.find({ academicTerm: termId, status: { $ne: 'Open' } });
+    if (!toPublish || toPublish.length === 0) {
+      return res.json({
+        success: true,
+        message: `All course offerings for ${term.name} are already published.`,
+        modifiedCount: 0,
+      });
+    }
+
+    const result = await CourseOffering.updateMany(
+      { academicTerm: termId, status: { $ne: 'Open' } },
+      { $set: { status: 'Open' } }
+    );
+
+    res.json({
+      success: true,
+      message: `Successfully published ${result.modifiedCount} course offering(s) for ${term.name}.`,
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to publish course offerings for the term.',
+      hint: error.message,
+    });
+  }
+};
+
+/**
+ * FR-27: Unpublish all course offerings for an academic term
+ * POST /api/offerings/term/:termId/unpublish
+ * Blocks unpublishing if any offering is tied to active student enrollments,
+ * active/processed student schedules, or published schedule templates.
+ */
+export const unpublishTermOfferings = async (req, res) => {
+  try {
+    const { termId } = req.params;
+
+    const term = await AcademicTerm.findById(termId);
+    if (!term) {
+      return res.status(404).json({
+        success: false,
+        message: 'Academic term not found.',
+        hint: 'Please select a valid academic term to unpublish.',
+      });
+    }
+
+    const openOfferings = await CourseOffering.find({ academicTerm: termId, status: 'Open' }).populate('course', 'code name');
+    if (!openOfferings || openOfferings.length === 0) {
+      return res.json({
+        success: true,
+        message: `No published course offerings found for ${term.name}.`,
+        modifiedCount: 0,
+      });
+    }
+
+    // Validate invalidation across all open offerings
+    const conflicts = [];
+    for (const offering of openOfferings) {
+      const check = await checkUnpublishInvalidation(offering);
+      if (check.blocked) {
+        conflicts.push({
+          offeringId: offering._id,
+          courseCode: offering.course?.code || 'Course',
+          courseName: offering.course?.name || '',
+          reason: check.reason,
+          hint: check.hint,
+        });
+      }
+    }
+
+    if (conflicts.length > 0) {
+      const summaryList = conflicts
+        .slice(0, 3)
+        .map((c) => `${c.courseCode}: ${c.reason}`)
+        .join('; ');
+      const extra = conflicts.length > 3 ? ` (+${conflicts.length - 3} more)` : '';
+
+      return res.status(400).json({
+        success: false,
+        message: `Cannot unpublish offerings for ${term.name}: ${conflicts.length} offering(s) would invalidate active schedules or enrollments.`,
+        conflicts,
+        hint: `${summaryList}${extra}. Remove or withdraw affected schedules and unpublish templates before unpublishing the term.`,
+      });
+    }
+
+    const result = await CourseOffering.updateMany(
+      { academicTerm: termId, status: 'Open' },
+      { $set: { status: 'Draft' } }
+    );
+
+    res.json({
+      success: true,
+      message: `Successfully unpublished ${result.modifiedCount} course offering(s) for ${term.name}.`,
+      modifiedCount: result.modifiedCount,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Failed to unpublish course offerings for the term.',
+      hint: error.message,
+    });
+  }
+};
+

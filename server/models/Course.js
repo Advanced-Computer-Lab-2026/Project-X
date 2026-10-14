@@ -4,12 +4,24 @@ const courseSchema = new mongoose.Schema(
   {
     code: { type: String, required: [true, 'Course code is required.'], trim: true, uppercase: true, unique: true },
     name: { type: String, required: [true, 'Course name is required.'], trim: true },
-    creditHours: { type: Number, required: [true, 'Credit hours are required.'], min: [Number.EPSILON, 'Credit hours must be positive.'] },
-    type: { type: String, required: [true, 'Course type is required.'], enum: { values: ['core', 'elective', 'huma'], message: 'Course type must be core, elective, or huma.' } },
-    major: { type: String, required: [true, 'Faculty / major is required.'], trim: true },
-    recommendedSemester: { type: Number, required: [true, 'Recommended semester is required.'], min: [1, 'Recommended semester must be positive.'], validate: { validator: Number.isInteger, message: 'Recommended semester must be a whole number.' } },
-    offeringSeason: { type: String, required: [true, 'Offering season is required.'], trim: true },
+    // The curriculum workbook gives weekly contact hours, not credit hours. Keep these
+    // values separate so importing official curriculum never fabricates credit values.
+    creditHours: { type: Number, min: [Number.EPSILON, 'Credit hours must be positive.'], default: null },
+    contactHours: {
+      lecture: { type: Number, min: 0, default: null },
+      tutorial: { type: Number, min: 0, default: null },
+      lab: { type: Number, min: 0, default: null },
+      total: { type: Number, min: 0, required: false },
+    },
+    type: { type: String, enum: { values: ['core', 'elective', 'huma'], message: 'Course type must be core, elective, or huma.' }, default: null },
+    major: { type: String, trim: true, default: null },
+    recommendedSemester: { type: Number, min: [1, 'Recommended semester must be positive.'], validate: { validator: (value) => value == null || Number.isInteger(value), message: 'Recommended semester must be a whole number.' }, default: null },
+    offeringSeason: { type: String, trim: true, default: null },
     prerequisites: { type: [String], default: [], set: (codes) => codes.map((code) => code.trim().toUpperCase()) },
+    curriculumPlacements: [{ semester: { type: Number, min: 1, max: 10, required: true }, scope: { type: String, enum: ['Common', 'CS', 'DMET'], required: true }, worksheetRow: { type: Number, min: 1, required: true } }],
+    curriculumSource: { workbook: { type: String, trim: true }, sheet: { type: String, trim: true }, worksheetRows: [{ type: Number, min: 1 }] },
+    curriculumFlags: [{ type: String, trim: true }],
+    curriculumOnly: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

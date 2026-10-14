@@ -1,14 +1,21 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
   Search, Plus, SlidersHorizontal, BookOpen, Clock, Users, MapPin,
-  CheckCircle, XCircle, AlertCircle, RefreshCw, ChevronDown, Edit3, ArrowLeft, ArrowRight, X
+  CheckCircle, XCircle, AlertCircle, RefreshCw, ChevronDown, Edit3, ArrowLeft, ArrowRight, X,
+  Globe, Archive
 } from 'lucide-react';
-import { getCourseOfferings, getAcademicMeta } from './api.js';
+import {
+  getCourseOfferings,
+  getAcademicMeta,
+  publishTermOfferings,
+  unpublishTermOfferings,
+  updateOfferingStatus,
+} from './api.js';
 import SlotManagerModal from './SlotManagerModal.jsx';
 import OfferingStatusModal from './OfferingStatusModal.jsx';
 import CreateOfferingModal from './CreateOfferingModal.jsx';
 
-export default function CourseOfferings() {
+export default function CourseOfferings({ setToast }) {
   const [offerings, setOfferings] = useState([]);
   const [meta, setMeta] = useState({ courses: [], terms: [], staff: [] });
   const [loading, setLoading] = useState(true);
@@ -20,11 +27,28 @@ export default function CourseOfferings() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [deptFilter, setDeptFilter] = useState('All');
 
-  // Modals
+  // Modals & Term Actions
   const [slotModalOffering, setSlotModalOffering] = useState(null);
   const [statusModalOffering, setStatusModalOffering] = useState(null);
   const [selectedOfferingId, setSelectedOfferingId] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [banner, setBanner] = useState(null);
+  const [toastNotification, setToastNotification] = useState(null);
+
+  useEffect(() => {
+    if (!toastNotification) return undefined;
+    const timer = setTimeout(() => setToastNotification(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toastNotification]);
+
+  const showToast = (type, message, hint) => {
+    setToastNotification({ type, message, hint });
+    if (typeof setToast === 'function') {
+      setToast(`${message}${hint ? ` — ${hint}` : ''}`);
+    }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -81,6 +105,86 @@ export default function CourseOfferings() {
     setOfferings((prev) => prev.filter((o) => o._id !== id));
   };
 
+  const selectedTerm = useMemo(() => {
+    return meta.terms.find((t) => t._id === termFilter) || null;
+  }, [meta.terms, termFilter]);
+
+  const handlePublishTerm = (termId) => {
+    setBanner(null);
+    const term = meta.terms.find((t) => t._id === termId);
+    setConfirmAction({
+      type: 'publish',
+      termId,
+      termName: term?.name || 'Selected Term',
+    });
+  };
+
+  const handleUnpublishTerm = (termId) => {
+    setBanner(null);
+    const term = meta.terms.find((t) => t._id === termId);
+    setConfirmAction({
+      type: 'unpublish',
+      termId,
+      termName: term?.name || 'Selected Term',
+    });
+  };
+
+  const executeTermAction = async () => {
+    if (!confirmAction) return;
+    setActionLoading(true);
+    setBanner(null);
+    try {
+      if (confirmAction.type === 'publish') {
+        const res = await publishTermOfferings(confirmAction.termId);
+        setBanner({ type: 'success', message: res.message });
+        showToast('success', res.message);
+      } else {
+        const res = await unpublishTermOfferings(confirmAction.termId);
+        setBanner({ type: 'success', message: res.message });
+        showToast('success', res.message);
+      }
+      setConfirmAction(null);
+      await fetchData();
+    } catch (err) {
+      const msg = err.message || 'Operation failed.';
+      setBanner({
+        type: 'error',
+        message: msg,
+        hint: err.hint,
+        conflicts: err.conflicts,
+      });
+      showToast('error', msg, err.hint);
+      setConfirmAction(null);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleQuickStatusToggle = async (offering, targetStatus) => {
+    setActionLoading(true);
+    setBanner(null);
+    try {
+      const res = await updateOfferingStatus(offering._id, { status: targetStatus });
+      handleUpdated(res.data);
+      const msg = `${offering.course?.code || 'Offering'} status changed to ${targetStatus === 'Open' ? 'Published (Open)' : 'Draft (Unpublished)'}.`;
+      setBanner({
+        type: 'success',
+        message: msg,
+      });
+      showToast('success', msg);
+    } catch (err) {
+      const msg = err.message || 'Failed to update offering status.';
+      setBanner({
+        type: 'error',
+        message: msg,
+        hint: err.hint,
+      });
+      showToast('error', msg, err.hint);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const statusTone = (status) => {
     switch (status) {
       case 'Open':
@@ -89,6 +193,8 @@ export default function CourseOfferings() {
         return 'gold';
       case 'Cancelled':
         return 'red';
+      case 'Draft':
+        return 'gray';
       default:
         return 'gray';
     }
@@ -119,6 +225,53 @@ export default function CourseOfferings() {
       </div>
 
       <div className="directory-panel">
+        {/* Action / Error Banner (FR-27) */}
+        {banner && (
+          <div
+            style={{
+              marginBottom: '1rem',
+              padding: '12px 16px',
+              borderRadius: '8px',
+              border: banner.type === 'error' ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)',
+              backgroundColor: banner.type === 'error' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: banner.type === 'error' ? '#ef4444' : '#10b981' }}>
+                {banner.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle size={17} />}
+                <span>{banner.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBanner(null)}
+                style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.7 }}
+                aria-label="Dismiss banner"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {banner.hint && (
+              <div style={{ fontSize: '0.85rem', opacity: 0.9, paddingLeft: '25px' }}>
+                <b>Action needed:</b> {banner.hint}
+              </div>
+            )}
+            {banner.conflicts?.length > 0 && (
+              <div style={{ paddingLeft: '25px', marginTop: '4px', fontSize: '0.8rem' }}>
+                <ul style={{ margin: 0, paddingLeft: '18px' }}>
+                  {banner.conflicts.map((c, idx) => (
+                    <li key={idx}>
+                      <b>{c.courseCode}</b>: {c.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Toolbar & Search */}
         <div className="directory-toolbar">
           <label className="search-input">
@@ -137,14 +290,17 @@ export default function CourseOfferings() {
           </div>
         </div>
 
-        {/* Filters (FR-26) */}
-        <div className="filterbar" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+        {/* Filters (FR-26) & Term Actions (FR-27) */}
+        <div className="filterbar" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <label className="filter-select-wrap">
             <span className="sr-only">Filter by Academic Term</span>
             <select
               className="filter-select"
               value={termFilter}
-              onChange={(e) => setTermFilter(e.target.value)}
+              onChange={(e) => {
+                setTermFilter(e.target.value);
+                setBanner(null);
+              }}
             >
               <option value="All">All Terms</option>
               {meta.terms.map((t) => (
@@ -164,10 +320,10 @@ export default function CourseOfferings() {
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="All">All Statuses</option>
-              <option value="Open">Open</option>
+              <option value="Open">Published (Open)</option>
+              <option value="Draft">Draft (Unpublished)</option>
               <option value="Closed">Closed</option>
               <option value="Cancelled">Cancelled</option>
-              <option value="Draft">Draft</option>
             </select>
             <ChevronDown size={12} />
           </label>
@@ -186,6 +342,34 @@ export default function CourseOfferings() {
             </select>
             <ChevronDown size={12} />
           </label>
+
+          {/* FR-27: Term Publish / Unpublish Actions */}
+          {termFilter !== 'All' && selectedTerm && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
+              <button
+                type="button"
+                className="subtle-button"
+                style={{ padding: '6px 11px', fontSize: '0.8rem', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)' }}
+                onClick={() => handlePublishTerm(termFilter)}
+                disabled={actionLoading}
+                title={`Publish all offerings for ${selectedTerm.name}`}
+              >
+                <Globe size={13} style={{ marginRight: '5px' }} />
+                Publish Term
+              </button>
+              <button
+                type="button"
+                className="subtle-button"
+                style={{ padding: '6px 11px', fontSize: '0.8rem', color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+                onClick={() => handleUnpublishTerm(termFilter)}
+                disabled={actionLoading}
+                title={`Unpublish all offerings for ${selectedTerm.name}`}
+              >
+                <Archive size={13} style={{ marginRight: '5px' }} />
+                Unpublish Term
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Table view */}
@@ -317,9 +501,9 @@ export default function CourseOfferings() {
                       </td>
 
                       <td>
-                        <span className={`workflow-label ${statusTone(offering.status)}`}>
+                        <span className={`workflow-label ${statusTone(offering.status)}`} title={offering.status === 'Open' ? 'Published offering' : offering.status === 'Draft' ? 'Draft offering' : offering.status}>
                           <i />
-                          {offering.status}
+                          {offering.status === 'Open' ? 'Published' : offering.status === 'Draft' ? 'Draft' : offering.status}
                         </span>
                       </td>
 
@@ -364,6 +548,11 @@ export default function CourseOfferings() {
           staff={meta.staff}
           onClose={() => setSlotModalOffering(null)}
           onSaved={handleUpdated}
+          onOpenDetails={() => {
+            const current = slotModalOffering;
+            setSlotModalOffering(null);
+            setStatusModalOffering(current);
+          }}
         />
       )}
 
@@ -375,6 +564,7 @@ export default function CourseOfferings() {
           onClose={() => setStatusModalOffering(null)}
           onUpdated={handleUpdated}
           onDeleted={handleDeleted}
+          onToast={showToast}
         />
       )}
 
@@ -387,6 +577,51 @@ export default function CourseOfferings() {
           onClose={() => setCreateModalOpen(false)}
           onCreated={handleCreated}
         />
+      )}
+
+      {/* FR-27: Term Publish / Unpublish Confirmation Modal */}
+      {confirmAction && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmAction(null)}>
+          <div className="modal" style={{ maxWidth: '480px', width: '92%' }}>
+            <button type="button" className="modal-close" onClick={() => setConfirmAction(null)} aria-label="Close">
+              <X size={17} />
+            </button>
+            <div className="modal-icon">
+              {confirmAction.type === 'publish' ? <Globe size={18} /> : <Archive size={18} />}
+            </div>
+            <div className="eyebrow">COURSE OFFERINGS · FR-27</div>
+            <h2>{confirmAction.type === 'publish' ? 'Publish Term Offerings' : 'Unpublish Term Offerings'}</h2>
+            <p style={{ marginTop: '0.5rem', marginBottom: '1.25rem' }}>
+              {confirmAction.type === 'publish' ? (
+                <>
+                  Are you sure you want to <b>publish all course offerings</b> for <b>{confirmAction.termName}</b>?
+                  <br /><br />
+                  Published offerings (status: Open) become visible in schedule creation, graduation planning, and student registration.
+                </>
+              ) : (
+                <>
+                  Are you sure you want to <b>unpublish all course offerings</b> for <b>{confirmAction.termName}</b>?
+                  <br /><br />
+                  Offerings will be moved to <b>Draft</b>. Offerings linked to active student schedules or enrolled students will be protected and will block this action.
+                </>
+              )}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button type="button" className="subtle-button" onClick={() => setConfirmAction(null)} disabled={actionLoading}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={confirmAction.type === 'publish' ? 'btn-primary' : 'danger-button'}
+                style={confirmAction.type === 'publish' ? { backgroundColor: '#10b981' } : {}}
+                onClick={executeTermAction}
+                disabled={actionLoading}
+              >
+                {actionLoading ? 'Processing...' : confirmAction.type === 'publish' ? 'Yes, Publish Term' : 'Yes, Unpublish Term'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {selectedOffering && (
@@ -517,13 +752,87 @@ export default function CourseOfferings() {
               </div>
             </div>
             
-            <div className="drawer-actions course-actions">
+            <div className="drawer-actions course-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button className="subtle-button" onClick={() => { setSelectedOfferingId(null); setSlotModalOffering(selectedOffering); }}>Manage Slots</button>
               <button className="subtle-button" onClick={() => { setSelectedOfferingId(null); setStatusModalOffering(selectedOffering); }}>Edit Details</button>
+              {selectedOffering.status === 'Draft' ? (
+                <button
+                  type="button"
+                  className="subtle-button"
+                  style={{ color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.4)' }}
+                  onClick={() => handleQuickStatusToggle(selectedOffering, 'Open')}
+                  disabled={actionLoading}
+                  title="Publish this course offering"
+                >
+                  <Globe size={13} style={{ marginRight: '4px' }} /> Publish Offering
+                </button>
+              ) : selectedOffering.status === 'Open' ? (
+                <button
+                  type="button"
+                  className="subtle-button"
+                  style={{ color: '#f59e0b', borderColor: 'rgba(245, 158, 11, 0.4)' }}
+                  onClick={() => handleQuickStatusToggle(selectedOffering, 'Draft')}
+                  disabled={actionLoading}
+                  title="Unpublish this course offering"
+                >
+                  <Archive size={13} style={{ marginRight: '4px' }} /> Unpublish Offering
+                </button>
+              ) : null}
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* Floating Toast Notification (FR-27) */}
+      {toastNotification && (
+        <div
+          className="toast"
+          role="status"
+          style={{
+            position: 'fixed',
+            right: '24px',
+            bottom: '24px',
+            zIndex: 9999,
+            maxWidth: 'min(480px, calc(100vw - 36px))',
+            backgroundColor: 'var(--surface, #1e293b)',
+            border: toastNotification.type === 'error' ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
+            color: 'var(--ink, #fff)',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px',
+            padding: '12px 14px',
+            borderRadius: '8px',
+            animation: 'toast-in 0.25s ease both',
+          }}
+        >
+          {toastNotification.type === 'error' ? (
+            <AlertCircle size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: '1px' }} />
+          ) : (
+            <CheckCircle size={18} color="#10b981" style={{ flexShrink: 0, marginTop: '1px' }} />
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', flex: 1, minWidth: 0 }}>
+            <span style={{ fontWeight: 600, fontSize: '0.85rem', color: toastNotification.type === 'error' ? '#ef4444' : '#10b981' }}>
+              {toastNotification.type === 'error' ? 'Action Blocked' : 'Success'}
+            </span>
+            <span style={{ fontSize: '0.8rem', lineHeight: 1.4 }}>{toastNotification.message}</span>
+            {toastNotification.hint && (
+              <span style={{ fontSize: '0.75rem', opacity: 0.9, color: 'var(--text-muted, #94a3b8)', lineHeight: 1.3 }}>
+                💡 <b>Action needed:</b> {toastNotification.hint}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss toast"
+            onClick={() => setToastNotification(null)}
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', opacity: 0.6, padding: '2px', marginLeft: '6px' }}
+          >
+            <X size={15} />
+          </button>
         </div>
       )}
     </section>
   );
 }
+

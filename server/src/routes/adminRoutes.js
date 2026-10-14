@@ -8,7 +8,8 @@ import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
-router.use(requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR));
+router.use(requireAuth);
+const directoryAccess = requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR, ROLES.ADVISOR);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 const studentView = (student) => ({
@@ -25,13 +26,14 @@ const studentView = (student) => ({
   updated: student.updatedAt, createdAt: student.createdAt,
 });
 
-router.get('/students', async (req, res, next) => {
+router.get('/students', directoryAccess, async (req, res, next) => {
   try {
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
-    if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to view student schedule status.', hint: 'Choose a term from the Directory selector and try again.' } });
-    if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
-    const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
-    if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    if (academicTermId) {
+      if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
+      const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
+      if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    }
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const pageSize = Math.min(100, Math.max(1, Number.parseInt(req.query.pageSize, 10) || 25));
     const filter = {};
@@ -57,19 +59,23 @@ router.get('/students', async (req, res, next) => {
         filter[field] = value;
       } else filter[field] = value;
     }
-    const targetScheduleStudentIds = await StudentSchedule.distinct('student', { academicTerm: academicTermId });
+    // Advisor directory access is read-only and limited to normal students.
+    const directoryScope = req.auth.role === ROLES.ADVISOR ? { type: 'Normal' } : {};
+    Object.assign(filter, directoryScope);
+    const targetScheduleStudentIds = academicTermId ? await StudentSchedule.distinct('student', { academicTerm: academicTermId }) : [];
     if (req.query.workflowStatus === 'Schedule Assigned') {
+      if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to filter by assigned schedule.', hint: 'Choose a term from the Directory selector, then retry the Schedule Assigned filter.' } });
       filter.type = 'Normal';
       filter._id = { $in: targetScheduleStudentIds };
       delete filter.workflowStatus;
     }
     const [docs, total, types, advisorIds, majors, semesters, standings, statuses, blockers, accountStatuses] = await Promise.all([
       Student.find(filter).populate('advisor', 'fullName email advisingStatus accountStatus role').sort({ fullName: 1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
-      Student.countDocuments(filter), Student.distinct('type'), Student.distinct('advisor'), Student.distinct('major'), Student.distinct('semester'), Student.distinct('standing'), Student.distinct('workflowStatus'), Student.distinct('blockingStep'), Student.distinct('accountStatus'),
+      Student.countDocuments(filter), Student.distinct('type', directoryScope), Student.distinct('advisor', directoryScope), Student.distinct('major', directoryScope), Student.distinct('semester', directoryScope), Student.distinct('standing', directoryScope), Student.distinct('workflowStatus', directoryScope), Student.distinct('blockingStep', directoryScope), Student.distinct('accountStatus', directoryScope),
     ]);
     const [advisorDocs, scheduleDocs] = await Promise.all([
       (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean(),
-      StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt').lean(),
+      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt').lean() : [],
     ]);
     const schedulesByStudent = new Map(scheduleDocs.map((schedule) => [String(schedule.student), schedule]));
     const facets = {
@@ -78,32 +84,40 @@ router.get('/students', async (req, res, next) => {
       standings: standings.filter(Boolean).sort(), workflowStatuses: [...new Set([...statuses.filter((status) => status && status !== 'Schedule Assigned'), ...(targetScheduleStudentIds.length ? ['Schedule Assigned'] : [])])].sort(),
       blockingSteps: blockers.filter(Boolean).sort(), accountStatuses: accountStatuses.filter(Boolean).sort(),
     };
-    return res.json({ success: true, data: { students: docs.map((student) => {
-      const row = studentView(student);
-      const schedule = schedulesByStudent.get(String(student._id));
-      if (student.type === 'Normal') {
-        row.scheduleAssigned = Boolean(schedule);
-        row.scheduleAssignedAt = schedule?.updatedAt || null;
-        if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
+    return res.json({
+      success: true, data: {
+        students: docs.map((student) => {
+          const row = studentView(student);
+          const schedule = schedulesByStudent.get(String(student._id));
+          if (student.type === 'Normal') {
+            row.scheduleAssigned = Boolean(schedule);
+            row.scheduleAssignedAt = schedule?.updatedAt || null;
+            if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
+          }
+          return row;
+        }), total, page, pageSize, facets
       }
-      return row;
-    }), total, page, pageSize, facets } });
+    });
   } catch (error) { return next(error); }
 });
 
-router.get('/students/:id', async (req, res, next) => {
+router.get('/students/:id', directoryAccess, async (req, res, next) => {
   try {
     if (!validObjectId(req.params.id)) return res.status(400).json({ success: false, error: { code: 'INVALID_STUDENT_ID', message: 'The student record ID is invalid.', hint: 'Open a student from the directory and try again.' } });
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
-    if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to view student schedule status.', hint: 'Choose a term from the Directory selector and try again.' } });
-    if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
-    const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
-    if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
-    const student = await Student.findById(req.params.id).populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
+    if (academicTermId) {
+      if (!validObjectId(academicTermId)) return res.status(400).json({ success: false, error: { code: 'INVALID_TARGET_TERM', message: 'The selected academic term is invalid.', hint: 'Choose a term from the academic term list.' } });
+      const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
+      if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
+    }
+    const studentQuery = req.auth.role === ROLES.ADVISOR
+      ? Student.findOne({ _id: req.params.id, type: 'Normal' })
+      : Student.findById(req.params.id);
+    const student = await studentQuery.populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
     if (!student) return res.status(404).json({ success: false, error: { code: 'STUDENT_NOT_FOUND', message: 'Student record not found.', hint: 'Refresh the directory and select a current record.' } });
     const history = await ActivityEvent.find({ targetType: 'Student', targetId: student._id }).sort({ createdAt: -1 }).limit(20).lean();
     const result = studentView(student);
-    if (student.type === 'Normal') {
+    if (student.type === 'Normal' && academicTermId) {
       const schedule = await StudentSchedule.findOne({ student: student._id, academicTerm: academicTermId }).select('student updatedAt').lean();
       result.scheduleAssigned = Boolean(schedule);
       result.scheduleAssignedAt = schedule?.updatedAt || null;
@@ -126,6 +140,40 @@ router.patch('/students/:id/account-status', requireRoles(ROLES.ADMINISTRATOR), 
     await student.save();
     await ActivityEvent.create({ targetType: 'Student', targetId: student._id, action: status === 'ACTIVE' ? 'ACCOUNT_ACTIVATED' : 'ACCOUNT_DEACTIVATED', actorId: req.auth.id, actorRole: req.auth.role, details: { previousStatus, accountStatus: status } });
     return res.json({ success: true, data: { student: { id: String(student._id), accountStatus: student.accountStatus }, unchanged: false } });
+  } catch (error) { return next(error); }
+});
+
+router.get('/staff', requireRoles(ROLES.ADMINISTRATOR), async (req, res, next) => {
+  try {
+    const roleFilter = typeof req.query.role === 'string' && req.query.role.trim() ? req.query.role.trim() : null;
+    const filter = roleFilter ? { role: roleFilter } : {};
+    const User = (await import('../../models/User.js')).User;
+    const staff = await User.find(filter).select('-passwordHash').sort({ fullName: 1 }).lean();
+    return res.json({
+      success: true, data: {
+        staff: staff.map(s => ({
+          id: String(s._id), fullName: s.fullName, email: s.email, role: s.role, accountStatus: s.accountStatus, advisingStatus: s.advisingStatus
+        }))
+      }
+    });
+  } catch (error) { return next(error); }
+});
+
+router.patch('/staff/:id/account-status', requireRoles(ROLES.ADMINISTRATOR), async (req, res, next) => {
+  try {
+    if (!validObjectId(req.params.id)) return res.status(400).json({ success: false, error: { code: 'INVALID_STAFF_ID', message: 'The staff record ID is invalid.' } });
+    const status = req.body?.accountStatus;
+    if (!Object.values(ACCOUNT_STATUS).includes(status)) return res.status(400).json({ success: false, error: { code: 'INVALID_ACCOUNT_STATUS', message: 'Choose Active or Inactive.' } });
+    const User = (await import('../../models/User.js')).User;
+    const staffUser = await User.findById(req.params.id);
+    if (!staffUser) return res.status(404).json({ success: false, error: { code: 'STAFF_NOT_FOUND', message: 'Staff record not found.' } });
+
+    if (staffUser.accountStatus === status) return res.json({ success: true, data: { staff: { id: String(staffUser._id), accountStatus: status }, unchanged: true } });
+    const previousStatus = staffUser.accountStatus;
+    staffUser.accountStatus = status;
+    await staffUser.save();
+    await ActivityEvent.create({ targetType: 'Staff', targetId: staffUser._id, action: status === 'ACTIVE' ? 'ACCOUNT_ACTIVATED' : 'ACCOUNT_DEACTIVATED', actorId: req.auth.id, actorRole: req.auth.role, details: { previousStatus, accountStatus: status } });
+    return res.json({ success: true, data: { staff: { id: String(staffUser._id), accountStatus: staffUser.accountStatus }, unchanged: false } });
   } catch (error) { return next(error); }
 });
 

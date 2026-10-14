@@ -87,6 +87,15 @@ export const deleteCourse = async (req,res) => {
   try {
     const course = await Course.findByIdAndDelete(req.params.id);
     if (!course) return sendError(res,404,'Course not found.');
+    
+    // Clean up references: remove this course code from all other courses' prerequisites
+    if (course.code) {
+      await Course.updateMany(
+        { prerequisites: course.code },
+        { $pull: { prerequisites: course.code } }
+      );
+    }
+    
     res.status(204).end();
   } catch { sendError(res,500,'Unable to delete the course. Please try again later.'); }
 };
