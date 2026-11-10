@@ -248,7 +248,7 @@ export const updateOfferingSlots = async (req, res) => {
       if (!Array.isArray(scheduleSlots)) return res.status(400).json({ success: false, message: 'Slots must be an array.' });
       // Selected slots are copied into processed schedules. Protect their identity and
       // timing, and never accept client-supplied seat counts.
-      const fields = ['type', 'group', 'day', 'period', 'startTime', 'endTime', 'location'];
+      const fields = ['type', 'group', 'meetingNumber', 'optionNumber', 'day', 'period', 'startTime', 'endTime', 'location'];
       for (const slot of scheduleSlots) {
         const old = offering.scheduleSlots.find(s => String(s._id) === String(slot._id));
         if (old?.enrolledCount > 0 && fields.some(field => String(slot[field] ?? '') !== String(old[field] ?? ''))) {
@@ -339,11 +339,22 @@ export const updateOfferingSlots = async (req, res) => {
             const multiplier = Math.max(1, distinctGroups.size);
             const maxAllowed = totalMeetings * multiplier;
 
-            if (scheduleSlots.length > maxAllowed) {
+            const meetingCounts = { Lecture: Math.ceil(l / 2), Tutorial: Math.ceil(t / 2), Lab: Math.ceil(b / 2) };
+            const optionGroups = [...new Set(scheduleSlots.map((slot) => String(slot.group || 'All').trim() || 'All'))];
+            const isMeetingOptionSet = scheduleSlots.length > maxAllowed && scheduleSlots.every((slot) =>
+              Number.isInteger(Number(slot.meetingNumber)) && Number(slot.meetingNumber) >= 1
+              && Number.isInteger(Number(slot.optionNumber)) && Number(slot.optionNumber) >= 1
+              && Number(slot.meetingNumber) <= (meetingCounts[slot.type] || 0))
+              && new Set(scheduleSlots.map((slot) => `${slot.group || 'All'}:${slot.type}:${slot.meetingNumber}:${slot.optionNumber}`)).size === scheduleSlots.length
+              && optionGroups.every((group) => Object.entries(meetingCounts).every(([type, count]) =>
+                Array.from({ length: count }, (_, index) => index + 1).every((meetingNumber) =>
+                  scheduleSlots.some((slot) => String(slot.group || 'All') === group && slot.type === type && Number(slot.meetingNumber) === meetingNumber))));
+
+            if (scheduleSlots.length > maxAllowed && !isMeetingOptionSet) {
               return res.status(400).json({
                 success: false,
-                message: `Total added slots (${scheduleSlots.length}) cannot be greater than the course workload (${maxAllowed} weekly meetings).`,
-                hint: `${courseDoc.code} curriculum specifies ${totalMeetings} weekly meeting(s) (${tot} contact hours). Reduce the number of schedule slots to comply with the course workload.`,
+                message: `Additional time options need a meeting number and option number for every required meeting.`,
+                hint: `${courseDoc.code} needs ${totalMeetings} weekly meeting(s) per group. Label each alternative with its group, meeting number, and option number.`,
               });
             }
           }
