@@ -3,6 +3,7 @@ import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 import ScheduleTemplateDetails from './ScheduleTemplateDetails.jsx';
 import CourseTimePicker from './CourseTimePicker.jsx';
+import { slotsConflict } from './timetable.js';
 
 const COMPONENT_ORDER = ['Lecture', 'Tutorial', 'Lab'];
 const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
@@ -199,15 +200,23 @@ export default function TemplateManager({ termId, onAssigned }) {
     const missingOfficial = curriculumCourses
       .filter((course) => !included.some((offering) => offering.course.code === course.code))
       .map((course) => course.code);
+    const availableRequired = eligible.filter((offering) => officialCodes.has(offering.course.code)
+      && !included.some((item) => item._id === offering._id));
     const preview = included.flatMap((offering) => offering.scheduleSlots
       .filter((slot) => entryFor(offering).slotIds.includes(slot._id))
       .map((slot) => ({ ...slot, slotId: slot._id, courseCode: offering.course.code, courseName: offering.course.name })));
+    const selectedConflicts = preview.flatMap((slot, index) => preview.slice(0, index)
+      .filter((other) => slotsConflict(slot, other))
+      .map((other) => `${slot.courseCode} overlaps ${other.courseCode} on ${slot.day}`));
+    const incompleteSelectedSlots = preview.filter((slot) => !slot.day || !slot.startTime || !slot.endTime || !slot.location?.trim());
     const blocker = !form.name.trim() ? 'Enter a schedule name.'
       : !form.major ? 'Choose a major.'
       : !form.groupNumber.trim() ? 'Enter a group number.'
       : closed.length ? 'Remove the courses that are no longer open.'
       : missingOfficial.length ? `Include all official semester ${form.semester} courses: ${missingOfficial.join(', ')}.`
       : incomplete.length ? `Choose one slot and room per component for ${incomplete.map((offering) => offering.course.code).join(', ')}.`
+      : selectedConflicts.length ? 'Resolve the timetable clashes shown below before saving.'
+      : incompleteSelectedSlots.length ? 'Complete the selected slot day, time, and room in Offerings before saving.'
       : !included.length ? 'Include at least one course.'
       : '';
 
@@ -235,6 +244,15 @@ export default function TemplateManager({ termId, onAssigned }) {
 
           <div className="schedule-step">
             <div className="schedule-step-title"><span className="schedule-step-index">02</span><h4>Courses and time slots</h4><span className="member-count">{included.length} INCLUDED · {creditHoursKnown ? `${creditHours} CREDIT HOURS` : 'CREDIT HOURS UNAVAILABLE'}</span></div>
+            {missingOfficial.length > 0 && <div className="schedule-required-actions">
+              <button type="button" className="subtle-button" disabled={!availableRequired.length} onClick={() => setForm((previous) => {
+                const existingIds = new Set(previous.offerings.map((entry) => String(entry.courseOffering)));
+                return { ...previous, offerings: [...previous.offerings, ...availableRequired
+                  .filter((offering) => !existingIds.has(offering._id))
+                  .map((offering) => ({ courseOffering: offering._id, slotIds: [] }))] };
+              })}>Add all available required courses</button>
+              <p className="schedule-help">{availableRequired.length} required course{availableRequired.length === 1 ? '' : 's'} ready to add. You will still choose each course’s slots.</p>
+            </div>}
             {closed.length > 0 && <p className="schedule-alert" role="alert">{closed.length} saved course{closed.length > 1 ? 's are' : ' is'} no longer open in this term. {closed.map((entry) => <button type="button" className="text-button" key={String(entry.courseOffering)} onClick={() => removeCourse(String(entry.courseOffering))}>Remove</button>)}</p>}
             {!offerings.length && <div className="empty-state"><b>This term has no open course offerings.</b><span>Use Prepare course offerings below to create Drafts from the imported workbook courses. Then set verified capacities, enter actual timetable slots in Offerings, and mark complete offerings Open.</span></div>}
             {offerings.length > 0 && !eligible.length && <div className="empty-state"><b>This term has no open offerings for {form.major} semester {form.semester}.</b><span>Use Prepare course offerings below to create Drafts from this semester’s catalog rows, then add their actual timetable slots in Offerings and mark them Open. No days, times or rooms are generated from the workbook.</span></div>}
@@ -263,6 +281,10 @@ export default function TemplateManager({ termId, onAssigned }) {
                   <div className="schedule-fields">{types.flatMap((type) => meetingNumbers(offering, type).map((meetingNumber) => <CourseTimePicker
                     key={`${type}-${meetingNumber}-${form.groupNumber}`} offering={offering} type={type} meetingNumber={meetingNumber}
                     groupNumber={form.groupNumber} slotIds={entry.slotIds}
+                    occupiedSlots={preview.filter((slot) => !offering.scheduleSlots.some((candidate) => candidate.type === type
+                      && (Number(candidate.meetingNumber ?? 1) === meetingNumber)
+                      && String(candidate._id) === String(slot.slotId)
+                      && entry.slotIds.some((id) => String(id) === String(candidate._id))))}
                     onSelect={(slotId) => selectSlots(offering, type, meetingNumber, slotId)}/>))}</div>
                   {missing.length > 0 && <p className="schedule-alert">Choose one time option for each required meeting: {missing.join(', ')}.</p>}
                   <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>
@@ -273,6 +295,7 @@ export default function TemplateManager({ termId, onAssigned }) {
 
           <div className="schedule-step">
             <div className="schedule-step-title"><span className="schedule-step-index">03</span><h4>Weekly preview</h4></div>
+            {selectedConflicts.length > 0 && <p className="schedule-alert" role="alert">{[...new Set(selectedConflicts)].join('. ')}. Choose a different slot for one of the overlapping components.</p>}
             {preview.length ? <WeeklyCalendar slots={preview}/> : <p className="schedule-help">Add courses to preview the weekly schedule and days off.</p>}
           </div>
 
