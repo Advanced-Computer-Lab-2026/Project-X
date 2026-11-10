@@ -116,6 +116,9 @@
 .schedule-template-details .schedule-details-table tbody tr:hover { background:transparent; }
 @media(max-width:640px) { .schedule-template-details .schedule-panel-head { flex-direction:column; } }
 .schedule-manager .blocker-label { display:block;margin-top:5px; }
+.schedule-manager .schedule-slot-guidance { margin:0;color:var(--muted);font-size:10px;line-height:1.45; }
+.schedule-manager .schedule-time-picker select { min-width:0; }
+.schedule-manager .schedule-required-actions { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 14px; }
 .scheduling-workspace .schedule-student-results { display:grid;gap:8px;margin:12px 0; }
 .scheduling-workspace .schedule-student-option { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer; }
 .scheduling-workspace .schedule-student-option.selected { border-color:var(--teal);box-shadow:0 0 0 2px color-mix(in srgb,var(--teal) 18%,transparent); }
