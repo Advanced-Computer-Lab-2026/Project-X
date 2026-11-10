@@ -296,8 +296,10 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             </button>
           </div>
 
+          <div className="offering-slot-grid-scroll">
           {slots.length > 0 && (
             <div
+              className="offering-slot-grid-header"
               style={{
                 display: 'grid',
                 gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
@@ -308,6 +310,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                 color: '#64748b',
                 textTransform: 'uppercase',
                 letterSpacing: '0.04em',
+                minWidth: '1030px',
               }}
             >
               <span>Type</span>
@@ -324,7 +327,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             </div>
           )}
 
-          <div style={{ maxHeight: '340px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div style={{ overflowY: 'visible', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
             {slots.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed var(--border-color)', borderRadius: '8px', opacity: 0.7 }}>
                 No schedule slots defined yet. Click "Add Slot" above to add lectures, tutorials, or labs.
@@ -336,6 +339,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                   style={{
                     display: 'grid',
                     gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
+                    minWidth: '1030px',
                     gap: '6px',
                     alignItems: 'center',
                     background: 'var(--surface-subtle)',
@@ -475,6 +479,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                 </div>
               ))
             )}
+          </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
