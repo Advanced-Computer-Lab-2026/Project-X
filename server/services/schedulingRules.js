@@ -21,8 +21,8 @@ export function assertNoClashes(slots) {
       `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`);
   }
 }
-// A schedule selects one slot and room for each required course component.
-export function selectCourseSlots(offering, slotIds, major, semester) {
+// A schedule selects one time option for each required weekly meeting.
+export function selectCourseSlots(offering, slotIds, major, semester, groupNumber = '') {
   requireRule(offering.course && offering.status === 'Open', 'Use an open published course offering.');
   if (offering.eligibleCohorts?.length) {
     requireRule(offering.eligibleCohorts.some(cohort => cohort.major === major && cohort.semester === semester), 'Offering is not eligible for this major and semester.');
@@ -35,23 +35,33 @@ export function selectCourseSlots(offering, slotIds, major, semester) {
   const selected = all.filter(slot => slotIds.map(String).includes(String(slot._id)));
   requireRule(selected.length === slotIds.length, 'A selected slot no longer exists.');
   requireRule(all.length > 0, 'This offering has no timetable slots.');
+  if (groupNumber) requireRule(selected.every(slot => !slot.group || slot.group === 'All' || String(slot.group) === String(groupNumber)),
+    `Choose only Group ${groupNumber} options for ${offering.course.code}.`);
   const hoursByType = { Lecture: offering.course.contactHours?.lecture, Tutorial: offering.course.contactHours?.tutorial, Lab: offering.course.contactHours?.lab };
   const requiredTypes = Object.entries(hoursByType).filter(([, hours]) => Number(hours) > 0).map(([type]) => type);
   for (const type of new Set([...all.map(slot => slot.type), ...requiredTypes])) {
     const chosen = selected.filter(slot => slot.type === type);
-    requireRule(chosen.length === 1, `Select exactly one ${type} slot and room for ${offering.course.code}.`, 400,
-      `Edit the schedule and choose one day, time slot and room for ${type.toLowerCase()}.`);
+    const hours = Number(hoursByType[type]);
+    const expected = Number.isFinite(hours) && hours > 0 ? Math.ceil(hours / 2) : 1;
+    requireRule(chosen.length === expected, `Select exactly one ${type} slot and room for each required meeting of ${offering.course.code}.`, 400,
+      `Edit the schedule and choose ${expected} ${type.toLowerCase()} time option${expected === 1 ? '' : 's'}, one for each required meeting.`);
+    if (expected > 1 || chosen.some(slot => slot.meetingNumber != null)) {
+      const meetingNumbers = chosen.map(slot => Number(slot.meetingNumber));
+      requireRule(meetingNumbers.every(Number.isInteger) && new Set(meetingNumbers).size === expected
+        && meetingNumbers.every(number => number >= 1 && number <= expected),
+      `Select one distinct ${type} time option for each numbered meeting of ${offering.course.code}.`);
+    }
   }
   return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours: offering.course.creditHours,
     slots: selected.map(slot => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period,
-      startTime: slot.startTime, endTime: slot.endTime, location: slot.location })) };
+      meetingNumber: slot.meetingNumber, startTime: slot.startTime, endTime: slot.endTime, location: slot.location })) };
 }
 export function assertCompleteCourses(courses) {
   requireRule(Array.isArray(courses) && courses.length > 0, 'The schedule must contain courses.');
   requireRule(new Set(courses.map(c => c.courseCode)).size === courses.length, 'A course can appear only once in a schedule.');
   for (const course of courses) {
     requireRule(course.slots?.length > 0, 'Each course needs its required timetable slots.');
-    requireRule(new Set(course.slots.map(slot => slot.type)).size === course.slots.length,
+    requireRule(new Set(course.slots.map(slot => `${slot.type}:${slot.meetingNumber ?? 1}`)).size === course.slots.length,
       `Choose only one slot and room for each component of ${course.courseCode}.`);
   }
   assertNoClashes(courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
