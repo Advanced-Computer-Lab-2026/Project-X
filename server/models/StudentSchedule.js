@@ -17,7 +17,7 @@ const studentScheduleSchema = new mongoose.Schema(
       courseName: { type: String, required: true },
       creditHours: { type: Number, default: null },
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
-        group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
+        meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],
   },
   { timestamps: true }

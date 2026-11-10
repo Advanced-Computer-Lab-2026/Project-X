@@ -31,6 +31,8 @@ const slotSchema = new mongoose.Schema(
       default: 'All',
       trim: true,
     },
+    meetingNumber: { type: Number, min: 1 },
+    optionNumber: { type: Number, min: 1 },
     instructor: {
       type: String,
       default: '',
