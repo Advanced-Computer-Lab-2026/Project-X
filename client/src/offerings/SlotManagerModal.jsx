@@ -85,48 +85,24 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
     };
   }, [offering.course?.contactHours]);
 
-  const distinctGroups = useMemo(() => {
-    const groups = new Set(slots.map(s => String(s.group || '').trim()).filter(g => g && g !== 'All'));
-    return groups.size;
-  }, [slots]);
-
-  // Total allowed slots scaled by distinct student sections
-  const maxAllowedSlots = useMemo(() => {
-    if (!courseWorkload) return Infinity;
-    const multiplier = Math.max(1, distinctGroups);
-    return courseWorkload.totalMeetings * multiplier;
-  }, [courseWorkload, distinctGroups]);
-
-  const isAtWorkloadLimit = Boolean(courseWorkload && slots.length >= maxAllowedSlots);
-
   const addSlot = () => {
-    if (courseWorkload && slots.length >= maxAllowedSlots) {
-      setError(`Cannot add more slots: total slots (${slots.length}) have reached the course workload of ${maxAllowedSlots} weekly meeting(s).`);
-      return;
-    }
     setError(null);
-
-    // Pick best default slot type based on remaining component workload
-    let defaultType = 'Lecture';
-    if (courseWorkload?.hasBreakdown) {
-      const multiplier = Math.max(1, distinctGroups);
-      const curL = slots.filter(s => s.type === 'Lecture').length;
-      const curT = slots.filter(s => s.type === 'Tutorial').length;
-      const curB = slots.filter(s => s.type === 'Lab').length;
-
-      if (curL < courseWorkload.maxLectureMeetings * multiplier) {
-        defaultType = 'Lecture';
-      } else if (curT < courseWorkload.maxTutorialMeetings * multiplier) {
-        defaultType = 'Tutorial';
-      } else if (curB < courseWorkload.maxLabMeetings * multiplier) {
-        defaultType = 'Lab';
-      }
-    }
+    const existingGroups = [...new Set(slots.map((slot) => String(slot.group || '').trim()).filter((group) => group && group !== 'All'))];
+    const group = existingGroups[0] || '1';
+    const roles = CONTACT_COMPONENTS.flatMap(([type, key]) => Array.from({ length: Math.ceil(Number(offering.course?.contactHours?.[key] || 0) / 2) }, (_, index) => ({ type, meetingNumber: index + 1 })));
+    const candidates = roles.length ? roles : [{ type: 'Lecture', meetingNumber: 1 }];
+    const role = candidates.sort((a, b) => slots.filter((slot) => slot.type === a.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === a.meetingNumber).length
+      - slots.filter((slot) => slot.type === b.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === b.meetingNumber).length)[0];
+    const optionNumber = slots.filter((slot) => slot.type === role.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === role.meetingNumber)
+      .reduce((maximum, slot) => Math.max(maximum, Number(slot.optionNumber || 0)), 0) + 1;
 
     setSlots([
       ...slots,
       {
-        type: defaultType,
+        type: role.type,
+        group,
+        meetingNumber: role.meetingNumber,
+        optionNumber,
         day: 'Sunday',
         period: 1,
         location: 'C7.218',
@@ -142,7 +118,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
 
   const updateSlot = (index, field, value) => {
     const updated = [...slots];
-    const updates = { [field]: field === 'period' || field === 'capacity' ? Number(value) : value };
+    const updates = { [field]: ['period', 'capacity', 'meetingNumber', 'optionNumber'].includes(field) ? Number(value) : value };
     if (field === 'period') {
       const p = Number(value);
       if (SLOT_TIMES[p]) {
@@ -161,10 +137,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (courseWorkload && slots.length > maxAllowedSlots) {
-      setError(`Total added slots (${slots.length}) cannot be greater than the course workload (${maxAllowedSlots} weekly meetings).`);
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
@@ -224,15 +196,15 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                 }}
               >
                 <span>
-                  <strong>Workload limit:</strong> {maxAllowedSlots} weekly meeting{maxAllowedSlots === 1 ? '' : 's'} ({courseWorkload.totalHours} contact hours)
+                  <strong>Required workload:</strong> {courseWorkload.totalMeetings} weekly meeting{courseWorkload.totalMeetings === 1 ? '' : 's'} per student group ({courseWorkload.totalHours} contact hours)
                 </span>
                 <span
                   style={{
                     fontWeight: 600,
-                    color: slots.length > maxAllowedSlots ? '#ef4444' : slots.length === maxAllowedSlots ? '#10b981' : 'inherit',
+                    color: '#10b981',
                   }}
                 >
-                  {slots.length} of {maxAllowedSlots} slots defined {slots.length === maxAllowedSlots ? '✓ (Full workload)' : ''}
+                  {slots.length} time option{slots.length === 1 ? '' : 's'} defined
                 </span>
               </div>
             )}
@@ -308,23 +280,16 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <h3 style={{ fontSize: '0.95rem', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Calendar size={15} /> Weekly Time Slots ({slots.length}{courseWorkload ? ` of ${maxAllowedSlots} max` : ''})
+              <Calendar size={15} /> Weekly Time Options ({slots.length})
             </h3>
             <button
               type="button"
               className="subtle-button"
               onClick={addSlot}
-              disabled={isAtWorkloadLimit}
-              title={
-                isAtWorkloadLimit
-                  ? `Course workload limit reached (${slots.length}/${maxAllowedSlots} meetings)`
-                  : 'Add a meeting slot'
-              }
+              title="Add another time option for a required weekly meeting"
               style={{
                 fontSize: '0.8rem',
                 padding: '4px 10px',
-                opacity: isAtWorkloadLimit ? 0.5 : 1,
-                cursor: isAtWorkloadLimit ? 'not-allowed' : 'pointer',
               }}
             >
               <Plus size={14} /> Add Slot
@@ -335,7 +300,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '95px 95px 145px 85px 1fr 65px 60px 34px',
+                gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
                 gap: '6px',
                 padding: '0 10px 4px 10px',
                 fontSize: '0.72rem',
@@ -346,6 +311,9 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
               }}
             >
               <span>Type</span>
+              <span>Group</span>
+              <span>Meeting</span>
+              <span>Option</span>
               <span>Day</span>
               <span>Period</span>
               <span>Room</span>
@@ -367,7 +335,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                   key={index}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '95px 95px 145px 85px 1fr 65px 60px 34px',
+                    gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
                     gap: '6px',
                     alignItems: 'center',
                     background: 'var(--surface-subtle)',
@@ -391,6 +359,18 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                       );
                     })}
                   </select>
+
+                  <select
+                    value={slot.group || 'All'}
+                    onChange={(e) => updateSlot(index, 'group', e.target.value)}
+                    title="Student group that can use this time option"
+                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  >
+                    {[...new Set(['1', '2', 'All', ...slots.map((item) => String(item.group || 'All'))])].map((group) => <option key={group} value={group}>{group === 'All' ? 'All' : `Group ${group}`}</option>)}
+                  </select>
+
+                  <input type="number" min="1" value={slot.meetingNumber || 1} onChange={(e) => updateSlot(index, 'meetingNumber', e.target.value)} title="Required meeting number for this component" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
+                  <input type="number" min="1" value={slot.optionNumber || 1} onChange={(e) => updateSlot(index, 'optionNumber', e.target.value)} title="Alternative time option number for this meeting" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
 
                   <select
                     value={slot.day}

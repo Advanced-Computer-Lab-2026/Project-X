@@ -16,6 +16,13 @@ const componentTypes = (offering) => {
     return Number(hours[key]) > 0 || offering.scheduleSlots.some((slot) => slot.type === type);
   });
 };
+const meetingCount = (offering, type) => {
+  const hours = Number(offering.course?.contactHours?.[type.toLowerCase()]);
+  if (Number.isFinite(hours) && hours > 0) return Math.ceil(hours / 2);
+  const numbers = [...new Set(offering.scheduleSlots.filter((slot) => slot.type === type && Number.isInteger(Number(slot.meetingNumber))).map((slot) => Number(slot.meetingNumber)))];
+  return numbers.length ? Math.max(...numbers) : 1;
+};
+const meetingNumbers = (offering, type) => Array.from({ length: meetingCount(offering, type) }, (_, index) => index + 1);
 const contactHoursLabel = (hours) => hours
   ? `L ${hours.lecture ?? '—'} · T ${hours.tutorial ?? '—'} · Lab ${hours.lab ?? '—'} · ${hours.total ?? '—'} total hrs/week`
   : 'Contact hours not loaded';
@@ -23,8 +30,8 @@ const selectedSlotsFor = (offering, entry, type) => offering.scheduleSlots
   .filter((slot) => slot.type === type && (entry?.slotIds || []).includes(slot._id));
 const componentIssues = (offering, entry) => componentTypes(offering).flatMap((type) => {
   const selected = selectedSlotsFor(offering, entry, type);
-  if (!selected.length) return [type];
-  if (selected.length !== 1) return [`${type} must use one time slot and one room`];
+  const required = meetingCount(offering, type);
+  if (selected.length !== required) return [`${type} needs ${required} meeting${required === 1 ? '' : 's'} selected`];
   return [];
 });
 const isEligible = (offering, major, semester) =>
@@ -136,11 +143,13 @@ export default function TemplateManager({ termId, onAssigned }) {
     return { ...previous, offerings: [...entries, { courseOffering: offering._id, slotIds: [] }] };
   });
   const removeCourse = (offeringId) => setForm((previous) => ({ ...previous, offerings: previous.offerings.filter((entry) => String(entry.courseOffering) !== offeringId) }));
-  const selectSlots = (offering, type, slotId) => setForm((previous) => ({
+  const selectSlots = (offering, type, meetingNumber, slotId) => setForm((previous) => ({
     ...previous,
     offerings: previous.offerings.map((entry) => {
       if (String(entry.courseOffering) !== offering._id) return entry;
-      const otherTypeIds = (entry.slotIds || []).filter((id) => !offering.scheduleSlots.some((slot) => slot.type === type && slot._id === id));
+      const otherTypeIds = (entry.slotIds || []).filter((id) => !offering.scheduleSlots.some((slot) => slot.type === type
+        && (Number(slot.meetingNumber) === Number(meetingNumber) || (slot.meetingNumber == null && Number(meetingNumber) === 1))
+        && String(slot._id) === String(id)));
       return { ...entry, slotIds: [...otherTypeIds, ...(slotId ? [slotId] : [])] };
     }),
   }));
@@ -251,10 +260,11 @@ export default function TemplateManager({ termId, onAssigned }) {
                   <span className={`workflow-label ${state === 'Included' ? 'green' : entry ? '' : 'gray'}`}><i/>{state}</span>
                 </div>
                 {!types.length ? <p className="schedule-help">This offering has no timetable slots yet, so it cannot be added.</p> : entry ? <>
-                  <div className="schedule-fields">{types.map((type) => <CourseTimePicker key={type}
-                    offering={offering} type={type} slotIds={entry.slotIds}
-                    onSelect={(slotId) => selectSlots(offering, type, slotId)}/>)}</div>
-                  {missing.length > 0 && <p className="schedule-alert">Choose one slot and room for: {missing.join(', ')}.</p>}
+                  <div className="schedule-fields">{types.flatMap((type) => meetingNumbers(offering, type).map((meetingNumber) => <CourseTimePicker
+                    key={`${type}-${meetingNumber}-${form.groupNumber}`} offering={offering} type={type} meetingNumber={meetingNumber}
+                    groupNumber={form.groupNumber} slotIds={entry.slotIds}
+                    onSelect={(slotId) => selectSlots(offering, type, meetingNumber, slotId)}/>))}</div>
+                  {missing.length > 0 && <p className="schedule-alert">Choose one time option for each required meeting: {missing.join(', ')}.</p>}
                   <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>
                 </> : <button type="button" className="subtle-button" disabled={!types.length} onClick={() => toggleCourse(offering)}>Add course to schedule</button>}
               </div>;

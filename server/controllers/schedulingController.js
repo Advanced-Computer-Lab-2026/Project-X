@@ -49,7 +49,7 @@ function assertSelection(entry) {
 }
 function courseFromSelection(template, entry, offering) {
   requireRule(offering && String(offering.academicTerm) === String(template.academicTerm), 'Choose offerings from the template term.');
-  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester);
+  return selectCourseSlots(offering, entry.slotIds, template.major, template.semester, template.groupNumber);
 }
 async function templateCourses(template, selections, session = null) {
   assertTemplateReady(template, selections);
