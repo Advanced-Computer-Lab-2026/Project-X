@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import {
   Search, Plus, SlidersHorizontal, BookOpen, Clock, Users, MapPin,
   CheckCircle, XCircle, AlertCircle, RefreshCw, ChevronDown, Edit3, ArrowLeft, ArrowRight, X,
-  Globe, Archive
+  Globe, Archive, Copy
 } from 'lucide-react';
 import {
   getCourseOfferings,
@@ -14,6 +14,7 @@ import {
 import SlotManagerModal from './SlotManagerModal.jsx';
 import OfferingStatusModal from './OfferingStatusModal.jsx';
 import CreateOfferingModal from './CreateOfferingModal.jsx';
+import DuplicateOfferingsModal from './DuplicateOfferingsModal.jsx';
 
 export default function CourseOfferings({ setToast }) {
   const [offerings, setOfferings] = useState([]);
@@ -32,6 +33,7 @@ export default function CourseOfferings({ setToast }) {
   const [statusModalOffering, setStatusModalOffering] = useState(null);
   const [selectedOfferingId, setSelectedOfferingId] = useState(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [duplicateModalOpen, setDuplicateModalOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [banner, setBanner] = useState(null);
@@ -217,6 +219,9 @@ export default function CourseOfferings({ setToast }) {
         <div className="heading-actions">
           <button className="subtle-button" onClick={fetchData} title="Refresh offerings">
             <RefreshCw size={15} /> Refresh
+          </button>
+          <button className="subtle-button" onClick={() => setDuplicateModalOpen(true)} title="Copy offerings from a previous Winter, Spring or Summer term">
+            <Copy size={15} /> Duplicate Term
           </button>
           <button className="btn-primary" onClick={() => setCreateModalOpen(true)}>
             <Plus size={16} /> New Offering
@@ -576,6 +581,18 @@ export default function CourseOfferings({ setToast }) {
           staff={meta.staff}
           onClose={() => setCreateModalOpen(false)}
           onCreated={handleCreated}
+        />
+      )}
+
+      {/* FR-24: Duplicate Offerings Modal */}
+      {duplicateModalOpen && (
+        <DuplicateOfferingsModal
+          terms={meta.terms}
+          onClose={() => setDuplicateModalOpen(false)}
+          onDuplicated={(res) => {
+            showToast('success', res.message, res.hint);
+            fetchData();
+          }}
         />
       )}
 
