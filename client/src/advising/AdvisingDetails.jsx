@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import GraduationDrafts from './GraduationDrafts.jsx';
+import { useAuth } from '../hooks/useAuth.js';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { getAcademicTerms } from '../api.js';
@@ -723,6 +725,7 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, onPreferencesSaved }) {
+  if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'overview') return <Overview student={student}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
@@ -742,6 +745,7 @@ function TabContent({ tab, student, self, onPreferencesSaved }) {
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
 function AdvisingDetails({ studentId, onBack, self = false }) {
+  const { user } = useAuth();
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -749,7 +753,7 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
-  const pageTabs = self ? selfTabs : tabs;
+  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...tabs, { id: 'graduation', label: 'Graduation drafts' }] : tabs;
   useEffect(() => {
     if (!self) return;
     let current = true;

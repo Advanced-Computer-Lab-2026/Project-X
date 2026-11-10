@@ -24,7 +24,11 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
   const find = mock.method(Student, 'findOne', () => query(student));
   const update = mock.method(Student, 'findByIdAndUpdate', () => query(student));
   mock.method(CourseRecord, 'find', () => query([{ courseCode: 'CSEN102', courseName: 'Computer Science', creditHours: 6, academicYear: '2025-2026', term: 'Winter', status: 'passed' }]));
-  mock.method(Course, 'find', () => query([]));
+  const catalogue = mock.method(Course, 'find', () => query([
+    { code: 'CSEN 102', name: 'Introduction to Computer Science', major: null, curriculumOnly: true, curriculumPlacements: [{ scope: 'Common' }] },
+    { code: 'CSEN 202', name: 'Introduction to Computer Programming', major: null, curriculumOnly: true, curriculumPlacements: [{ scope: 'Common' }], creditHours: null, prerequisites: ['CSEN 102'] },
+    { code: 'DE 101', name: 'German 1', major: null, curriculumOnly: true, curriculumPlacements: [] },
+  ]));
   mock.method(CourseOffering, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(AcademicTerm, 'exists', async () => ({ _id: TERM }));
@@ -36,6 +40,10 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
   try {
     const history = await send(`/me?termId=${TERM}&studentId=99-99999&id=000000000000000000000099`); assert.equal(history.status, 200);
     const data = await history.json(); assert.equal(data.student.totalRegisteredCreditHours, 5);
+    assert.equal(catalogue.mock.calls.length, 1);
+    assert.deepEqual(data.student.courseRecord.remaining.map(course => course.courseCode), ['CSEN 202', 'DE 101']);
+    assert.equal(data.student.courseRecord.remaining[0].courseName, 'Introduction to Computer Programming');
+    assert.equal(data.student.courseRecord.remaining[0].creditHours, null);
     assert.equal(find.mock.calls[0].arguments[0]._id, ID); assert.equal(find.mock.calls[0].arguments[0].type, student.type);
     assert.equal(schedule.mock.calls[0].arguments[0].academicTerm, TERM);
     const transcript = await send('/me/transcript'); assert.equal(transcript.status, 200); assert.equal((await transcript.json()).records.length, 1);

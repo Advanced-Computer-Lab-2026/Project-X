@@ -9,6 +9,7 @@ import Student, {
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
+import { remainingCoursesForStudent } from '../services/remainingCourses.js';
 import CourseOffering from '../models/CourseOffering.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
@@ -145,43 +146,22 @@ export const fetchCurrentCourses = async (studentId, studentView = false, studen
 };
 
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
-// Normalizes course codes (e.g. "CSEN 702" -> "CSEN702") so CourseRecord and Course always match
-const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCase();
-
-// Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
 // Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
-const attachAcademicHistory = async (student, studentView = false, termId = '') => {
-    const majorPatterns = [student.major, student.faculty]
-        .filter(Boolean)
-        .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
-
-    const [completedCourses, currentCourses, catalogCourses, offerings] = await Promise.all([
+export const attachAcademicHistory = async (student, studentView = false, termId = '') => {
+    const [academicRecords, currentCourses, catalogCourses, offerings] = await Promise.all([
         CourseRecord.find({
             student: student._id,
-            status: 'passed',
-        }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
+        }).select('courseCode courseName creditHours grade status removalApproved').sort({ courseCode: 1 }).lean(),
         fetchCurrentCourses(student._id, studentView, student.type, termId),
-        Course.find({ major: { $in: majorPatterns } }).lean(),
+        // Official imports may not yet have a major/credit-hour configuration.
+        // Their workbook placements still identify common and major-specific courses.
+        Course.find().lean(),
         CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
     ]);
 
+    const completedCourses = academicRecords.filter(course => course.status === 'passed');
     const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
-    const excludedCodes = new Set([
-        ...completedCourses.map((c) => normalizeCode(c.courseCode)),
-        ...currentCourses.map((c) => normalizeCode(c.courseCode)),
-    ]);
-
-    const remaining = catalogCourses
-        .filter((course) => !excludedCodes.has(normalizeCode(course.code)))
-        .map((course) => ({
-            _id: course._id,
-            courseCode: course.code,
-            courseName: course.name,
-            creditHours: course.creditHours,
-            prerequisites: course.prerequisites,
-            offeringSeason: course.offeringSeason,
-        }))
-        .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    const remaining = remainingCoursesForStudent(student, catalogCourses, academicRecords, currentCourses);
 
     // Extract distinct tutorial/lab groups from open course offerings
     const groupSet = new Set();
@@ -204,6 +184,7 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
         completed: completedCourses,
         current: currentCourses,
         remaining,
+        requirementWarnings: ['Individual elective selections and curriculum exceptions are not recorded. Confirm these requirements before finalizing a graduation plan.'],
     };
     return student;
 };

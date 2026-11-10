@@ -1,0 +1,42 @@
+.graduation-drafts .advisor-panel-head { flex-wrap:wrap; }
+.graduation-drafts .advisor-panel-head p { line-height:1.6; }
+.graduation-privacy { display:inline-flex;align-items:center;gap:7px;color:var(--teal);font-size:11px;white-space:nowrap; }
+.graduation-body { padding:22px; }
+.graduation-fields { display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:24px; }
+.graduation-field { display:flex;flex-direction:column;gap:8px;min-width:0; }
+.graduation-field > label { color:var(--ink);font-size:12px;font-weight:600; }
+.graduation-field small,.graduation-feedback { color:var(--muted);font-size:11px;line-height:1.6; }
+.graduation-select { position:relative;min-width:0; }
+.graduation-drafts select,.graduation-field input { width:100%;min-width:0;min-height:42px;margin:0;padding:10px 34px 10px 12px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink);font:12px 'DM Sans',sans-serif; }
+.graduation-drafts select { appearance:none;cursor:pointer; }
+.graduation-select > svg { position:absolute;right:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--muted); }
+.graduation-drafts select:focus-visible,.graduation-field input:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
+.graduation-drafts select:disabled,.graduation-field input:disabled { opacity:.65;cursor:default;background:var(--paper); }
+.graduation-section-heading { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:26px 0 12px;padding-top:22px;border-top:1px solid var(--line); }
+.graduation-section-heading h4 { margin:0;font-size:13px;font-weight:600; }
+.graduation-section-heading p { margin:6px 0 0;color:var(--muted);font-size:11px;line-height:1.6; }
+.graduation-drafts .student-table { min-width:0;width:100%;table-layout:fixed; }
+.graduation-drafts .student-table th:first-child { width:60%; }
+.graduation-drafts .student-table td { cursor:default;overflow-wrap:anywhere; }
+.graduation-drafts .student-table td .graduation-select { max-width:230px; }
+.graduation-course-name { display:block;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.5; }
+.graduation-footer { position:sticky;bottom:0;z-index:2;display:flex;align-items:center;justify-content:flex-end;gap:18px;margin-top:18px;padding:16px 0;border-top:1px solid var(--line);background:var(--surface); }
+.graduation-footer p { margin:0 auto 0 0;color:var(--muted);font-size:11px;line-height:1.6; }
+.graduation-footer button { flex-shrink:0;min-height:42px; }
+.graduation-success { display:flex;align-items:center;gap:8px;padding:12px;margin:0 0 18px;border:1px solid color-mix(in srgb,var(--teal) 30%,var(--line));border-radius:5px;background:color-mix(in srgb,var(--teal) 5%,var(--surface));color:var(--teal);font-size:12px;line-height:1.5; }
+.graduation-success svg { flex-shrink:0; }
+.graduation-drafts .form-error { margin:0 0 18px; }
+.graduation-validation { margin-bottom:18px;padding:16px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:12px;line-height:1.7; }
+.graduation-validation p { margin:0 0 12px; }
+.graduation-term-totals { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:12px; }
+.graduation-term-totals span { display:block;color:var(--muted);font-size:11px; }
+.graduation-validation summary { cursor:pointer;font-weight:600; }
+.graduation-validation ul { max-height:260px;overflow:auto;margin-bottom:0;padding-left:20px; }
+.graduation-validation li { margin:6px 0; }
+.graduation-validation li .text-button { margin-left:8px;text-decoration:underline; }
+.graduation-drafts button:focus-visible,.graduation-delete-dialog button:focus-visible,.graduation-validation summary:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
+.graduation-delete-dialog { position:fixed;margin:auto;border:1px solid var(--line);border-radius:8px;color:var(--ink); }
+.graduation-delete-dialog::backdrop { background:rgba(8,20,18,.46);backdrop-filter:blur(3px); }
+.graduation-delete-actions { display:flex;justify-content:flex-end;gap:10px;margin-top:24px; }
+.graduation-delete-actions button { min-height:40px; }
+.graduation-drafts { overflow:visible; }
