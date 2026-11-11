@@ -361,7 +361,26 @@ async function readableSchedule(req, processedOnly = false) {
       : 'Search for an Advising student, or ask the Coordinator to open this student’s schedule.');
   requireRule(!processedOnly || record.status === 'Processed', 'Only a processed schedule can be printed.', 409);
   if (self) { requireRule(record.courses?.length > 0, 'This assignment needs slot review before it can be displayed.', 409); assertCompleteCourses(record.courses); }
-  return { student, term, record, view: scheduleView(student, term, record) };
+  const plainRecord = record.toObject ? record.toObject() : record;
+  const missingCreditCodes = (plainRecord.courses || [])
+    .filter(course => !(Number(course.creditHours) > 0))
+    .flatMap(course => [String(course.courseCode || ''), String(course.courseCode || '').replace(/\s+/g, '')])
+    .filter(Boolean);
+  const catalogCourses = missingCreditCodes.length
+    ? await Course.find({ code: { $in: [...new Set(missingCreditCodes.map(code => code.toUpperCase()))] } })
+      .select('code creditHours contactHours').lean()
+    : [];
+  const normalizeCode = code => String(code || '').replace(/\s+/g, '').toUpperCase();
+  const catalogByCode = new Map(catalogCourses.map(course => [normalizeCode(course.code), course]));
+  const coursesWithWorkbookCredits = (plainRecord.courses || []).map(course => {
+    if (Number(course.creditHours) > 0) return course;
+    const catalog = catalogByCode.get(normalizeCode(course.courseCode));
+    const catalogCredits = Number(catalog?.creditHours), workbookTotalHours = Number(catalog?.contactHours?.total);
+    return { ...course, creditHours: Number.isFinite(catalogCredits) && catalogCredits > 0 ? catalogCredits
+      : Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null };
+  });
+  const viewRecord = { ...plainRecord, courses: coursesWithWorkbookCredits };
+  return { student, term, record, view: scheduleView(student, term, viewRecord) };
 }
 export const getStudentWeeklySchedule = handler(async (req, res) => res.json({ success: true, data: (await readableSchedule(req)).view }));
 export const getMySchedule = getStudentWeeklySchedule;

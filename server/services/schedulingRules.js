@@ -52,7 +52,13 @@ export function selectCourseSlots(offering, slotIds, major, semester, groupNumbe
       `Select one distinct ${type} time option for each numbered meeting of ${offering.course.code}.`);
     }
   }
-  return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours: offering.course.creditHours,
+  const explicitCredits = Number(offering.course.creditHours);
+  const workbookTotalHours = Number(offering.course.contactHours?.total);
+  // The provided curriculum workbook has a Total Hours column and no separate
+  // credit-hours column; the curriculum import maps that total into creditHours.
+  const creditHours = Number.isFinite(explicitCredits) && explicitCredits > 0 ? explicitCredits
+    : Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null;
+  return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours,
     slots: selected.map(slot => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period,
       meetingNumber: slot.meetingNumber, startTime: slot.startTime, endTime: slot.endTime, location: slot.location })) };
 }
