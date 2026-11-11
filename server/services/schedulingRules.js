@@ -70,7 +70,7 @@ export function assertCompleteCourses(courses) {
     requireRule(new Set(course.slots.map(slot => `${slot.type}:${slot.meetingNumber ?? 1}`)).size === course.slots.length,
       `Choose only one slot and room for each component of ${course.courseCode}.`);
   }
-  assertNoClashes(courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
+  assertNoClashes(courses.flatMap(c => (c.slots || []).map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
 }
 export function canViewSchedule(role, studentType, record) {
   if (role === 'NORMAL_STUDENT') return studentType === 'Normal' && record.status === 'Processed' && record.complete && !record.validationIssues?.length;
@@ -86,7 +86,7 @@ export const sameSubjects = (a, b) => {
 export function scheduleView(student, term, record) {
   const courses = record.courses || [];
   const creditHoursKnown = courses.every(course => Number.isFinite(Number(course.creditHours)) && Number(course.creditHours) > 0);
-  const schedule = courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName })));
+  const schedule = courses.flatMap(c => (c.slots || []).map(s => ({ ...(s.toObject ? s.toObject() : s), offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName })));
   schedule.sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
   return { student: { studentId: student.studentId, fullName: student.fullName, major: student.major, semester: student.semester },
     academicTerm: { termId: term._id, name: term.name }, status: record.status, complete: record.complete,

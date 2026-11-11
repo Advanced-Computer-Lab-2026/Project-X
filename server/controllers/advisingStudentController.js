@@ -165,6 +165,15 @@ export const fetchCurrentCourses = async (studentId, studentView = false, studen
 // Normalizes course codes (e.g. "CSEN 702" -> "CSEN702") so CourseRecord and Course always match
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
 // Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
+// GUC curriculum semesters alternate: odd semesters run in Winter, even ones in Spring.
+// Used only when the catalogue has no explicit offeringSeason for the course.
+export const placementSeason = (course, major) => {
+    const placement = (course.curriculumPlacements || []).find((p) => p.scope === major)
+        || (course.curriculumPlacements || []).find((p) => p.scope === 'Common');
+    if (!placement?.semester) return null;
+    return placement.semester % 2 === 1 ? 'Winter' : 'Spring';
+};
+
 const attachAcademicHistory = async (student, studentView = false, termId = '') => {
     const majorPatterns = [student.major, student.faculty]
         .filter(Boolean)
@@ -176,7 +185,12 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
             status: 'passed',
         }).select('courseCode courseName creditHours grade').sort({ courseCode: 1 }).lean(),
         fetchCurrentCourses(student._id, studentView, student.type, termId),
-        Course.find({ major: { $in: majorPatterns } }).lean(),
+        // Catalogue courses imported from the curriculum workbook keep their major in
+        // curriculumPlacements (Common / CS / DMET) rather than the legacy `major` field.
+        Course.find({ $or: [
+            { major: { $in: majorPatterns } },
+            { 'curriculumPlacements.scope': { $in: ['Common', student.major].filter(Boolean) } },
+        ] }).lean(),
         CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
     ]);
 
@@ -194,7 +208,7 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
             courseName: course.name,
             creditHours: course.creditHours,
             prerequisites: course.prerequisites,
-            offeringSeason: course.offeringSeason,
+            offeringSeason: course.offeringSeason || placementSeason(course, student.major),
         }))
         .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
 
