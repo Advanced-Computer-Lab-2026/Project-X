@@ -94,9 +94,11 @@ function SlotOptions({ studentId, termId, course, version, onChanged, onClose })
   );
 }
 
-function ScheduleSlots({ student }) {
+function ScheduleSlots({ student, termId: controlledTermId, reloadKey, onScheduleChanged }) {
+  const controlled = controlledTermId !== undefined;
   const [terms, setTerms] = useState([]);
-  const [termId, setTermId] = useState('');
+  const [ownTermId, setTermId] = useState('');
+  const termId = controlled ? controlledTermId : ownTermId;
   const [termsError, setTermsError] = useState(null);
   const [termAttempt, setTermAttempt] = useState(0);
   const [schedule, setSchedule] = useState(null);
@@ -108,13 +110,14 @@ function ScheduleSlots({ student }) {
   const [actionError, setActionError] = useState(null);
 
   useEffect(() => {
+    if (controlled) return undefined;
     let current = true;
     setTermsError(null);
     getAcademicTerms()
       .then((list) => { if (current) { setTerms(list); setTermId((previous) => previous || defaultTermId(list)); } })
       .catch((failure) => { if (current) setTermsError(failure); });
     return () => { current = false; };
-  }, [termAttempt]);
+  }, [termAttempt, controlled]);
 
   useEffect(() => {
     if (!termId) return undefined;
@@ -125,7 +128,7 @@ function ScheduleSlots({ student }) {
       .then(setSchedule)
       .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
     return () => controller.abort();
-  }, [student._id, termId, attempt]);
+  }, [student._id, termId, attempt, reloadKey]);
 
   const changeTerm = (value) => {
     setTermId(value);
@@ -138,6 +141,7 @@ function ScheduleSlots({ student }) {
     setSchedule(updated);
     setNotice(message);
     setActionError(null);
+    if (onScheduleChanged) onScheduleChanged(updated);
   };
 
   const remove = async (course, slot) => {
@@ -158,13 +162,13 @@ function ScheduleSlots({ student }) {
 
   return (
     <>
-      <label className="assignment-select">Academic term
+      {!controlled && <label className="assignment-select">Academic term
         <select value={termId} onChange={(event) => changeTerm(event.target.value)} disabled={!terms.length}>
           <option value="">Choose term</option>
           {terms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
         </select>
-      </label>
-      {termsError && <p className="api-error" role="alert"><b>{termsError.message}</b><span>{termsError.hint}</span><button className="text-button" onClick={() => setTermAttempt((value) => value + 1)}>Retry terms</button></p>}
+      </label>}
+      {!controlled && termsError && <p className="api-error" role="alert"><b>{termsError.message}</b><span>{termsError.hint}</span><button className="text-button" onClick={() => setTermAttempt((value) => value + 1)}>Retry terms</button></p>}
 
       {!termId ? (
         <div className="directory-panel"><StatePanel icon={<CalendarClock size={22}/>} title="Choose an academic term" text="Pick the term of the draft schedule to manage its slots."/></div>

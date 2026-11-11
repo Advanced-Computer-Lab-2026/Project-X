@@ -4,7 +4,9 @@ import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
 import { getAcademicTerms } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
-import ScheduleSlots from './ScheduleSlots.jsx';
+import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
+import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
@@ -193,7 +195,7 @@ function MandatoryCandidates({ studentId }) {
   );
 }
 
-function Overview({ student }) {
+function Overview({ student, termId }) {
   return (
     <>
       <div className="directory-panel">
@@ -234,6 +236,7 @@ function Overview({ student }) {
           </div>
         </div>
       </div>
+      <AdvisingSummaryCard studentId={student._id} termId={termId}/>
       <MandatoryCandidates studentId={student._id}/>
     </>
   );
@@ -731,17 +734,17 @@ function SchedulingPreferences({ student }) {
   );
 }
 
-function TabContent({ tab, student, self, onPreferencesSaved }) {
+function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
-  if (tab.id === 'overview') return <Overview student={student}/>;
+  if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={self ? 'me' : student._id}/>;
   if (tab.id === 'preferences') return self
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
   if (tab.id === 'wallet' && self) return <Wallet/>;
-  if (tab.id === 'draft-schedule' && !self) return <ScheduleSlots key={student._id} student={student}/>;
+  if (tab.id === 'draft-schedule' && !self) return <DraftScheduleBuilder key={student._id} student={student}/>;
 
   return (
     <div className="directory-panel">
@@ -764,9 +767,8 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
   const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
   useEffect(() => {
-    if (!self) return;
     let current = true;
-    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); } }).catch(failure => { if (current) setTermsError(failure.message); });
+    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
     return () => { current = false; };
   }, [self, attempt]);
 
@@ -813,7 +815,7 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
           </div>
           {self && tabId === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
-          <TabContent tab={tab} student={student} self={self} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
         </>
       )}
     </section>
