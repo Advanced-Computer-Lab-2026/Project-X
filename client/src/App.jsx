@@ -42,6 +42,7 @@ function RegistryApp({ user }) {
   const [advisorError, setAdvisorError] = useState(''), [filtersExpanded, setFiltersExpanded] = useState(false), [extraFiltersExpanded, setExtraFiltersExpanded] = useState(false);
 
   const dialogReturnFocus = useRef(null);
+  const assignmentRequestKeys = useRef(new Map());
   const [filters, setFilters] = useState({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' });
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), pageSize = 25;
   const [loading, setLoading] = useState(false), [detailLoading, setDetailLoading] = useState(false), [advisorLoading, setAdvisorLoading] = useState(false), [error, setError] = useState('');
@@ -92,7 +93,28 @@ function RegistryApp({ user }) {
   const selectStudent = async (student) => { dialogReturnFocus.current = document.activeElement; setSelected(student); setHistory([]); setDetailLoading(true); if (user.role === 'COORDINATOR') void loadAdvisors(); try { const queryString = targetTermId ? `?academicTermId=${encodeURIComponent(targetTermId)}` : ''; const data = await request(`/admin/students/${encodeURIComponent(student.id)}${queryString}`); setSelected(data.student); setHistory(data.history); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } finally { setDetailLoading(false); } };
   const changeAccount = async () => { if (!selected) return; const accountStatus = selected.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; try { await request(`/admin/students/${encodeURIComponent(selected.id)}/account-status`, { method: 'PATCH', body: { accountStatus } }); setToast(`Account ${accountStatus === 'ACTIVE' ? 'activated' : 'deactivated'}. Academic and scheduling history was retained.`); await loadStudents(); await selectStudent({ ...selected, accountStatus, active: accountStatus === 'ACTIVE' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
 
-  const setAssignment = async (advisorId) => { if (!selected) return; try { const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, { method: 'PATCH', body: { advisorId: advisorId || null } }); setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.'); await Promise.all([loadStudents(), loadAdvisors()]); await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
+  const setAssignment = async (advisorId) => {
+    if (!selected) return;
+    const expectedAdvisorId = selected.advisorId || null;
+    const requestedAdvisorId = advisorId || null;
+    const intent = `${selected.id}:${expectedAdvisorId || ''}:${requestedAdvisorId || ''}`;
+    let idempotencyKey = assignmentRequestKeys.current.get(intent);
+    if (!idempotencyKey) {
+      idempotencyKey = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      assignmentRequestKeys.current.set(intent, idempotencyKey);
+    }
+    try {
+      const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: { advisorId: requestedAdvisorId, expectedAdvisorId },
+      });
+      assignmentRequestKeys.current.delete(intent);
+      setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.');
+      await Promise.all([loadStudents(), loadAdvisors()]);
+      await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' });
+    } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); }
+  };
   const submitAdvisor = async (event) => { event.preventDefault(); if (!matchedAdvisor || matchedAdvisor.advisingStatus === 'ACTIVE') return; try { const data = await request('/coordinator/advisors', { method: 'POST', body: { email: advisorEmail.trim() } }); setAdvisorDialog(false); setAdvisorEmail(''); setMatchedAdvisor(null); await loadAdvisors(); setToast(data.notification?.sent ? 'Advisor added and notified by email.' : `Advisor added. ${data.notification?.message || 'Email notification needs SMTP configuration.'}`); } catch (e) { setLookupError(`${e.message} ${e.hint}`.trim()); } };
   const openAddAdvisor = () => { dialogReturnFocus.current = document.activeElement; setAdvisorDialog(true); setAdvisorEmail(''); setMatchedAdvisor(null); };
   const openRemoveAdvisor = (email = '') => { dialogReturnFocus.current = document.activeElement; setRemoveDialog(true); setRemoveEmail(email); setRemoveError(''); };

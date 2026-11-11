@@ -93,6 +93,44 @@ test('internal helper saves validated fields and passes transaction session', as
   } finally { Notification.prototype.save = original; }
 });
 
+test('event-backed notifications use recipient-scoped identity and idempotent upsert', async () => {
+  const sourceEventId = '64b000000000000000000003';
+  const created = { _id: notificationId, sourceEventId };
+  let calls = 0;
+  stub('findOneAndUpdate', async (filter, update, options) => {
+    calls += 1;
+    assert.deepEqual(filter, { sourceEventId, recipientModel: 'User', recipientId: id });
+    assert.equal(update.$setOnInsert.sourceEventId, sourceEventId);
+    assert.equal(options.upsert, true); assert.equal(options.new, true); assert.equal(options.runValidators, true);
+    return created;
+  });
+  const fields = { recipientId: id, recipientModel: 'User', type: 'ADVISOR_STUDENT_ASSIGNED', title: 'Assigned', message: 'A student was assigned.', relatedEntityId: id, sourceEventId };
+  assert.equal(await createNotification(fields), created);
+  assert.equal(await createNotification(fields), created);
+  assert.equal(calls, 2);
+  assert.equal(Notification.schema.indexes().some(([keys, options]) => keys.sourceEventId === 1 && keys.recipientModel === 1 && keys.recipientId === 1 && options.unique && options.partialFilterExpression?.sourceEventId?.$type === 'objectId'), true);
+});
+
+test('one event can notify different recipients while legacy notices remain source-event optional', async () => {
+  const sourceEventId = '64b000000000000000000003';
+  const recipientIds = ['64b000000000000000000011', '64b000000000000000000012'];
+  const filters = [];
+  stub('findOneAndUpdate', async (filter, update) => {
+    filters.push(filter);
+    return { ...update.$setOnInsert };
+  });
+  const base = { recipientModel: 'User', type: 'TEST', title: 'Assigned', message: 'A student was assigned.', sourceEventId };
+  await createNotification({ ...base, recipientId: recipientIds[0] });
+  await createNotification({ ...base, recipientId: recipientIds[1] });
+  assert.deepEqual(filters.map(({ recipientId }) => recipientId), recipientIds);
+  const originalSave = Notification.prototype.save;
+  try {
+    Notification.prototype.save = async function () { await this.validate(); return this; };
+    const legacy = await createNotification({ recipientId: id, recipientModel: 'User', type: 'LEGACY', title: 'Legacy', message: 'No event id.' });
+    assert.equal(legacy.sourceEventId, undefined);
+  } finally { Notification.prototype.save = originalSave; }
+});
+
 test('both HTTP routes reject unauthenticated access', async () => {
   const app = express(); app.use('/api/notifications', notificationRoutes);
   const server = app.listen(0, '127.0.0.1');

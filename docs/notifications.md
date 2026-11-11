@@ -25,6 +25,39 @@ delivery errors or retry the source action without considering duplicate events.
 Create a separate record for each recipient. Never include credentials, OTPs,
 private drafts, or another student's private details in messages.
 
+For an event-backed notice, pass its persisted `sourceEventId`. In-app
+notifications enforce uniqueness per `(sourceEventId, recipientModel,
+recipientId)`, so retries return the original notice for that recipient while
+allowing the same event to notify additional recipients. Legacy notices without
+`sourceEventId` remain valid. The source event remains the durable
+retry anchor; if writing its notice fails, report that partial result clearly
+and retry the notice using the same event ID. `relatedEntityId` remains the
+student or other related record shown to the notification consumer.
+
+FR-119A advisor assignment uses `PATCH /api/coordinator/advisors/students/:id/advisor`
+with `Idempotency-Key: <stable opaque request key>` and JSON fields
+`advisorId` and `expectedAdvisorId` (both ObjectId strings or `null`). Keep the
+same key and body for retries of the same user action. A new legitimate
+reassignment must use a new key and the currently displayed advisor as
+`expectedAdvisorId`. The server applies a compare-and-set transition and stores
+the request identity on its activity event; replaying an earlier request after
+a newer assignment returns `409` and cannot change the assignment. Reusing a key
+with different values also returns `409`.
+
+The assignment, activity event, and new advisor's in-app notification commit in
+one MongoDB transaction. MongoDB must run as a replica set (MongoDB Atlas does
+this); standalone MongoDB returns a clear `503` without saving the assignment.
+Reassignments notify only the new advisor. Existing legacy `PENDING` delivery
+events are retried only while their advisor remains assigned, and older pending
+events are marked `SUPERSEDED` during reassignment. There is no background
+worker: each explicit retry makes one bounded delivery attempt, using the same
+request key and body to recover a notification write failure. New assignment
+notifications cannot commit without their assignment and activity event.
+Before deploying this change to a database where the earlier FR-119A build ran,
+run `node server/scripts/migrateAdvisorAssignmentIndexes.js` once. It creates
+the new recipient-scoped and request-identity indexes before dropping the old
+global `sourceEventId` unique index, and is safe to rerun.
+
 FR117–121 event generation belongs to the owning scheduling, advising, finance,
 graduation and reminder modules. This change supplies FR5 infrastructure only;
 email delivery and real-time push are separate. An empty inbox is valid until an

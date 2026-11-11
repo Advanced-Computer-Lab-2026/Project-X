@@ -5,6 +5,7 @@ import { Student } from '../../models/Student.js';
 import { ActivityEvent } from '../models/ActivityEvent.js';
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { notifyAdvisorMembership } from '../services/advisorEmail.js';
+import { AdvisorAssignmentError, assignAdvisingStudent } from '../../services/advisorAssignment.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
 const router = Router();
@@ -75,22 +76,28 @@ router.patch('/students/:studentId/advisor', async (req, res, next) => {
     if (!mongoose.Types.ObjectId.isValid(studentId)) return res.status(400).json({ success: false, error: { code: 'INVALID_STUDENT_ID', message: 'The student record ID is invalid.', hint: 'Refresh the directory and select the student again.' } });
     if (advisorId !== null && typeof advisorId !== 'string') return res.status(400).json({ success: false, error: { code: 'INVALID_ADVISOR_ID', message: 'Choose a valid advisor.', hint: 'Select an advisor from the active advisor list.' } });
     if (advisorId && !mongoose.Types.ObjectId.isValid(advisorId)) return res.status(400).json({ success: false, error: { code: 'INVALID_ADVISOR_ID', message: 'Choose a valid advisor.', hint: 'Select an advisor from the active advisor list.' } });
-    const student = await Student.findById(studentId);
-    if (!student) return res.status(404).json({ success: false, error: { code: 'STUDENT_NOT_FOUND', message: 'Student record not found.', hint: 'Refresh the directory and try again.' } });
-    if (student.type !== 'Advising') return res.status(409).json({ success: false, error: { code: 'NOT_AN_ADVISING_STUDENT', message: 'Advisors can only be assigned to Advising Students.', hint: 'Choose an Advising Student record.' } });
-    let advisor = null;
-    if (advisorId) {
-      advisor = await User.findOne({ _id: advisorId, ...activeMembership }).select('fullName email');
-      if (!advisor) return res.status(404).json({ success: false, error: { code: 'ACTIVE_ADVISOR_NOT_FOUND', message: 'That advisor is not an active member of the advising system.', hint: 'Refresh the active advisor list or add the advisor first.' } });
+    const expectedAdvisorId = req.body?.expectedAdvisorId;
+    if (expectedAdvisorId !== null && typeof expectedAdvisorId !== 'string') return res.status(400).json({ success: false, error: { code: 'INVALID_EXPECTED_ADVISOR_ID', message: 'Refresh the student record before assigning an advisor.', hint: 'Submit the advisor currently shown on the student record as expectedAdvisorId.' } });
+    if (expectedAdvisorId && !mongoose.Types.ObjectId.isValid(expectedAdvisorId)) return res.status(400).json({ success: false, error: { code: 'INVALID_EXPECTED_ADVISOR_ID', message: 'The current advisor reference is invalid.', hint: 'Refresh the student record and try again.' } });
+    const keyHeader = req.headers['idempotency-key'];
+    const idempotencyKey = typeof keyHeader === 'string' ? keyHeader.trim() : '';
+    if (!idempotencyKey || idempotencyKey.length > 128) return res.status(400).json({ success: false, error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'This assignment request needs a valid request identity.', hint: 'Retry using the same Idempotency-Key for this action; use a new key for a new assignment.' } });
+
+    const result = await assignAdvisingStudent({
+      studentId,
+      advisorId: advisorId || null,
+      expectedAdvisorId: expectedAdvisorId || null,
+      idempotencyKey,
+      actorId: req.auth.id,
+      actorRole: req.auth.role,
+    });
+    return res.json({ success: true, data: { unchanged: result.unchanged, advisor: result.advisor ? advisorView(result.advisor) : null } });
+  } catch (error) {
+    if (error instanceof AdvisorAssignmentError) {
+      return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message, hint: error.hint } });
     }
-    const previousAdvisorId = student.advisor ? String(student.advisor) : null;
-    const nextAdvisorId = advisor ? String(advisor._id) : null;
-    if (previousAdvisorId === nextAdvisorId) return res.json({ success: true, data: { unchanged: true, advisor: advisor ? advisorView(advisor) : null } });
-    student.advisor = advisor?._id || null;
-    await student.save();
-    await ActivityEvent.create({ targetType: 'Student', targetId: student._id, action: advisor ? (previousAdvisorId ? 'ADVISOR_REASSIGNED' : 'ADVISOR_ASSIGNED') : 'ADVISOR_UNASSIGNED', actorId: req.auth.id, actorRole: req.auth.role, details: { previousAdvisorId, advisorId: nextAdvisorId, advisorName: advisor?.fullName || '' } });
-    return res.json({ success: true, data: { unchanged: false, advisor: advisor ? advisorView(advisor) : null } });
-  } catch (error) { return next(error); }
+    return next(error);
+  }
 });
 
 export default router;
