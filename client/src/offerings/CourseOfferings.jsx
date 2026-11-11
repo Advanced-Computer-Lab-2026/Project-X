@@ -92,6 +92,10 @@ export default function CourseOfferings({ setToast }) {
   }, [offerings, query, deptFilter]);
 
   const selectedOffering = filteredOfferings.find(o => o._id === selectedOfferingId);
+  const selectedInstructors = [...new Set([
+    ...(selectedOffering?.instructors || []).map(instructor => instructor.fullName || instructor.email || instructor),
+    ...(selectedOffering?.instructorNames || []),
+  ])];
 
   const handleUpdated = (updated) => {
     setOfferings((prev) => prev.map((o) => (o._id === updated._id ? updated : o)));
@@ -699,7 +703,7 @@ export default function CourseOfferings({ setToast }) {
                 </div>
                 <div>
                   <small>INSTRUCTORS</small>
-                  <b>{selectedOffering.instructors?.length ? selectedOffering.instructors.map(i => i.fullName || i.email || i).join(', ') : <span className="table-muted">None</span>}</b>
+                  <b>{selectedInstructors.length ? selectedInstructors.join(', ') : <span className="table-muted">None</span>}</b>
                 </div>
                 <div style={{ gridColumn: 'span 2' }}>
                   <small>TEACHING ASSISTANTS</small>

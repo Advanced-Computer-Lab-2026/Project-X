@@ -18,12 +18,15 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
   const own = { student: { studentId: '90-10703', fullName: 'Test Student' }, academicTerm: { termId: 'term', name: 'Test Term' },
     group: { name: '2' }, status: 'Processed', complete: true, registeredCourses: courses, totalCreditHours: 8, schedule, validationIssues: [] };
   const destination = { templateId: 'group3', name: 'cs whatever', groupNumber: '3', sameTimetable: false, registeredCourses: courses, schedule };
+  const secondDestination = { ...destination, templateId: 'group4', name: 'Fourth group', groupNumber: '4' };
   const mockApi = `
     const own = ${JSON.stringify(own)};
     const destination = ${JSON.stringify(destination)};
+    const secondDestination = ${JSON.stringify(secondDestination)};
     const origin = { templateId: 'group2', groupNumber: '2', name: 'Original group' };
     const desired = { templateId: 'group3', groupNumber: '3', name: 'cs whatever' };
-    const swap = { requestId: 'example-swap', currentGroup: origin, currentSchedule: own, desiredGroups: [desired], status: 'Open' };
+    const secondDesired = { templateId: 'group4', groupNumber: '4', name: 'Fourth group' };
+    const swap = { requestId: 'example-swap', currentGroup: origin, currentSchedule: own, desiredGroups: [desired, secondDesired], status: 'Open' };
     window.testRequests = [];
     export const getAcademicTerms = async () => [{ id: 'term', name: 'Test Term' }, { id: 'other', name: 'Other Term' }];
     export async function request(url, options = {}) {
@@ -33,7 +36,7 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
         if (window.destinationMode === 'error') { const e = new Error('Could not load destination groups.'); e.hint = 'Retry the request.'; throw e; }
         return { academicTerm: { name: term === 'term' ? 'Test Term' : 'Other Term' }, currentGroup: window.completed ? origin : window.viewer ? desired : origin,
           currentSchedule: term === 'term' ? own : null, registeredCourseCodes: ['CSEN701','CSEN702'],
-          eligibleDestinationGroups: term === 'term' ? [destination] : [], count: term === 'term' ? 1 : 0 };
+          eligibleDestinationGroups: term === 'term' ? [destination, secondDestination] : [], count: term === 'term' ? 2 : 0 };
       }
       if (url.startsWith('/scheduling/my/schedule?')) return own;
       if (url.startsWith('/scheduling/my/open-swap-requests?')) {
@@ -121,9 +124,11 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
     assert.equal(await current.getByRole('table').count(), 1);
     assert.ok(await submit.isDisabled());
     await page.getByRole('checkbox', { name: /Include Group 3/ }).check();
+    await page.getByRole('checkbox', { name: /Include Group 4/ }).check();
     await submit.click();
     await history.getByText('Open', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.testRequests.find(r => r.method === 'POST').body), { termId: 'term', desiredTemplateIds: ['group3'] });
+    assert.deepEqual(await page.evaluate(() => window.testRequests.find(r => r.method === 'POST').body), { termId: 'term', desiredTemplateIds: ['group3', 'group4'] });
+    assert.match(await history.innerText(), /Wants: Group 3 .* or Group 4/);
     await history.getByRole('button', { name: 'View saved schedule' }).click();
     assert.equal(await history.locator('.schedule-slot').count(), schedule.length);
     assert.equal(await history.getByRole('table').count(), 1);

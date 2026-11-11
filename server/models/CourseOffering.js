@@ -103,6 +103,7 @@ const courseOfferingSchema = new mongoose.Schema(
         ref: 'User',
       },
     ],
+    instructorNames: [{ type: String, trim: true }],
     teachingAssistants: [
       {
         type: String,

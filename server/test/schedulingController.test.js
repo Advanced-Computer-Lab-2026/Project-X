@@ -273,6 +273,26 @@ test('template create validates group metadata before persistence',async()=>{
   for(const body of [{...templateBody,major:'Other'},{...templateBody,semester:0},{...templateBody,groupNumber:''},{...templateBody,name:12},{...templateBody,published:'true'}]){
     assert.equal((await call(controller.createTemplate,{body})).status,400);
   }
+  for (const groupNumber of [3, '0', '-3', '3.5', '03', 'Group 3']) {
+    const result = await call(controller.createTemplate, { body: { ...templateBody, groupNumber } });
+    assert.equal(result.status, 400);
+    assert.match(result.body.error.message, /positive whole number/);
+  }
+});
+test('Coordinators can create additional numbered groups using the matching slots', async () => {
+  const { o } = writes();
+  const create = mock.method(ScheduleTemplate, 'create', async ([draft]) => [{ ...draft, _id: TEMPLATE }]);
+  mock.method(ScheduleTemplateOffering, 'insertMany', async () => []);
+  for (const groupNumber of ['3', '12']) {
+    o.scheduleSlots[0].group = groupNumber;
+    const result = await call(controller.createTemplate, { body: { ...templateBody, name: `Group ${groupNumber}`, groupNumber } });
+    assert.equal(result.status, 201);
+    assert.equal(result.body.data.groupNumber, groupNumber);
+  }
+  const mismatch = await call(controller.createTemplate, { body: { ...templateBody, groupNumber: '3' } });
+  assert.equal(mismatch.status, 400);
+  assert.match(mismatch.body.error.message, /Choose only Group 3 options/);
+  assert.equal(create.mock.callCount(), 2);
 });
 test('template creation stores explicit slots and commits through a transaction',async()=>{
   writes();const created=mock.method(ScheduleTemplate,'create',async()=>[template()]);

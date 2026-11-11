@@ -38,6 +38,46 @@ test('client seat counts cannot permit a capacity reduction below actual enrollm
   assert.equal((await call(updateOfferingStatus, { capacity: 1 })).status, 400);
 });
 
+test('a new group can add a conflict-free booking beside older overlapping group options', async () => {
+  const stored = { ...offering(), save: mock.fn(async () => {}) };
+  const query = { populate: () => query, then: (resolve, reject) => Promise.resolve(stored).then(resolve, reject) };
+  mock.method(CourseOffering, 'findById', () => query);
+  mock.method(CourseOffering, 'find', () => ({ populate: async () => [{
+    course: { code: 'OTHER101' }, scheduleSlots: [{ ...slot, _id: 'other', location: 'H2' }],
+  }] }));
+  const newSlot = { ...slot, _id: undefined, group: '3', location: 'H3', enrolledCount: 99 };
+  const conflict = await call(updateOfferingSlots, { scheduleSlots: [{ ...slot }, { ...newSlot, location: ' h2 ' }] });
+  assert.equal(conflict.status, 400);
+  assert.match(conflict.body.message, /already booked/);
+
+  const result = await call(updateOfferingSlots, { scheduleSlots: [{ ...slot }, newSlot] });
+  assert.equal(result.status, 200);
+  assert.equal(stored.save.mock.callCount(), 1);
+  assert.deepEqual(stored.scheduleSlots.map(slot => [slot.group, slot.location, slot.enrolledCount]), [
+    ['1', 'H1', 2], ['3', 'H3', 0],
+  ]);
+});
+
+test('instructor names saved on an offering can be assigned to slots', async () => {
+  const stored = { ...offering(), save: mock.fn(async () => {}) };
+  const query = { populate: () => query, then: (resolve, reject) => Promise.resolve(stored).then(resolve, reject) };
+  mock.method(CourseOffering, 'findById', () => query);
+  mock.method(CourseOffering, 'find', () => ({ populate: async () => [] }));
+
+  assert.equal((await call(updateOfferingStatus, { instructorNames: [42] })).status, 400);
+  assert.equal((await call(updateOfferingStatus, { instructorNames: [' Example Instructor ', 'Example Instructor'] })).status, 200);
+  assert.deepEqual(stored.instructorNames, ['Example Instructor']);
+
+  const newSlot = { ...slot, _id: undefined, group: '3', location: 'H3' };
+  const rejected = await call(updateOfferingSlots, { scheduleSlots: [{ ...slot }, { ...newSlot, instructor: 'Unlisted Instructor' }] });
+  assert.equal(rejected.status, 400);
+  assert.match(rejected.body.message, /is not assigned to this course offering/);
+
+  const result = await call(updateOfferingSlots, { scheduleSlots: [{ ...slot }, { ...newSlot, instructor: 'Example Instructor' }] });
+  assert.equal(result.status, 200);
+  assert.equal(stored.scheduleSlots[1].instructor, 'Example Instructor');
+});
+
 test('offering deletion uses version and enrollment predicates to reject races', async () => {
   mock.method(CourseOffering, 'findById', async () => ({ ...offering(), enrolledCount: 0, scheduleSlots: [] }));
   const deletion = mock.method(CourseOffering, 'deleteOne', async () => ({ deletedCount: 0 }));

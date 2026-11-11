@@ -21,6 +21,11 @@ const handler = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) {
     const duplicate = error.code === 11000;
     const status = error instanceof SchedulingError ? error.status : duplicate ? 409 : 500;
+    if (duplicate && error.keyPattern?.groupNumber) {
+      return res.status(409).json({ success: false, error: { code: 'DUPLICATE',
+        message: 'That group number is already used for this term, major, and semester.',
+        hint: 'Choose a different group number or edit the existing schedule.' } });
+    }
     if (status === 500) console.error('Scheduling operation failed:', error.name);
     res.status(status).json({ success: false, error: { code: duplicate ? 'DUPLICATE' : error.code || 'SCHEDULING_ERROR',
       message: duplicate ? 'This group name or student assignment already exists for the term.' : status === 500 ? 'Unable to complete the scheduling operation.' : error.message,
@@ -116,10 +121,12 @@ const templateFields = body => {
   requireRule(typeof body.name === 'string' && body.name.trim().length > 0 && body.name.length <= 100, 'Enter a group name of 1–100 characters.');
   requireRule(MAJORS.includes(body.major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
   requireRule(Number.isInteger(body.semester) && body.semester >= 1 && body.semester <= 12, 'Choose a semester from 1 to 12.');
-  requireRule(typeof body.groupNumber === 'string' && ['1', '2'].includes(body.groupNumber.trim()), 'Choose student group 1 or 2.');
+  const groupNumber = typeof body.groupNumber === 'string' ? body.groupNumber.trim() : '';
+  requireRule(/^[1-9]\d*$/.test(groupNumber), 'Enter a positive whole number for the student group.', 400,
+    'Use a number such as 3 without letters or leading zeros.');
   requireRule(body.description === undefined || typeof body.description === 'string', 'Description must be text.');
   requireRule(body.published === undefined || typeof body.published === 'boolean', 'Publication must be true or false.');
-  return { name: body.name.trim(), description: body.description || '', major: body.major, semester: body.semester, groupNumber: body.groupNumber.trim(), published: body.published === true };
+  return { name: body.name.trim(), description: body.description || '', major: body.major, semester: body.semester, groupNumber, published: body.published === true };
 };
 export const getSchedulingOptions = handler(async (req, res) => {
   const term = await termById(req.query.termId);

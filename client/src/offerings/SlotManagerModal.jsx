@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useId, useState, useMemo } from 'react';
 import { Plus, Trash2, X, Clock, MapPin, Users, Calendar, AlertCircle } from 'lucide-react';
 import { updateOfferingSlots } from './api.js';
 import { DAILY_PERIODS, TEACHING_DAYS } from '../scheduling/timetable.js';
@@ -8,6 +8,10 @@ const TYPES = ['Lecture', 'Tutorial', 'Lab'];
 const PERIODS = DAILY_PERIODS.map(({ period }) => period);
 const SLOT_TIMES = Object.fromEntries(DAILY_PERIODS.map(({ period, start, end }) => [period, { start, end }]));
 const CONTACT_COMPONENTS = [['Lecture', 'lecture'], ['Tutorial', 'tutorial'], ['Lab', 'lab']];
+const groupLabel = (value) => {
+  const group = String(value ?? '').trim();
+  return !group || group.toLowerCase() === 'all' ? 'All' : group;
+};
 const contactRequirement = (hours) => {
   if (!Number.isFinite(Number(hours))) return 'Not provided in the curriculum workbook';
   if (Number(hours) === 0) return 'No weekly meeting required';
@@ -20,19 +24,20 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
   const [slots, setSlots] = useState(offering.scheduleSlots || []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const groupListId = useId();
+  const groupLabels = [...new Set(['All', ...slots.map(slot => groupLabel(slot.group))])];
 
-  // Resolve assigned instructors from the course offering details
   const assignedInstructors = useMemo(() => {
-    if (!offering?.instructors || !Array.isArray(offering.instructors)) return [];
-    return offering.instructors.map((item) => {
+    const accounts = (offering.instructors || []).map((item) => {
       if (!item) return '';
       if (typeof item === 'object') {
         return item.fullName || item.email || '';
       }
       const found = staff.find((s) => String(s._id) === String(item));
       return found ? (found.fullName || found.email) : String(item);
-    }).filter(Boolean);
-  }, [offering?.instructors, staff]);
+    });
+    return [...new Set([...accounts, ...(offering.instructorNames || [])].filter(Boolean))];
+  }, [offering.instructors, offering.instructorNames, staff]);
 
   // Resolve assigned teaching assistants from the course offering details
   const assignedTAs = useMemo(() => {
@@ -87,13 +92,13 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
 
   const addSlot = () => {
     setError(null);
-    const existingGroups = [...new Set(slots.map((slot) => String(slot.group || '').trim()).filter((group) => group && group !== 'All'))];
-    const group = existingGroups[0] || '1';
+    const group = groupLabel(slots.at(-1)?.group);
     const roles = CONTACT_COMPONENTS.flatMap(([type, key]) => Array.from({ length: Math.ceil(Number(offering.course?.contactHours?.[key] || 0) / 2) }, (_, index) => ({ type, meetingNumber: index + 1 })));
     const candidates = roles.length ? roles : [{ type: 'Lecture', meetingNumber: 1 }];
-    const role = candidates.sort((a, b) => slots.filter((slot) => slot.type === a.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === a.meetingNumber).length
-      - slots.filter((slot) => slot.type === b.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === b.meetingNumber).length)[0];
-    const optionNumber = slots.filter((slot) => slot.type === role.type && String(slot.group || 'All') === group && Number(slot.meetingNumber || 1) === role.meetingNumber)
+    const groupSlots = slots.filter(slot => groupLabel(slot.group) === group);
+    const role = candidates.sort((a, b) => groupSlots.filter(slot => slot.type === a.type && Number(slot.meetingNumber || 1) === a.meetingNumber).length
+      - groupSlots.filter(slot => slot.type === b.type && Number(slot.meetingNumber || 1) === b.meetingNumber).length)[0];
+    const optionNumber = groupSlots.filter(slot => slot.type === role.type && Number(slot.meetingNumber || 1) === role.meetingNumber)
       .reduce((maximum, slot) => Math.max(maximum, Number(slot.optionNumber || 0)), 0) + 1;
 
     setSlots([
@@ -106,7 +111,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
         day: 'Sunday',
         period: 1,
         location: 'C7.218',
-        group: 'All',
         instructor: '',
         capacity: 30,
         enrolledCount: 0,
@@ -141,7 +145,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
     setError(null);
     try {
       const res = await updateOfferingSlots(offering._id, {
-        scheduleSlots: slots,
+        scheduleSlots: slots.map(slot => ({ ...slot, group: groupLabel(slot.group) })),
         capacity: Number(capacity),
       });
       onSaved(res.data);
@@ -296,6 +300,9 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             </button>
           </div>
 
+          <datalist id={groupListId}>
+            {groupLabels.map(group => <option key={group} value={group}/>)}
+          </datalist>
           <div className="offering-slot-grid-scroll">
           {slots.length > 0 && (
             <div
@@ -364,14 +371,14 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     })}
                   </select>
 
-                  <select
-                    value={slot.group || 'All'}
+                  <input
+                    value={slot.group ?? 'All'}
                     onChange={(e) => updateSlot(index, 'group', e.target.value)}
-                    title="Student group that can use this time option"
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
-                  >
-                    {[...new Set(['1', '2', 'All', ...slots.map((item) => String(item.group || 'All'))])].map((group) => <option key={group} value={group}>{group === 'All' ? 'All' : `Group ${group}`}</option>)}
-                  </select>
+                    list={groupListId}
+                    aria-label={`Group for slot ${index + 1}`}
+                    title="Enter a student group or All for a shared slot"
+                    style={{ minWidth: 0, padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  />
 
                   <input type="number" min="1" value={slot.meetingNumber || 1} onChange={(e) => updateSlot(index, 'meetingNumber', e.target.value)} title="Required meeting number for this component" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
                   <input type="number" min="1" value={slot.optionNumber || 1} onChange={(e) => updateSlot(index, 'optionNumber', e.target.value)} title="Alternative time option number for this meeting" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
