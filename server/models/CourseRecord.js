@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 
 export const COURSE_STATUSES = ['passed', 'failed', 'unattended'];
-export const TERMS = ['Winter', 'Spring', 'Summer'];
+// FR55: a transcript year also holds first and second make-up exam results.
+export const TERMS = ['Winter', 'Spring', 'Summer', 'First-Makeup', 'Second-Makeup'];
 
 // One document per student per course attempt. Shared by the mandatory-course
 // candidates (FR61) and the academic history / transcript views (FR54-56).

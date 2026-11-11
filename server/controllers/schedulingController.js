@@ -350,10 +350,15 @@ async function readableSchedule(req, processedOnly = false) {
     ? await Student.findOne({ studentId: req.params.studentId, ...(self ? { _id: req.user.id } : {}) })
     : await Student.findById(req.user.id);
   requireRule(student && (!self || String(student._id) === req.user.id), self ? 'You may view only your own schedule.' : 'Student not found.', self ? 403 : 404);
+  requireRule(role !== 'ADVISOR' || student.type === 'Advising', 'Advisors can view schedules of Advising students only.', 403,
+    'Search for an Advising student, or ask the Coordinator to open this student’s schedule.');
   const record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id });
-  requireRule(record, 'No schedule is available for this term.', 404, 'Choose another term or contact the scheduling office.');
-  requireRule(canViewSchedule(role, student.type, record), 'This schedule is not available for your account yet.', 403,
-    'Students can view a completed review-ready or processed schedule. Ask your advisor about its progress.');
+  requireRule(record, self ? 'No schedule is available for this term.' : `${student.fullName} has no schedule for ${term.name} yet.`, 404,
+    self ? 'Choose another term or contact the scheduling office.' : 'Choose another term, or ask the Coordinator to prepare this student’s schedule.');
+  requireRule(canViewSchedule(role, student.type, record),
+    self ? 'This schedule is not available for your account yet.' : 'Advisors can view schedules of Advising students only.',
+    403, self ? 'Students can view a completed review-ready or processed schedule. Ask your advisor about its progress.'
+      : 'Search for an Advising student, or ask the Coordinator to open this student’s schedule.');
   requireRule(!processedOnly || record.status === 'Processed', 'Only a processed schedule can be printed.', 409);
   if (self) { requireRule(record.courses?.length > 0, 'This assignment needs slot review before it can be displayed.', 409); assertCompleteCourses(record.courses); }
   return { student, term, record, view: scheduleView(student, term, record) };
