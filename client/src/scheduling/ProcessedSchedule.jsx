@@ -15,7 +15,7 @@ export const defaultTermId = (terms, today = new Date().toISOString().slice(0, 1
   return (running || upcoming || latest)?.id || '';
 };
 
-export function ScheduleDetails({ data, chooseCourse = false }) {
+export function ScheduleDetails({ data, chooseCourse = false, staffNotice = false }) {
   const [course, setCourse] = useState('');
   useEffect(() => setCourse(''), [data]);
   const selectedSlots = data.schedule.filter(s => s.courseCode === course);
@@ -26,6 +26,10 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
       <div><small>STATUS</small><b>{data.status}</b></div>
     </div></div>
     {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
+    {staffNotice && data.status !== 'Processed' && <p className="schedule-help" role="status">{!data.complete || data.validationIssues?.length
+      ? 'This draft is not complete, so the student cannot see it yet. Resolve the issues above, then mark it Ready for Student Review.'
+      : data.status === 'Ready for Student Review' ? 'This schedule is ready for the student to review.' : 'This draft is complete but not yet marked Ready for Student Review.'}</p>}
+    {!data.registeredCourses.length && <p className="schedule-help" role="status">No courses or timetable slots have been assigned yet.</p>}
     <div className="directory-panel schedule-block"><h3>Registered courses</h3>
       <div className="student-table-wrap"><table className="student-table schedule-table"><thead><tr><th>Course</th><th>Name</th><th>Credit hours</th></tr></thead>
         <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}
@@ -44,18 +48,18 @@ export function ScheduleDetails({ data, chooseCourse = false }) {
     <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>
   </>;
 }
-function ScheduleReader({ termId, studentId, role, attempt }) {
+export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
   const self = role.endsWith('_STUDENT');
-  const [data, setData] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
+  const [data, setData] = useState(null), [error, setError] = useState(''), [missing, setMissing] = useState(''), [loading, setLoading] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     const controller = new AbortController(); let current = true;
-    setData(null); setError(''); setLoading(true);
+    setData(null); setError(''); setMissing(''); setLoading(true);
     const path = self ? '/my/schedule' : `/student/${encodeURIComponent(studentId)}/weekly-schedule`;
     request(`/scheduling${path}?termId=${encodeURIComponent(termId)}`, { signal: controller.signal })
-      .then(value => { if (current) setData(value); }).catch(e => { if (current && e.name !== 'AbortError') setError(failureText(e)); })
+      .then(value => { if (current) setData(value); }).catch(e => { if (current && e.name !== 'AbortError') (!self && e.status === 404 && /schedule/i.test(e.message) ? setMissing : setError)(failureText(e)); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; controller.abort(); };
   }, [termId, studentId, self, attempt]);
@@ -74,10 +78,11 @@ function ScheduleReader({ termId, studentId, role, attempt }) {
   };
   return <section className={`schedule-page ${data?.status === 'Processed' && self ? 'schedule-printable' : 'print-hide'}`}>
     {loading && <p role="status">Loading schedule…</p>}
-    {error && <p className="api-error print-hide" role="alert">{error}</p>}
+    {error && <p className="api-error print-hide" role="alert"><span>{error}</span>{onRetry && <button type="button" className="subtle-button" onClick={onRetry}>Retry</button>}</p>}
+    {missing && <div className="empty-state print-hide" role="status"><b>No schedule for this term</b><span>{missing}</span></div>}
     {data && <><div className="section-heading"><h3>{self ? 'My schedule' : 'Student schedule'}</h3>
       {self && data.status === 'Processed' && <button className="btn-primary print-hide" onClick={print} disabled={printLoading}>{printLoading ? 'Checking schedule…' : 'Print / Save as PDF'}</button>}</div>
-      <ScheduleDetails data={data} chooseCourse/>
+      <ScheduleDetails data={data} chooseCourse staffNotice={!self}/>
     </>}
   </section>;
 }
