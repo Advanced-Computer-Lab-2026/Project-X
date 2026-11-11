@@ -26,3 +26,11 @@ export const updateMyPreferences = (preferences, signal) => request('/me/prefere
   body: { preferences },
   signal,
 });
+
+// Draft schedule slots (FR75-78). courseCode is the code as stored, for example "MATH 301".
+const schedulePath = (id, courseCode = '') => `/${encodeURIComponent(id)}/schedule${courseCode ? `/courses/${encodeURIComponent(courseCode)}/slots` : ''}`;
+export const getAdvisingSchedule = (id, termId, signal) => request(schedulePath(id), { params: { termId }, signal });
+export const getCourseSlotOptions = (id, termId, courseCode, signal) => request(schedulePath(id, courseCode), { params: { termId }, signal });
+export const assignCourseSlots = (id, termId, courseCode, slotIds) => request(schedulePath(id, courseCode), { method: 'POST', body: { termId, slotIds } });
+export const removeCourseSlot = (id, termId, courseCode, slotId) => request(`${schedulePath(id, courseCode)}/${encodeURIComponent(slotId)}`, { method: 'DELETE', params: { termId } });
+export const changeCourseSlot = (id, termId, courseCode, slotId, newSlotId) => request(`${schedulePath(id, courseCode)}/${encodeURIComponent(slotId)}`, { method: 'PUT', body: { termId, newSlotId } });
