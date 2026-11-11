@@ -16,6 +16,8 @@ const studentScheduleSchema = new mongoose.Schema(
       courseCode: { type: String, required: true },
       courseName: { type: String, required: true },
       creditHours: { type: Number, default: null },
+      // Set by the advising draft flow (Req 63): failed/unattended courses selected as mandatory.
+      mandatory: { type: Boolean, default: false },
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],

@@ -3,7 +3,11 @@ import GraduationDrafts from './GraduationDrafts.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
+import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
 import { getAcademicTerms } from '../api.js';
+import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
+import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
@@ -16,9 +20,11 @@ const tabs = [
   { id: 'history', label: 'Academic history' },          // FR54
   { id: 'transcript', label: 'Transcript' },             // FR55-56
   { id: 'preferences', label: 'Scheduling preferences' }, // FR57-58
+  { id: 'weekly-schedule', label: 'Weekly schedule' },    // FR31 (staff view)
+  { id: 'draft-schedule', label: 'Draft schedule' },      // FR75, FR76, FR78 (Advisor, Coordinator)
 ];
 // An advising student sees their own record (FR54-57), not the advisor overview (FR53, FR61).
-const selfTabs = [...tabs.filter((tab) => tab.id !== 'overview'),
+const selfTabs = [...tabs.filter((tab) => !['overview', 'weekly-schedule', 'draft-schedule'].includes(tab.id)),
   { id: 'scheduling', label: 'Scheduling' },
   { id: 'wallet', label: 'Wallet' },
 ];
@@ -101,7 +107,11 @@ function Transcript({ studentId }) {
              </button>
          </div>
       </div>
-      
+      <div className="transcript-heading" style={{ marginBottom: 15 }}>
+        <div className="eyebrow">OFFICIAL TRANSCRIPT <span className="eyebrow-dot">·</span> {selectedYear}</div>
+        <h3 style={{ margin: '4px 0 0' }}>{data.student?.fullName} <span className="table-muted">{data.student?.studentId}</span></h3>
+      </div>
+
       {sortedTerms.map(([term, termRecords]) => (
           <div className="advisor-panel" style={{ marginBottom: 19, breakInside: 'avoid' }} key={term}>
              <div className="advisor-panel-head">
@@ -186,7 +196,7 @@ function MandatoryCandidates({ studentId }) {
   );
 }
 
-function Overview({ student }) {
+function Overview({ student, termId }) {
   return (
     <>
       <div className="directory-panel">
@@ -227,6 +237,7 @@ function Overview({ student }) {
           </div>
         </div>
       </div>
+      <AdvisingSummaryCard studentId={student._id} termId={termId}/>
       <MandatoryCandidates studentId={student._id}/>
     </>
   );
@@ -299,9 +310,9 @@ function AcademicHistory({ student }) {
                   <tr key={course._id || idx} style={{ cursor: 'default' }}>
                     <td><span className="date-label">{course.courseCode}</span></td>
                     <td><b>{course.courseName}</b></td>
-                    <td>{course.creditHours}</td>
+                    <td>{course.creditHours ?? <span className="table-muted">Not provided</span>}</td>
                     <td>{course.prerequisites?.length ? course.prerequisites.join(', ') : <span className="table-muted">None</span>}</td>
-                    <td><span className="workflow-label"><i/>{course.offeringSeason}</span></td>
+                    <td>{course.offeringSeason ? <span className="workflow-label"><i/>{course.offeringSeason}</span> : <span className="table-muted">Not provided</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -724,16 +735,18 @@ function SchedulingPreferences({ student }) {
   );
 }
 
-function TabContent({ tab, student, self, onPreferencesSaved }) {
+function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
   if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
-  if (tab.id === 'overview') return <Overview student={student}/>;
+  if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
+  if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={self ? 'me' : student._id}/>;
   if (tab.id === 'preferences') return self
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
   if (tab.id === 'wallet' && self) return <Wallet/>;
+  if (tab.id === 'draft-schedule' && !self) return <DraftScheduleBuilder key={student._id} student={student}/>;
 
   return (
     <div className="directory-panel">
@@ -753,11 +766,12 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
-  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...tabs, { id: 'graduation', label: 'Graduation drafts' }] : tabs;
+  const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }] : staffTabs;
   useEffect(() => {
-    if (!self) return;
     let current = true;
-    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); } }).catch(failure => { if (current) setTermsError(failure.message); });
+    getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
     return () => { current = false; };
   }, [self, attempt]);
 
@@ -804,7 +818,7 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
           </div>
           {self && tabId === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
-          <TabContent tab={tab} student={student} self={self} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
         </>
       )}
     </section>

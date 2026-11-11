@@ -116,7 +116,7 @@ const templateFields = body => {
   requireRule(typeof body.name === 'string' && body.name.trim().length > 0 && body.name.length <= 100, 'Enter a group name of 1–100 characters.');
   requireRule(MAJORS.includes(body.major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
   requireRule(Number.isInteger(body.semester) && body.semester >= 1 && body.semester <= 12, 'Choose a semester from 1 to 12.');
-  requireRule(typeof body.groupNumber === 'string' && body.groupNumber.trim().length > 0 && body.groupNumber.length <= 30, 'Enter a group number of 1–30 characters.');
+  requireRule(typeof body.groupNumber === 'string' && ['1', '2'].includes(body.groupNumber.trim()), 'Choose student group 1 or 2.');
   requireRule(body.description === undefined || typeof body.description === 'string', 'Description must be text.');
   requireRule(body.published === undefined || typeof body.published === 'boolean', 'Publication must be true or false.');
   return { name: body.name.trim(), description: body.description || '', major: body.major, semester: body.semester, groupNumber: body.groupNumber.trim(), published: body.published === true };
@@ -350,13 +350,37 @@ async function readableSchedule(req, processedOnly = false) {
     ? await Student.findOne({ studentId: req.params.studentId, ...(self ? { _id: req.user.id } : {}) })
     : await Student.findById(req.user.id);
   requireRule(student && (!self || String(student._id) === req.user.id), self ? 'You may view only your own schedule.' : 'Student not found.', self ? 403 : 404);
+  requireRule(role !== 'ADVISOR' || student.type === 'Advising', 'Advisors can view schedules of Advising students only.', 403,
+    'Search for an Advising student, or ask the Coordinator to open this student’s schedule.');
   const record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id });
-  requireRule(record, 'No schedule is available for this term.', 404, 'Choose another term or contact the scheduling office.');
-  requireRule(canViewSchedule(role, student.type, record), 'This schedule is not available for your account yet.', 403,
-    'Students can view a completed review-ready or processed schedule. Ask your advisor about its progress.');
+  requireRule(record, self ? 'No schedule is available for this term.' : `${student.fullName} has no schedule for ${term.name} yet.`, 404,
+    self ? 'Choose another term or contact the scheduling office.' : 'Choose another term, or ask the Coordinator to prepare this student’s schedule.');
+  requireRule(canViewSchedule(role, student.type, record),
+    self ? 'This schedule is not available for your account yet.' : 'Advisors can view schedules of Advising students only.',
+    403, self ? 'Students can view a completed review-ready or processed schedule. Ask your advisor about its progress.'
+      : 'Search for an Advising student, or ask the Coordinator to open this student’s schedule.');
   requireRule(!processedOnly || record.status === 'Processed', 'Only a processed schedule can be printed.', 409);
   if (self) { requireRule(record.courses?.length > 0, 'This assignment needs slot review before it can be displayed.', 409); assertCompleteCourses(record.courses); }
-  return { student, term, record, view: scheduleView(student, term, record) };
+  const plainRecord = record.toObject ? record.toObject() : record;
+  const missingCreditCodes = (plainRecord.courses || [])
+    .filter(course => !(Number(course.creditHours) > 0))
+    .flatMap(course => [String(course.courseCode || ''), String(course.courseCode || '').replace(/\s+/g, '')])
+    .filter(Boolean);
+  const catalogCourses = missingCreditCodes.length
+    ? await Course.find({ code: { $in: [...new Set(missingCreditCodes.map(code => code.toUpperCase()))] } })
+      .select('code creditHours contactHours').lean()
+    : [];
+  const normalizeCode = code => String(code || '').replace(/\s+/g, '').toUpperCase();
+  const catalogByCode = new Map(catalogCourses.map(course => [normalizeCode(course.code), course]));
+  const coursesWithWorkbookCredits = (plainRecord.courses || []).map(course => {
+    if (Number(course.creditHours) > 0) return course;
+    const catalog = catalogByCode.get(normalizeCode(course.courseCode));
+    const catalogCredits = Number(catalog?.creditHours), workbookTotalHours = Number(catalog?.contactHours?.total);
+    return { ...course, creditHours: Number.isFinite(catalogCredits) && catalogCredits > 0 ? catalogCredits
+      : Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null };
+  });
+  const viewRecord = { ...plainRecord, courses: coursesWithWorkbookCredits };
+  return { student, term, record, view: scheduleView(student, term, viewRecord) };
 }
 export const getStudentWeeklySchedule = handler(async (req, res) => res.json({ success: true, data: (await readableSchedule(req)).view }));
 export const getMySchedule = getStudentWeeklySchedule;

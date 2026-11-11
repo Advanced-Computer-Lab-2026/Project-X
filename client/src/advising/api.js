@@ -26,3 +26,27 @@ export const updateMyPreferences = (preferences, signal) => request('/me/prefere
   body: { preferences },
   signal,
 });
+
+// Draft schedule slots (FR75-78). courseCode is the code as stored, for example "MATH 301".
+const schedulePath = (id, courseCode = '') => `/${encodeURIComponent(id)}/schedule${courseCode ? `/courses/${encodeURIComponent(courseCode)}/slots` : ''}`;
+export const getAdvisingSchedule = (id, termId, signal) => request(schedulePath(id), { params: { termId }, signal });
+export const getCourseSlotOptions = (id, termId, courseCode, signal) => request(schedulePath(id, courseCode), { params: { termId }, signal });
+export const assignCourseSlots = (id, termId, courseCode, slotIds) => request(schedulePath(id, courseCode), { method: 'POST', body: { termId, slotIds } });
+export const removeCourseSlot = (id, termId, courseCode, slotId) => request(`${schedulePath(id, courseCode)}/${encodeURIComponent(slotId)}`, { method: 'DELETE', params: { termId } });
+export const changeCourseSlot = (id, termId, courseCode, slotId, newSlotId) => request(`${schedulePath(id, courseCode)}/${encodeURIComponent(slotId)}`, { method: 'PUT', body: { termId, newSlotId } });
+
+// Course planning for the draft schedule (Reqs 59, 62, 63, 70-74, 79). academicTermId is always required.
+const planRequest = (id, path, { termId, method = 'GET', body, signal } = {}) => {
+  const base = `/advising-schedules/${encodeURIComponent(id)}${path}`;
+  if (method === 'GET' || method === 'DELETE') return apiRequest(`${base}?academicTermId=${encodeURIComponent(termId)}`, { method, signal });
+  return apiRequest(base, { method, body: { academicTermId: termId, ...body }, signal });
+};
+export const getAdvisingSummary = (id, termId, signal) => planRequest(id, '/summary', { termId, signal });
+export const getDraft = (id, termId, signal) => planRequest(id, '/draft', { termId, signal });
+export const createDraft = (id, termId) => planRequest(id, '/draft', { termId, method: 'POST' });
+export const saveDraft = (id, termId) => planRequest(id, '/draft', { termId, method: 'PATCH' });
+export const addMandatoryCourses = (id, termId, courseCodes) => planRequest(id, '/draft/mandatory', { termId, method: 'PUT', body: { courseCodes } });
+export const getEligibleCourses = (id, termId, signal) => planRequest(id, '/eligible-courses', { termId, signal });
+export const addDraftCourse = (id, termId, courseCode) => planRequest(id, '/draft/courses', { termId, method: 'POST', body: { courseCode } });
+export const removeDraftCourse = (id, termId, courseCode) => planRequest(id, `/draft/courses/${encodeURIComponent(courseCode)}`, { termId, method: 'DELETE' });
+export const getDraftValidation = (id, termId, signal) => planRequest(id, '/draft/validation', { termId, signal });

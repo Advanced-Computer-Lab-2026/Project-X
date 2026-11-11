@@ -21,6 +21,15 @@ export function assertNoClashes(slots) {
       `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`);
   }
 }
+// Credit hours of a course: explicit creditHours > 0, else the workbook's total contact hours > 0, else null.
+// The provided curriculum workbook has a Total Hours column and no separate
+// credit-hours column; the curriculum import maps that total into creditHours.
+export const resolveCreditHours = (course) => {
+  const explicitCredits = Number(course?.creditHours);
+  const workbookTotalHours = Number(course?.contactHours?.total);
+  return Number.isFinite(explicitCredits) && explicitCredits > 0 ? explicitCredits
+    : Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null;
+};
 // A schedule selects one time option for each required weekly meeting.
 export function selectCourseSlots(offering, slotIds, major, semester, groupNumber = '') {
   requireRule(offering.course && offering.status === 'Open', 'Use an open published course offering.');
@@ -52,7 +61,8 @@ export function selectCourseSlots(offering, slotIds, major, semester, groupNumbe
       `Select one distinct ${type} time option for each numbered meeting of ${offering.course.code}.`);
     }
   }
-  return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours: offering.course.creditHours,
+  const creditHours = resolveCreditHours(offering.course);
+  return { offeringId: offering._id, courseCode: offering.course.code, courseName: offering.course.name, creditHours,
     slots: selected.map(slot => ({ slotId: slot._id, type: slot.type, group: slot.group, day: slot.day, period: slot.period,
       meetingNumber: slot.meetingNumber, startTime: slot.startTime, endTime: slot.endTime, location: slot.location })) };
 }
@@ -64,7 +74,7 @@ export function assertCompleteCourses(courses) {
     requireRule(new Set(course.slots.map(slot => `${slot.type}:${slot.meetingNumber ?? 1}`)).size === course.slots.length,
       `Choose only one slot and room for each component of ${course.courseCode}.`);
   }
-  assertNoClashes(courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
+  assertNoClashes(courses.flatMap(c => (c.slots || []).map(s => ({ ...(s.toObject ? s.toObject() : s), courseCode: c.courseCode }))));
 }
 export function canViewSchedule(role, studentType, record) {
   if (role === 'NORMAL_STUDENT') return studentType === 'Normal' && record.status === 'Processed' && record.complete && !record.validationIssues?.length;
@@ -80,7 +90,7 @@ export const sameSubjects = (a, b) => {
 export function scheduleView(student, term, record) {
   const courses = record.courses || [];
   const creditHoursKnown = courses.every(course => Number.isFinite(Number(course.creditHours)) && Number(course.creditHours) > 0);
-  const schedule = courses.flatMap(c => c.slots.map(s => ({ ...(s.toObject ? s.toObject() : s), offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName })));
+  const schedule = courses.flatMap(c => (c.slots || []).map(s => ({ ...(s.toObject ? s.toObject() : s), offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName })));
   schedule.sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
   return { student: { studentId: student.studentId, fullName: student.fullName, major: student.major, semester: student.semester },
     academicTerm: { termId: term._id, name: term.name }, status: record.status, complete: record.complete,

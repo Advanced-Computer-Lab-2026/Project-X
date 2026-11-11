@@ -23,6 +23,19 @@ const MAX_PREFERENCES = 20;
 const MAX_PREFERENCE_LENGTH = 200;
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCase();
+const curriculumCreditHours = (course, catalogCourse) => {
+    const explicitCredits = Number(course?.creditHours ?? catalogCourse?.creditHours);
+    if (Number.isFinite(explicitCredits) && explicitCredits > 0) return explicitCredits;
+    const workbookTotalHours = Number(catalogCourse?.contactHours?.total ?? course?.contactHours?.total);
+    return Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null;
+};
+const loadCourseCreditLookup = async (codes) => {
+    const searchCodes = [...new Set(codes.flatMap(code => [String(code || ''), normalizeCode(code)]).filter(Boolean).map(code => code.toUpperCase()))];
+    if (!searchCodes.length) return new Map();
+    const courses = await Course.find({ code: { $in: searchCodes } }).select('code creditHours contactHours').lean();
+    return new Map(courses.map(course => [normalizeCode(course.code), course]));
+};
 
 // Same error shape as the rest of the API, so the client can show the hint.
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
@@ -35,7 +48,7 @@ const serverError = (res, error, action) => {
 };
 
 // Accepts the MongoDB _id, the student ID (for example 64-12345), or the GUC email.
-const findAdvisingStudent = async (idParam, normalStudent = false) => {
+export const findAdvisingStudent = async (idParam, normalStudent = false) => {
     const id = String(idParam).trim();
     let filter;
     if (STUDENT_ID_FORMAT.test(id)) filter = { studentId: id };
@@ -83,14 +96,18 @@ export const fetchCurrentCourses = async (studentId, studentView = false, studen
     if (!schedule) return [];
     if (studentView && (!schedule.complete || schedule.validationIssues?.length || !['Ready for Student Review', 'Processed'].includes(schedule.status))) return [];
     if (studentView && studentType === 'Normal' && schedule.status !== 'Processed') return [];
-    if (schedule.courses?.length) return schedule.courses.map(course => ({
-        _id: course.offeringId,
-        courseCode: course.courseCode,
-        courseName: course.courseName,
-        creditHours: course.creditHours,
-        academicTerm: schedule.academicTerm,
-        slots: course.slots || [],
-    })).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    if (schedule.courses?.length) {
+        const missingCredits = schedule.courses.filter(course => !(Number(course.creditHours) > 0));
+        const catalogByCode = await loadCourseCreditLookup(missingCredits.map(course => course.courseCode));
+        return schedule.courses.map(course => ({
+            _id: course.offeringId,
+            courseCode: course.courseCode,
+            courseName: course.courseName,
+            creditHours: curriculumCreditHours(course, catalogByCode.get(normalizeCode(course.courseCode))),
+            academicTerm: schedule.academicTerm,
+            slots: course.slots || [],
+        })).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    }
     if (!schedule.template) return [];
 
     // 1. Check the join model (ScheduleTemplateOffering) for linked CourseOfferings
@@ -131,7 +148,7 @@ export const fetchCurrentCourses = async (studentId, studentView = false, studen
     if (directCourseIds.size === 0) return [];
 
     const courses = await Course.find({ _id: { $in: [...directCourseIds] } })
-        .select('code name creditHours')
+        .select('code name creditHours contactHours')
         .sort({ code: 1 })
         .lean();
 
@@ -139,14 +156,25 @@ export const fetchCurrentCourses = async (studentId, studentView = false, studen
         _id: course._id,
         courseCode: course.code,
         courseName: course.name,
-        creditHours: course.creditHours,
+        creditHours: curriculumCreditHours(course, course),
         academicTerm: schedule.academicTerm,
         slots: schedule.assignedSlots?.get(String(course._id)) || [],
     }));
 };
 
 // Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
+// Normalizes course codes (e.g. "CSEN 702" -> "CSEN702") so CourseRecord and Course always match
+// Attaches FR-54 academic history (completedHours and courseRecord) onto a lean student object.
 // Attaches FR-54 academic history and FR-57 available tutorial groups onto a lean student object.
+// GUC curriculum semesters alternate: odd semesters run in Winter, even ones in Spring.
+// Used only when the catalogue has no explicit offeringSeason for the course.
+export const placementSeason = (course, major) => {
+    const placement = (course.curriculumPlacements || []).find((p) => p.scope === major)
+        || (course.curriculumPlacements || []).find((p) => p.scope === 'Common');
+    if (!placement?.semester) return null;
+    return placement.semester % 2 === 1 ? 'Winter' : 'Spring';
+};
+
 export const attachAcademicHistory = async (student, studentView = false, termId = '') => {
     const [academicRecords, currentCourses, catalogCourses, offerings] = await Promise.all([
         CourseRecord.find({
@@ -161,7 +189,8 @@ export const attachAcademicHistory = async (student, studentView = false, termId
 
     const completedCourses = academicRecords.filter(course => course.status === 'passed');
     const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
-    const remaining = remainingCoursesForStudent(student, catalogCourses, academicRecords, currentCourses);
+    const remaining = remainingCoursesForStudent(student, catalogCourses, academicRecords, currentCourses)
+        .map(course => ({ ...course, offeringSeason: course.offeringSeason || placementSeason(catalogCourses.find(item => normalizeCode(item.code) === normalizeCode(course.courseCode)) || {}, student.major) }));
 
     // Extract distinct tutorial/lab groups from open course offerings
     const groupSet = new Set();
