@@ -36,6 +36,10 @@ async function call(fn, req={}) {
 function reads(s=student(), r=record()) {
   mock.method(AcademicTerm,'findById',()=>query(term));mock.method(Student,'findById',()=>query(s));mock.method(Student,'findOne',()=>query(s));mock.method(StudentSchedule,'findOne',()=>query(r));
 }
+function swapDestinationReads(s = student(), r = record()) {
+  reads(s, r);
+  mock.method(ScheduleTemplate, 'findById', () => query(template()));
+}
 async function withHttp(work) {
   const app=express();app.use(express.json());app.use('/api/scheduling',router);app.use(errorHandler);
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');
@@ -51,6 +55,21 @@ test('all scheduling routes require authentication; only Coordinator may mutate'
       for(role of ['COORDINATOR','ADMINISTRATOR','ADVISOR','NORMAL_STUDENT','ADVISING_STUDENT'])assert.equal((await send(method,path,role)).status,role==='COORDINATOR'?400:403);
     }
     assert.equal((await send('GET','/my/schedule','COORDINATOR')).status,403);
+  });
+});
+test('only Normal students can access whole-schedule swap routes', async () => {
+  let role;
+  const account = () => query({ ...student(), role, email: role.endsWith('_STUDENT') ? 'test@student.guc.edu.eg' : 'test@guc.edu.eg' });
+  mock.method(User, 'findById', account);
+  mock.method(Student, 'findById', account);
+  await withHttp(async send => {
+    for (const [method, route] of [['POST', '/my/swap-requests'], ['GET', '/my/swap-requests?termId=invalid'],
+      ['GET', '/my/open-swap-requests'], ['POST', '/my/swap-requests/invalid/withdraw'], ['POST', '/my/open-swap-requests/invalid/complete']]) {
+      assert.equal((await send(method, route)).status, 401);
+      for (role of ['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR', 'ADVISING_STUDENT', 'NORMAL_STUDENT']) {
+        assert.equal((await send(method, route, role)).status, role === 'NORMAL_STUDENT' ? 400 : 403);
+      }
+    }
   });
 });
 test('HTTP own schedule works with token revocation dependency stubbed',async()=>{
@@ -155,13 +174,13 @@ test('same-group reassignment does not double-count seats',async()=>{
   assert.equal((await call(controller.reassignStudent,{body:assignment})).status,200);assert.equal(o.enrolledCount,1);assert.equal(o.scheduleSlots[0].enrolledCount,1);
 });
 test('swap destinations include full selected timetables and exclude mismatched subjects',async()=>{
-  reads();mock.method(ScheduleTemplate,'find',()=>query([{...template(),_id:id(30),groupNumber:'1'},{...template(),_id:id(31)}]));
+  swapDestinationReads();mock.method(ScheduleTemplate,'find',()=>query([{...template(),_id:id(30),groupNumber:'1'},{...template(),_id:id(31)}]));
   mock.method(ScheduleTemplateOffering,'find',()=>query([{template:id(30),courseOffering:OFFERING,slotIds:[SLOT]},{template:id(31),courseOffering:id(40),slotIds:[SLOT]}]));
   mock.method(CourseOffering,'find',()=>query([offering(),{...offering(),_id:id(40),course:{code:'OTHER',name:'Other',creditHours:3}}]));
   const r=await call(controller.getSwapDestinationGroups);assert.equal(r.status,200);assert.equal(r.body.data.count,1);assert.equal(r.body.data.eligibleDestinationGroups[0].schedule.length,1);
 });
 test('swap destinations use a fixed number of queries however many groups the term has',async()=>{
-  reads();const many=Array.from({length:60},(_,n)=>({...template(),_id:id(100+n),groupNumber:'1'}));
+  swapDestinationReads();const many=Array.from({length:60},(_,n)=>({...template(),_id:id(100+n),groupNumber:'1'}));
   const templates=mock.method(ScheduleTemplate,'find',()=>query(many));
   const selections=mock.method(ScheduleTemplateOffering,'find',()=>query(many.map(t=>({template:t._id,courseOffering:OFFERING,slotIds:[SLOT]}))));
   const offerings=mock.method(CourseOffering,'find',()=>query([offering()]));const single=mock.method(CourseOffering,'findById',()=>query(offering()));
@@ -170,7 +189,7 @@ test('swap destinations use a fixed number of queries however many groups the te
   assert.equal(selections.mock.calls[0].arguments[0].template.$in.length,60);assert.deepEqual(offerings.mock.calls[0].arguments[0]._id.$in,[OFFERING]);
 });
 test('swap destinations follow FR34: same term, exact subjects, any major, never the current group',async()=>{
-  reads();const other=id(41),otherSlot=id(42);
+  swapDestinationReads();const other=id(41),otherSlot=id(42);
   const found=mock.method(ScheduleTemplate,'find',()=>query([
     {...template(),_id:TEMPLATE},                                   // the student's current group
     {...template(),_id:id(50),groupNumber:'1'},                     // same subjects, same major
@@ -199,13 +218,13 @@ test('unexpected database errors return generic messages without stack traces',a
 test('FR34 returns complete exact-subject schedules and excludes extra, missing, draft and other-term groups', async () => {
   const makeOffering = (n, code) => ({ ...offering(), _id: id(400 + n), eligibleMajors: [],
     course: { code, name: code, creditHours: 4, contactHours: { lecture: 2, tutorial: 2, lab: 2 } },
-    scheduleSlots: ['Lecture', 'Tutorial', 'Lab'].map((type, index) => ({ _id: id(500 + n * 3 + index), type, group: 'legacy',
+    scheduleSlots: ['Lecture', 'Tutorial', 'Lab'].map((type, index) => ({ _id: id(500 + n * 3 + index), type, group: 'All',
       day: ['Sunday', 'Monday', 'Tuesday'][index], period: n + 1, startTime: ['08:15', '10:00', '11:45'][n],
       endTime: ['09:45', '11:30', '13:15'][n], location: `Room ${n}-${index}`, capacity: 1, enrolledCount: 1 })) });
   const offerings = [makeOffering(0, 'CSEN701'), makeOffering(1, 'MATH701'), makeOffering(2, 'EXTRA701')];
   const snapshots = offerings.slice(0, 2).map(o => ({ offeringId: o._id, courseCode: o.course.code, courseName: o.course.name, creditHours: 4,
     slots: o.scheduleSlots.map(s => ({ ...s, slotId: s._id })) }));
-  reads(student(), { ...record(), courses: snapshots });
+  swapDestinationReads(student(), { ...record(), courses: snapshots });
   const group = n => ({ ...template(), _id: id(300 + n), name: `Destination ${n}`, groupNumber: String(n) });
   const templates = [template(), group(2), { ...group(3), major: 'DMET' }, group(4), group(5), group(6),
     { ...group(7), published: false }, { ...group(8), academicTerm: id(999) }];
@@ -233,10 +252,12 @@ test('FR34 returns complete exact-subject schedules and excludes extra, missing,
 });
 
 test('Normal Student reaches their own FR34 endpoint through authenticated HTTP', async () => {
-  reads({ ...student(), role: 'NORMAL_STUDENT', email: 'test@student.guc.edu.eg' });
+  swapDestinationReads({ ...student(), role: 'NORMAL_STUDENT', email: 'test@student.guc.edu.eg' });
   mock.method(ScheduleTemplate, 'find', () => query([{ ...template(), _id: id(30), groupNumber: '2' }]));
   mock.method(ScheduleTemplateOffering, 'find', () => query([{ template: id(30), courseOffering: OFFERING, slotIds: [SLOT] }]));
-  mock.method(CourseOffering, 'find', () => query([offering()]));
+  const sharedOffering = offering();
+  sharedOffering.scheduleSlots[0].group = 'All';
+  mock.method(CourseOffering, 'find', () => query([sharedOffering]));
   await withHttp(async send => {
     assert.equal((await send('GET', `/my/swap-destinations?termId=${TERM}`)).status, 401);
     const response = await send('GET', `/my/swap-destinations?termId=${TERM}`, 'NORMAL_STUDENT');

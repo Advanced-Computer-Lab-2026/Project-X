@@ -83,15 +83,18 @@ export const sameSubjects = (a, b) => {
   const x = codes(a), y = codes(b);
   return x.size > 0 && x.size === y.size && [...x].every(code => y.has(code));
 };
-export function scheduleView(student, term, record) {
-  const courses = record.courses || [];
+export function scheduleCourseView(courses = []) {
   const creditHoursKnown = courses.every(course => Number.isFinite(Number(course.creditHours)) && Number(course.creditHours) > 0);
   const schedule = courses.flatMap(c => (c.slots || []).map(s => ({ ...(s.toObject ? s.toObject() : s), offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName })));
   schedule.sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime)));
+  return { registeredCourses: courses.map(c => ({ courseCode: c.courseCode, courseName: c.courseName, creditHours: Number.isFinite(Number(c.creditHours)) && Number(c.creditHours) > 0 ? Number(c.creditHours) : null })),
+    totalCreditHours: creditHoursKnown ? courses.reduce((sum, c) => sum + Number(c.creditHours), 0) : null, creditHoursKnown, schedule,
+    daysOff: DAYS.filter(day => !schedule.some(s => s.day === day)) };
+}
+
+export function scheduleView(student, term, record) {
   return { student: { studentId: student.studentId, fullName: student.fullName, major: student.major, semester: student.semester },
     academicTerm: { termId: term._id, name: term.name }, status: record.status, complete: record.complete,
     group: { templateId: record.template, name: record.groupNumber || 'Individual schedule' },
-    registeredCourses: courses.map(c => ({ courseCode: c.courseCode, courseName: c.courseName, creditHours: Number.isFinite(Number(c.creditHours)) && Number(c.creditHours) > 0 ? Number(c.creditHours) : null })),
-    totalCreditHours: creditHoursKnown ? courses.reduce((sum, c) => sum + Number(c.creditHours), 0) : null, creditHoursKnown, schedule,
-    daysOff: DAYS.filter(day => !schedule.some(s => s.day === day)), validationIssues: record.validationIssues || [] };
+    ...scheduleCourseView(record.courses), validationIssues: record.validationIssues || [] };
 }

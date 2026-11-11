@@ -206,7 +206,7 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
             _id: course._id,
             courseCode: course.code,
             courseName: course.name,
-            creditHours: course.creditHours,
+            creditHours: curriculumCreditHours(course),
             prerequisites: course.prerequisites,
             offeringSeason: course.offeringSeason || placementSeason(course, student.major),
         }))

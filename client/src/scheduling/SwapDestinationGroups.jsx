@@ -5,88 +5,83 @@ import WeeklyCalendar from './WeeklyCalendar.jsx';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 const groupLabel = group => `Group ${group?.groupNumber || '—'}${group?.name ? ` · ${group.name}` : ''}`;
 
-function SchedulePreview({ schedule }) {
-  if (!schedule) return null;
-  return <>
-    <WeeklyCalendar slots={schedule.schedule || []}/>
-    <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table">
-      <thead><tr><th>COURSE</th><th>COMPONENT</th><th>DAY</th><th>TIME</th><th>ROOM</th></tr></thead>
-      <tbody>{(schedule.schedule || []).map((slot, index) => <tr key={`${slot.slotId}-${index}`}>
-        <td>{slot.courseCode}</td><td>{slot.type}{slot.meetingNumber ? ` · Meeting ${slot.meetingNumber}` : ''}</td>
-        <td>{slot.day}</td><td>{slot.startTime}–{slot.endTime}</td><td>{slot.location}</td>
-      </tr>)}</tbody>
-    </table></div>
-  </>;
-}
-
 function SwapRequestSections({ termId, refreshKey, onChanged }) {
-  const [incoming, setIncoming] = useState([]), [mine, setMine] = useState([]);
-  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [busyId, setBusyId] = useState('');
+  const [incoming, setIncoming] = useState({ loading: true }), [mine, setMine] = useState({ loading: true });
+  const [attempt, setAttempt] = useState(0);
+  const [actionError, setActionError] = useState(''), [actionMessage, setActionMessage] = useState('');
+  const [busyId, setBusyId] = useState('');
   const [expandedId, setExpandedId] = useState('');
 
   useEffect(() => {
-    let current = true; const controller = new AbortController();
-    setLoading(true); setError('');
+    const controller = new AbortController();
     const query = `?termId=${encodeURIComponent(termId)}`;
-    Promise.all([
-      request(`/scheduling/my/open-swap-requests${query}`, { signal: controller.signal }),
-      request(`/scheduling/my/swap-requests${query}`, { signal: controller.signal }),
-    ]).then(([available, submitted]) => {
-      if (!current) return;
-      setIncoming(available.requests || []); setMine(Array.isArray(submitted) ? submitted : []);
-    }).catch(failure => { if (current && failure.name !== 'AbortError') setError(failureText(failure)); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; controller.abort(); };
-  }, [termId, refreshKey]);
+    const load = (path, setState, itemsFromResponse) => {
+      setState({ loading: true });
+      request(`/scheduling/my/${path}${query}`, { signal: controller.signal })
+        .then(result => { if (!controller.signal.aborted) setState({ items: itemsFromResponse(result) }); })
+        .catch(failure => { if (!controller.signal.aborted) setState({ error: failureText(failure) }); });
+    };
+    load('open-swap-requests', setIncoming, result => result.requests);
+    load('swap-requests', setMine, result => result);
+    return () => controller.abort();
+  }, [termId, refreshKey, attempt]);
 
   const act = async (requestId, action) => {
-    setBusyId(requestId); setError('');
+    setBusyId(requestId); setActionError(''); setActionMessage('');
     try {
       const path = action === 'complete'
         ? `/scheduling/my/open-swap-requests/${encodeURIComponent(requestId)}/complete`
         : `/scheduling/my/swap-requests/${encodeURIComponent(requestId)}/withdraw`;
       await request(path, { method: 'POST', body: action === 'complete' ? { termId } : {} });
-      onChanged();
-    } catch (failure) { setError(failureText(failure)); }
+      setActionMessage(action === 'complete' ? 'Whole-schedule swap completed.' : 'Swap request withdrawn.');
+      onChanged(action);
+    } catch (failure) {
+      setActionError(failureText(failure));
+      if (failure.status === 409 || failure.status === 404) setAttempt(value => value + 1);
+    }
     finally { setBusyId(''); }
   };
 
   return <>
+    {actionMessage && <p className="schedule-success" role="status">{actionMessage}</p>}
+    {actionError && <p className="api-error" role="alert">{actionError}</p>}
     <section className="directory-panel schedule-block" aria-labelledby="incoming-swaps-title">
       <div className="section-heading"><div><h3 id="incoming-swaps-title">Requests you can complete</h3>
         <p className="schedule-help">Eligible requests hide the other student’s identity. Completing one exchanges both students’ whole schedules.</p></div>
-        {!loading && <span className="member-count">{incoming.length} OPEN</span>}</div>
-      {loading && <p role="status">Loading swap requests…</p>}
-      {!loading && !incoming.length && <p role="status">No open requests are currently eligible for your group.</p>}
-      {incoming.map(item => <article className="swap-request-card" key={item.requestId}>
+        {incoming.items && <span className="member-count">{incoming.items.length} OPEN</span>}</div>
+      {incoming.loading && <p role="status">Loading eligible requests…</p>}
+      {incoming.error && <p className="api-error" role="alert">{incoming.error} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>}
+      {incoming.items?.length === 0 && <p role="status">No open requests are currently eligible for your group.</p>}
+      {incoming.items?.map(item => <article className="swap-request-card" key={item.requestId}>
         <div className="section-heading"><div><b>Anonymous student · {groupLabel(item.currentGroup)}</b>
           <p className="schedule-help">Wants: {(item.desiredGroups || []).map(group => groupLabel(group)).join(' or ')}</p></div>
-          <button type="button" className="btn-primary" disabled={busyId === item.requestId}
+          <button type="button" className="btn-primary" disabled={Boolean(busyId)}
             onClick={() => act(item.requestId, 'complete')}>{busyId === item.requestId ? 'Completing…' : 'Complete whole-schedule swap'}</button></div>
-        <SchedulePreview schedule={item.currentSchedule}/>
+        <WeeklyCalendar slots={item.currentSchedule?.schedule}/>
       </article>)}
     </section>
 
     <section className="directory-panel schedule-block" aria-labelledby="my-swaps-title">
       <div className="section-heading"><div><h3 id="my-swaps-title">My swap requests</h3>
         <p className="schedule-help">Review the group options and saved schedule for each request.</p></div></div>
-      {!loading && !mine.length && <p role="status">You have not submitted a swap request for this term.</p>}
-      {mine.map(item => <article className="swap-request-card" key={item.requestId}>
-        <div className="section-heading"><div><b>{groupLabel(item.currentGroup)}</b>
+      {mine.loading && <p role="status">Loading your swap history…</p>}
+      {mine.error && <p className="api-error" role="alert">{mine.error} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>}
+      {mine.items?.length === 0 && <p role="status">You have no swap requests for this term.</p>}
+      {mine.items?.map(item => <article className="swap-request-card" key={item.requestId}>
+        <div className="section-heading"><div><b>{item.submittedByViewer ? 'Submitted by you' : 'Completed by you'} · {groupLabel(item.currentGroup)}</b>
           <p className="schedule-help">Wants: {(item.desiredGroups || []).map(group => groupLabel(group)).join(' or ')}</p>
-          {item.completedByGroup && <p className="schedule-help">Completed with: {groupLabel(item.completedByGroup)}</p>}
+          {item.completedByGroup && <p className="schedule-help">Swapped into {groupLabel(item.submittedByViewer ? item.completedByGroup : item.currentGroup)}</p>}
           <span className={`workflow-label ${item.status === 'Open' ? 'gold' : item.status === 'Completed' ? 'green' : 'gray'}`}><i/>{item.status}</span>
         </div><div className="swap-request-actions">
           <button type="button" className="subtle-button" aria-expanded={expandedId === item.requestId}
             onClick={() => setExpandedId(expandedId === item.requestId ? '' : item.requestId)}>
             {expandedId === item.requestId ? 'Hide saved schedule' : 'View saved schedule'}</button>
-          {item.status === 'Open' && <button type="button" className="subtle-button" disabled={busyId === item.requestId}
+          {item.submittedByViewer && item.status === 'Open' && <button type="button" className="subtle-button" disabled={Boolean(busyId)}
             onClick={() => act(item.requestId, 'withdraw')}>{busyId === item.requestId ? 'Withdrawing…' : 'Withdraw request'}</button>}
         </div></div>
-        {expandedId === item.requestId && <SchedulePreview schedule={item.currentSchedule}/>}
+        {expandedId === item.requestId && <WeeklyCalendar slots={item.currentSchedule?.schedule}/>}
       </article>)}
     </section>
-    {error && <p className="api-error" role="alert">{error}</p>}
   </>;
 }
 
@@ -121,7 +116,11 @@ export default function SwapDestinationGroups({ termId }) {
     finally { setSubmitting(false); }
   };
 
-  const refreshAfterAction = () => { setAttempt(value => value + 1); setRequestRefresh(value => value + 1); };
+  const refreshAfterAction = action => {
+    if (action === 'complete') setAttempt(value => value + 1);
+    setRequestMessage(''); setRequestError('');
+    setRequestRefresh(value => value + 1);
+  };
   return <section className="schedule-page schedule-destinations print-hide" aria-labelledby="swap-groups-title">
     <div className="section-heading"><div><h3 id="swap-groups-title">Whole-schedule swaps</h3>
       <p className="schedule-help">Choose eligible groups to request. The system saves your current processed schedule automatically.</p></div>
@@ -134,7 +133,7 @@ export default function SwapDestinationGroups({ termId }) {
       <p className="schedule-help">Registered subjects: {(data.registeredCourseCodes || []).join(', ')}</p>
       {data.currentSchedule && <section className="directory-panel schedule-block" aria-label="Your saved current schedule">
         <h3>Your current processed schedule</h3><p className="schedule-help">This group and schedule are read-only and will be copied into the request.</p>
-        <SchedulePreview schedule={{ schedule: data.currentSchedule.schedule }}/>
+        <WeeklyCalendar slots={data.currentSchedule.schedule}/>
       </section>}
       {!groups.length ? <p role="status">No other published group in this term has exactly your registered subjects and a complete timetable.</p> : <>
         <div className="directory-panel schedule-block">
@@ -162,10 +161,10 @@ export default function SwapDestinationGroups({ termId }) {
         {selected && <section aria-label={`Group ${selected.groupNumber} complete weekly schedule`}>
           <div className="section-heading"><h3>{groupLabel(selected)}</h3>
             <button className="subtle-button" onClick={() => setSelectedId('')}>Close schedule</button></div>
-          <SchedulePreview schedule={{ schedule: selected.schedule }}/>
+          <WeeklyCalendar slots={selected.schedule}/>
         </section>}
       </>}
-      <SwapRequestSections key={`${termId}:${requestRefresh}`} termId={termId} refreshKey={requestRefresh} onChanged={refreshAfterAction}/>
     </>}
+    <SwapRequestSections termId={termId} refreshKey={requestRefresh} onChanged={refreshAfterAction}/>
   </section>;
 }

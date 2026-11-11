@@ -49,6 +49,7 @@ scheduleSwapRequestSchema.index({ requester: 1 }, {
 });
 scheduleSwapRequestSchema.index({ academicTerm: 1, status: 1, createdAt: -1 });
 scheduleSwapRequestSchema.index({ requester: 1, createdAt: -1 });
+scheduleSwapRequestSchema.index({ completedBy: 1, academicTerm: 1 }, { partialFilterExpression: { status: 'Completed' } });
 
 export default mongoose.models.ScheduleSwapRequest
   || mongoose.model('ScheduleSwapRequest', scheduleSwapRequestSchema);

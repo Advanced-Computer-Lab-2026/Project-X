@@ -393,18 +393,15 @@ export const getCourseDetails = handler(async (req, res) => {
   const course = record.courses.find(c => c.courseCode.toUpperCase() === String(req.params.courseCode).toUpperCase());
   requireRule(course, 'This course is not registered in your schedule.', 404); res.json({ success: true, data: course });
 });
-export const getSwapDestinationGroups = handler(async (req, res) => {
-  const { student, term, record } = await readableSchedule(req, true);
-  requireRule(student.type === 'Normal', 'Whole-schedule groups are available only to normal students.', 403);
-  const currentTemplate = await ScheduleTemplate.findById(record.template).select('name groupNumber').lean();
+export async function findSwapDestinationGroups(termId, record, session = null) {
   // Same term, published, and never the student's current group. The major is deliberately not part of
   // the rule: FR34 asks only for the same term and exactly the same registered course codes.
-  const published = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
-  const candidates = published.filter(template => template.published && String(template.academicTerm) === String(term._id)
+  const published = await ScheduleTemplate.find({ academicTerm: termId, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 }).session(session);
+  const candidates = published.filter(template => template.published && String(template.academicTerm) === String(termId)
     && String(template._id) !== String(record.template));
   // Three queries in total, however many groups the term has: the groups, all their course
   // selections, and all the offerings those selections point at.
-  const selections = candidates.length ? await ScheduleTemplateOffering.find({ template: { $in: candidates.map(template => template._id) } }) : [];
+  const selections = candidates.length ? await ScheduleTemplateOffering.find({ template: { $in: candidates.map(template => template._id) } }).session(session) : [];
   const selectionsByTemplate = new Map();
   for (const entry of selections) {
     const key = String(entry.template);
@@ -412,7 +409,7 @@ export const getSwapDestinationGroups = handler(async (req, res) => {
     selectionsByTemplate.get(key).push(entry);
   }
   const offeringIds = [...new Set(selections.map(entry => String(entry.courseOffering)).filter(value => /^[a-f\d]{24}$/i.test(value)))];
-  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course') : [];
+  const offerings = offeringIds.length ? await CourseOffering.find({ _id: { $in: offeringIds } }).populate('course').session(session) : [];
   const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));
   const slotKey = list => list.flatMap(course => course.slots.map(slot => String(slot.slotId))).sort().join(',');
   const currentSlots = slotKey(record.courses);
@@ -424,12 +421,21 @@ export const getSwapDestinationGroups = handler(async (req, res) => {
     // A different group can select exactly the student's current slots (for example a group of the
     // other major built from common courses). It stays eligible; the flag only lets the screen say so.
     if (sameSubjects(record.courses, courses)) groups.push({ templateId: template._id, name: template.name, groupNumber: template.groupNumber,
-      sameTimetable: slotKey(courses) === currentSlots,
-      ...scheduleView(student, term, { courses, template: template._id, groupNumber: template.groupNumber, status: 'Published', complete: true }) });
+      sameTimetable: slotKey(courses) === currentSlots, courses });
   }
+  return groups;
+}
+
+export const getSwapDestinationGroups = handler(async (req, res) => {
+  const { student, term, record } = await readableSchedule(req, true);
+  requireRule(student.type === 'Normal', 'Whole-schedule groups are available only to normal students.', 403);
+  const currentTemplate = record.template ? await ScheduleTemplate.findById(record.template).select('name').lean() : null;
+  const groups = (await findSwapDestinationGroups(term._id, record)).map(({ courses, ...group }) => ({ ...group,
+    ...scheduleView(student, term, { courses, template: group.templateId, groupNumber: group.groupNumber, status: 'Published', complete: true }),
+  }));
   res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length,
     academicTerm: { termId: term._id, name: term.name }, currentGroupNumber: record.groupNumber || '',
-    currentGroup: currentTemplate ? { templateId: currentTemplate._id, name: currentTemplate.name, groupNumber: currentTemplate.groupNumber } : null,
+    currentGroup: record.groupNumber ? { templateId: record.template, name: currentTemplate?.name, groupNumber: record.groupNumber } : null,
     currentSchedule: scheduleView(student, term, record),
     registeredCourseCodes: [...new Set(record.courses.map(course => course.courseCode.trim().toUpperCase()))].sort(),
   } });
