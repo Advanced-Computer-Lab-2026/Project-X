@@ -116,7 +116,7 @@ const templateFields = body => {
   requireRule(typeof body.name === 'string' && body.name.trim().length > 0 && body.name.length <= 100, 'Enter a group name of 1–100 characters.');
   requireRule(MAJORS.includes(body.major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
   requireRule(Number.isInteger(body.semester) && body.semester >= 1 && body.semester <= 12, 'Choose a semester from 1 to 12.');
-  requireRule(typeof body.groupNumber === 'string' && body.groupNumber.trim().length > 0 && body.groupNumber.length <= 30, 'Enter a group number of 1–30 characters.');
+  requireRule(typeof body.groupNumber === 'string' && ['1', '2'].includes(body.groupNumber.trim()), 'Choose student group 1 or 2.');
   requireRule(body.description === undefined || typeof body.description === 'string', 'Description must be text.');
   requireRule(body.published === undefined || typeof body.published === 'boolean', 'Publication must be true or false.');
   return { name: body.name.trim(), description: body.description || '', major: body.major, semester: body.semester, groupNumber: body.groupNumber.trim(), published: body.published === true };
