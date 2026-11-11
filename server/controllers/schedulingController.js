@@ -396,6 +396,7 @@ export const getCourseDetails = handler(async (req, res) => {
 export const getSwapDestinationGroups = handler(async (req, res) => {
   const { student, term, record } = await readableSchedule(req, true);
   requireRule(student.type === 'Normal', 'Whole-schedule groups are available only to normal students.', 403);
+  const currentTemplate = await ScheduleTemplate.findById(record.template).select('name groupNumber').lean();
   // Same term, published, and never the student's current group. The major is deliberately not part of
   // the rule: FR34 asks only for the same term and exactly the same registered course codes.
   const published = await ScheduleTemplate.find({ academicTerm: term._id, published: true, _id: { $ne: record.template } }).sort({ groupNumber: 1 });
@@ -428,6 +429,8 @@ export const getSwapDestinationGroups = handler(async (req, res) => {
   }
   res.json({ success: true, data: { eligibleDestinationGroups: groups, count: groups.length,
     academicTerm: { termId: term._id, name: term.name }, currentGroupNumber: record.groupNumber || '',
+    currentGroup: currentTemplate ? { templateId: currentTemplate._id, name: currentTemplate.name, groupNumber: currentTemplate.groupNumber } : null,
+    currentSchedule: scheduleView(student, term, record),
     registeredCourseCodes: [...new Set(record.courses.map(course => course.courseCode.trim().toUpperCase()))].sort(),
   } });
 });

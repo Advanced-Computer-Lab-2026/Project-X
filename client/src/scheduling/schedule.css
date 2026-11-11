@@ -133,6 +133,14 @@
 .schedule-destinations .schedule-destination-table { min-width:650px; }
 .schedule-destinations .schedule-destination-table td { white-space:normal;overflow-wrap:anywhere; }
 .schedule-destinations .blocker-label { display:block;margin-top:5px;color:var(--muted); }
+.schedule-destinations .swap-request-card { margin:14px 0;padding:14px 0;border-top:1px solid var(--line); }
+.schedule-destinations .swap-request-card .section-heading { align-items:flex-start;gap:14px; }
+.schedule-destinations .swap-request-actions { display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px; }
+.schedule-destinations .swap-submit-row { align-items:center;margin:14px 0 0; }
+.schedule-destinations .schedule-success { margin:12px 0 0;padding:10px 12px;border-left:2px solid var(--teal);background:var(--paper);color:var(--teal);font-size:11px; }
+.schedule-destinations .workflow-label { padding:4px 7px;border:1px solid var(--line);border-radius:4px; }
+.schedule-destinations .workflow-label.gold i { background:#c3a15f; }
+.schedule-destinations input[type=checkbox] { width:16px;height:16px;accent-color:var(--teal); }
 @media(max-width:640px) {
   .schedule-destinations .schedule-destination-table { display:block;min-width:0;width:100%; }
   .schedule-destinations .schedule-destination-table thead { display:none; }
@@ -141,4 +149,6 @@
   .schedule-destinations .schedule-destination-table td { display:block;height:auto;padding:6px 16px;border:0; }
   .schedule-destinations .schedule-destination-table td[data-label]::before { content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted);font-size:10px; }
   .schedule-destinations .schedule-destination-action button { white-space:normal; }
+  .schedule-destinations .swap-submit-row,.schedule-destinations .swap-request-card .section-heading { align-items:stretch;flex-direction:column; }
+  .schedule-destinations .swap-request-actions { justify-content:flex-start; }
 }
