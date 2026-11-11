@@ -813,7 +813,41 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>
-          {self && tabId === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && tabId === 'history' && (
+            <div className="advisor-panel" style={{ marginBottom: 19 }}>
+              <div className="advisor-panel-head" style={{ borderBottom: 'none' }}>
+                <div>
+                  <h3>Academic term</h3>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <select
+                    className="filter-select"
+                    aria-label="Academic term"
+                    value={termId}
+                    onChange={(event) => setTermId(event.target.value)}
+                    style={{
+                      height: 34,
+                      padding: '0 12px',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      borderRadius: 4,
+                      border: '1px solid var(--line)',
+                      background: 'var(--surface)',
+                      color: 'var(--ink)',
+                      minWidth: '220px',
+                    }}
+                  >
+                    <option value="">Current / latest assigned term</option>
+                    {terms.map((term) => (
+                      <option key={term.id} value={term.id}>
+                        {term.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
         </>
