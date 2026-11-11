@@ -47,7 +47,7 @@ const serverError = (res, error, action) => {
 };
 
 // Accepts the MongoDB _id, the student ID (for example 64-12345), or the GUC email.
-const findAdvisingStudent = async (idParam, normalStudent = false) => {
+export const findAdvisingStudent = async (idParam, normalStudent = false) => {
     const id = String(idParam).trim();
     let filter;
     if (STUDENT_ID_FORMAT.test(id)) filter = { studentId: id };

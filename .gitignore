@@ -145,3 +145,7 @@ CSEN704 - University Scheduling System Requirements (Project).xlsx
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Course requirement documents (kept locally, not in the repo)
+GUC_316_*.pdf
+GUC_316_*.xlsx
