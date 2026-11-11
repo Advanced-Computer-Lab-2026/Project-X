@@ -10,7 +10,7 @@ You can use the following seed accounts to test the different roles in the appli
 * **Role:** Administrator
 
 ### 2. Coordinator
-* **Email:** `evaluation.coordinator@guc.edu.eg`
+* **Email:** `x `
 * **Role:** Coordinator
 
 ### 3. Advisor
