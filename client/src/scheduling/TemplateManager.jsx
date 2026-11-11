@@ -3,9 +3,10 @@ import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 import ScheduleTemplateDetails from './ScheduleTemplateDetails.jsx';
 import CourseTimePicker from './CourseTimePicker.jsx';
-import { slotsConflict } from './timetable.js';
+import { slotIsComplete, slotsConflict } from './timetable.js';
 
 const COMPONENT_ORDER = ['Lecture', 'Tutorial', 'Lab'];
+const STUDENT_GROUPS = ['1', '2'];
 const SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 const emptyForm = (major = '') => ({ name: '', description: '', major, semester: 1, groupNumber: '', published: false, offerings: [] });
@@ -29,10 +30,17 @@ const contactHoursLabel = (hours) => hours
   : 'Contact hours not loaded';
 const selectedSlotsFor = (offering, entry, type) => offering.scheduleSlots
   .filter((slot) => slot.type === type && (entry?.slotIds || []).includes(slot._id));
-const componentIssues = (offering, entry) => componentTypes(offering).flatMap((type) => {
+const componentIssues = (offering, entry, groupNumber = '') => componentTypes(offering).flatMap((type) => {
   const selected = selectedSlotsFor(offering, entry, type);
   const required = meetingCount(offering, type);
-  if (selected.length !== required) return [`${type} needs ${required} meeting${required === 1 ? '' : 's'} selected`];
+  const meetings = selected.map((slot) => Number(slot.meetingNumber || 1));
+  if (groupNumber && selected.some((slot) => slot.group && slot.group !== 'All' && String(slot.group) !== String(groupNumber))) {
+    return [`${type} options must match Group ${groupNumber}`];
+  }
+  if (selected.length !== required || new Set(meetings).size !== required
+    || Array.from({ length: required }, (_, index) => index + 1).some((number) => !meetings.includes(number))) {
+    return [`${type} needs one option for each of its ${required} required meeting${required === 1 ? '' : 's'}`];
+  }
   return [];
 });
 const isEligible = (offering, major, semester) =>
@@ -191,7 +199,7 @@ export default function TemplateManager({ termId, onAssigned }) {
   if (form) {
     const eligible = offerings.filter((offering) => isEligible(offering, form.major, form.semester));
     const included = eligible.filter((offering) => entryFor(offering));
-    const incomplete = included.filter((offering) => componentIssues(offering, entryFor(offering)).length > 0);
+    const incomplete = included.filter((offering) => componentIssues(offering, entryFor(offering), form.groupNumber).length > 0);
     // Courses saved on this group whose offering is no longer open for the term.
     const closed = form.offerings.filter((entry) => !offerings.some((offering) => offering._id === String(entry.courseOffering)));
     const creditHoursKnown = included.every((offering) => Number.isFinite(Number(offering.course.creditHours)) && Number(offering.course.creditHours) > 0);
@@ -208,13 +216,13 @@ export default function TemplateManager({ termId, onAssigned }) {
     const selectedConflicts = preview.flatMap((slot, index) => preview.slice(0, index)
       .filter((other) => slotsConflict(slot, other))
       .map((other) => `${slot.courseCode} overlaps ${other.courseCode} on ${slot.day}`));
-    const incompleteSelectedSlots = preview.filter((slot) => !slot.day || !slot.startTime || !slot.endTime || !slot.location?.trim());
+    const incompleteSelectedSlots = preview.filter((slot) => !slotIsComplete(slot));
     const blocker = !form.name.trim() ? 'Enter a schedule name.'
       : !form.major ? 'Choose a major.'
-      : !form.groupNumber.trim() ? 'Enter a group number.'
+      : !STUDENT_GROUPS.includes(String(form.groupNumber).trim()) ? 'Choose student group 1 or 2.'
       : closed.length ? 'Remove the courses that are no longer open.'
       : missingOfficial.length ? `Include all official semester ${form.semester} courses: ${missingOfficial.join(', ')}.`
-      : incomplete.length ? `Choose one slot and room per component for ${incomplete.map((offering) => offering.course.code).join(', ')}.`
+      : incomplete.length ? `Choose one time option for every required meeting in ${incomplete.map((offering) => offering.course.code).join(', ')}.`
       : selectedConflicts.length ? 'Resolve the timetable clashes shown below before saving.'
       : incompleteSelectedSlots.length ? 'Complete the selected slot day, time, and room in Offerings before saving.'
       : !included.length ? 'Include at least one course.'
@@ -231,7 +239,7 @@ export default function TemplateManager({ termId, onAssigned }) {
             <div className="schedule-step-title"><span className="schedule-step-index">01</span><h4>Schedule details</h4></div>
             <div className="schedule-fields">
               <label>Schedule name<input required maxLength={100} value={form.name} onChange={(e) => change('name', e.target.value)} placeholder="e.g. CS Semester 3 · Group 1"/></label>
-              <label>Student group<input required maxLength={30} value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value)} placeholder="e.g. 3"/></label>
+              <label>Student group<select required value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value)}><option value="">Choose group</option>{STUDENT_GROUPS.map((group) => <option key={group} value={group}>Group {group}</option>)}</select></label>
               <label>Major<select value={form.major} onChange={(e) => change('major', e.target.value)}><option value="">Select major</option>{majors.map((major) => <option key={major} value={major}>{major}</option>)}</select></label>
               <label>Semester<select value={form.semester} onChange={(e) => change('semester', Number(e.target.value))}>{SEMESTERS.map((semester) => <option key={semester} value={semester}>{semester}</option>)}</select></label>
               <label className="schedule-field-wide">Description (optional)<input value={form.description || ''} onChange={(e) => change('description', e.target.value)}/></label>
@@ -269,7 +277,7 @@ export default function TemplateManager({ termId, onAssigned }) {
             {(form.semester === 9 || form.semester === 10) && <p className="schedule-help">The workbook lists elective placeholders for this semester but gives no official course codes or titles, so placeholders are not included as schedulable courses.</p>}
             {eligible.map((offering) => {
               const types = componentTypes(offering), entry = entryFor(offering);
-              const missing = entry ? componentIssues(offering, entry) : [];
+              const missing = entry ? componentIssues(offering, entry, form.groupNumber) : [];
               const state = !entry ? 'Not included' : missing.length ? `Choose ${missing.join(', ')}` : 'Included';
               const official = officialCodes.has(offering.course.code);
               return <div className={`schedule-offering ${entry && !missing.length ? 'is-included' : ''}`} key={offering._id}>
@@ -278,14 +286,19 @@ export default function TemplateManager({ termId, onAssigned }) {
                   <span className={`workflow-label ${state === 'Included' ? 'green' : entry ? '' : 'gray'}`}><i/>{state}</span>
                 </div>
                 {!types.length ? <p className="schedule-help">This offering has no timetable slots yet, so it cannot be added.</p> : entry ? <>
-                  <div className="schedule-fields">{types.flatMap((type) => meetingNumbers(offering, type).map((meetingNumber) => <CourseTimePicker
-                    key={`${type}-${meetingNumber}-${form.groupNumber}`} offering={offering} type={type} meetingNumber={meetingNumber}
-                    groupNumber={form.groupNumber} slotIds={entry.slotIds}
-                    occupiedSlots={preview.filter((slot) => !offering.scheduleSlots.some((candidate) => candidate.type === type
-                      && (Number(candidate.meetingNumber ?? 1) === meetingNumber)
-                      && String(candidate._id) === String(slot.slotId)
-                      && entry.slotIds.some((id) => String(id) === String(candidate._id))))}
-                    onSelect={(slotId) => selectSlots(offering, type, meetingNumber, slotId)}/>))}</div>
+                  <div className="schedule-fields">{types.flatMap((type) => meetingNumbers(offering, type).map((meetingNumber) => {
+                    const currentMeetingIds = offering.scheduleSlots
+                      .filter((slot) => slot.type === type
+                        && (Number(slot.meetingNumber) === meetingNumber || (slot.meetingNumber == null && meetingNumber === 1))
+                        && entry.slotIds.some((id) => String(id) === String(slot._id)))
+                      .map((slot) => String(slot._id));
+                    const occupiedSlots = preview.filter((slot) => !currentMeetingIds.includes(String(slot.slotId)));
+                    return <CourseTimePicker
+                      key={`${type}-${meetingNumber}-${form.groupNumber}`}
+                      offering={offering} type={type} meetingNumber={meetingNumber}
+                      groupNumber={form.groupNumber} slotIds={entry.slotIds} occupiedSlots={occupiedSlots}
+                      onSelect={(slotId) => selectSlots(offering, type, meetingNumber, slotId)}/>;
+                  }))}</div>
                   {missing.length > 0 && <p className="schedule-alert">Choose one time option for each required meeting: {missing.join(', ')}.</p>}
                   <button type="button" className="text-button" onClick={() => removeCourse(offering._id)}>Remove course</button>
                 </> : <button type="button" className="subtle-button" disabled={!types.length} onClick={() => toggleCourse(offering)}>Add course to schedule</button>}

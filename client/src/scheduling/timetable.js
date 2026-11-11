@@ -14,6 +14,12 @@ const minutes = (value) => {
   return hours * 60 + minute;
 };
 
+export const slotIsComplete = (slot) => {
+  const start = minutes(slot.startTime);
+  const end = minutes(slot.endTime);
+  return TEACHING_DAYS.includes(slot.day) && start !== null && end !== null && end > start && Boolean(slot.location?.trim());
+};
+
 const intervalOf = (slot) => {
   const start = minutes(slot.startTime);
   const end = minutes(slot.endTime);
