@@ -3,6 +3,8 @@ import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
 import { getAcademicTerms } from '../api.js';
+import { useAuth } from '../hooks/useAuth.js';
+import ScheduleSlots from './ScheduleSlots.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
 import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
@@ -16,9 +18,10 @@ const tabs = [
   { id: 'transcript', label: 'Transcript' },             // FR55-56
   { id: 'preferences', label: 'Scheduling preferences' }, // FR57-58
   { id: 'weekly-schedule', label: 'Weekly schedule' },    // FR31 (staff view)
+  { id: 'draft-schedule', label: 'Draft schedule' },      // FR75, FR76, FR78 (Advisor, Coordinator)
 ];
 // An advising student sees their own record (FR54-57), not the advisor overview (FR53, FR61).
-const selfTabs = [...tabs.filter((tab) => !['overview', 'weekly-schedule'].includes(tab.id)),
+const selfTabs = [...tabs.filter((tab) => !['overview', 'weekly-schedule', 'draft-schedule'].includes(tab.id)),
   { id: 'scheduling', label: 'Scheduling' },
   { id: 'wallet', label: 'Wallet' },
 ];
@@ -738,6 +741,7 @@ function TabContent({ tab, student, self, onPreferencesSaved }) {
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
   if (tab.id === 'wallet' && self) return <Wallet/>;
+  if (tab.id === 'draft-schedule' && !self) return <ScheduleSlots key={student._id} student={student}/>;
 
   return (
     <div className="directory-panel">
@@ -756,7 +760,9 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
-  const pageTabs = self ? selfTabs : tabs;
+  const { user } = useAuth();
+  const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
   useEffect(() => {
     if (!self) return;
     let current = true;
