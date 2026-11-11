@@ -1,6 +1,5 @@
 import express from 'express';
 import * as controller from '../controllers/schedulingController.js';
-import { submitSwapRequest, getMySwapRequests } from '../controllers/schedulingSwapController.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 const router = express.Router();
 router.use(requireAuth, requireAdvisingMembership);
@@ -21,8 +20,6 @@ router.put('/assign', coordinator, controller.reassignStudent);
 router.get('/my/schedule', students, controller.getMySchedule);
 router.get('/my/processed-schedule', students, controller.getMyProcessedSchedule);
 router.get('/my/swap-destinations', requireRoles('NORMAL_STUDENT'), controller.getSwapDestinationGroups);
-router.get('/my/swap-requests', requireRoles('NORMAL_STUDENT'), getMySwapRequests);
-router.post('/my/swap-requests', requireRoles('NORMAL_STUDENT'), submitSwapRequest);
 router.get('/student/:studentId/weekly-schedule', controller.getStudentWeeklySchedule);
 router.get('/student/:studentId/registered-courses', controller.getRegisteredCourses);
 router.get('/student/:studentId/course/:courseCode', controller.getCourseDetails);

@@ -22,9 +22,3 @@ You can use the following seed accounts to test the different roles in the appli
 * **Email:** `mira.salim@student.guc.edu.eg`
 * **Role:** Advising Student (Major: CS, Semester: 6, Standing: Probation)
 *(Alternative Students: `l.nabil@student.guc.edu.eg`, `omar.tarek@student.guc.edu.eg`, `k.samirt@student.guc.edu.eg`, `adam.hany@student.guc.edu.eg`)*
-
-### 5. Normal Student
-* **Email:** `normal02@student.guc.edu.eg`
-* **Password:** `12345678`
-* **Role:** Normal Student (Major: CS, Faculty: MET, Semester: 1, Standing: Good Academic Standing)
-*(Database: `projectx_m2test_koks`)*
