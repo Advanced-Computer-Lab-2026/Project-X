@@ -303,9 +303,9 @@ function AcademicHistory({ student }) {
                   <tr key={course._id || idx} style={{ cursor: 'default' }}>
                     <td><span className="date-label">{course.courseCode}</span></td>
                     <td><b>{course.courseName}</b></td>
-                    <td>{course.creditHours}</td>
+                    <td>{course.creditHours ?? <span className="table-muted">Not provided</span>}</td>
                     <td>{course.prerequisites?.length ? course.prerequisites.join(', ') : <span className="table-muted">None</span>}</td>
-                    <td><span className="workflow-label"><i/>{course.offeringSeason}</span></td>
+                    <td>{course.offeringSeason ? <span className="workflow-label"><i/>{course.offeringSeason}</span> : <span className="table-muted">Not provided</span>}</td>
                   </tr>
                 ))}
               </tbody>
