@@ -33,7 +33,10 @@ async function withServer(role, run) {
   mock.method(Student, 'findById', () => query(account));
   const find = mock.method(Student, 'findOne', () => query(advisingStudent));
   mock.method(CourseRecord, 'find', () => query(records));
-  mock.method(Course, 'find', () => query([{ _id: '000000000000000000000050', code: 'CSEN900', name: 'Remaining', creditHours: 6, prerequisites: ['CSEN100'], offeringSeason: 'Winter' }]));
+  mock.method(Course, 'find', () => query([
+    { _id: '000000000000000000000050', code: 'CSEN900', name: 'Remaining', creditHours: 6, prerequisites: ['CSEN100'], offeringSeason: 'Winter' },
+    { _id: '000000000000000000000051', code: 'DMET 502', name: 'Computer Graphics', creditHours: null, contactHours: { total: 6 } },
+  ]));
   mock.method(CourseOffering, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(StudentSchedule, 'findOne', () => query(null));
@@ -59,6 +62,7 @@ test('Coordinator can open any advising student history and transcript (FR54-56)
   assert.deepEqual(student.courseRecord.remaining[0].prerequisites, ['CSEN100']);
   assert.equal(student.courseRecord.remaining[0].offeringSeason, 'Winter');
   assert.equal(student.courseRecord.remaining[0].creditHours, 6);
+  assert.equal(student.courseRecord.remaining[1].creditHours, 6);
   assert.equal(find.mock.calls[0].arguments[0].type, 'Advising');
 
   const transcript = await send(`/${STUDENT_ID}/transcript`);

@@ -1,19 +1,42 @@
-# Scheduling: FR28–34 and FR49
+# Scheduling: FR28–39 and FR49
 
 The Coordinator opens **Scheduling** to create or edit a standard group, select a major/semester and one lecture/tutorial/lab slot and room per course component, publish it and assign or reassign a normal student. Course section labels do not control selections. The existing offering status `Open` is the schedulable published state; Draft, Cancelled and Closed offerings cannot be used for new templates/assignments.
 
-Students see their own course credits, selected course components and seven-day weekly calendar. Normal students have **My schedule** and **Swap destination groups** views. After selecting a term, the destination view lists other published, complete standard groups whose course-code set exactly matches their registered subjects. It does not restrict matching groups to the student's major, require spare capacity merely to view a timetable, or execute a swap. Each group's **View weekly schedule** button opens its complete calendar and lecture/tutorial/lab table, including days, times and rooms. The print button re-fetches the processed schedule before opening the browser print dialog; choose Save as PDF to download. Advisors may inspect advising students. Coordinators and Administrators can inspect both student types; only Coordinators mutate standard schedules.
+Students see their own course credits, selected course components and seven-day weekly calendar. Normal students have **My schedule** and **Swap destination groups** views. After selecting a term, the swap view lists other published, complete standard groups whose course-code set exactly matches their registered subjects. Students select one or more destination groups to submit a request. The request stores a snapshot of the processed schedule and group. Each student may have one open request across terms. An eligible student sees a request only when their current group is one of its selected destinations, the term matches, and both students still have complete processed schedules with the same course-code set. The requester’s identity is omitted. Completing a request exchanges both complete group assignments and all selected course slots in one MongoDB transaction. Withdrawing is limited to the owner’s open request. Requests are persisted as `Expired` when a swap read or action observes that the term’s swap deadline has passed. The print button re-fetches the processed schedule before opening the browser print dialog. Choose **Save as PDF** to download. Advisors may inspect advising students. Coordinators and Administrators can inspect both student types. Only Coordinators mutate standard schedules.
 
 ## Manual FR34 test
 
-1. Open `http://localhost:5175/` and sign in as Normal Student `syn.cs.s7.n3@student.guc.edu.eg` (student ID `90-10703`) using that account's existing password.
-2. Open **My schedule** from the navigation menu, then select **Swap destination groups**.
-3. Select **TEST ONLY - FR28-34 Schedule Validation 2027**. No academic term is selected by default.
-4. The student is currently assigned to Group 2. Group **3**, named **cs whatever**, is an eligible destination with the same five subjects: `CSEN701`, `CSEN702`, `CSEN703`, `CSEN704`, `DMET 502`.
-5. Choose **View weekly schedule** for Group 3. Check its five-period weekly calendar and the complete component table (15 selected slots in the audited test data).
+1. Open `http://localhost:5175/` and sign in with an existing Normal Student test account that has a processed standard schedule.
+2. Open **Scheduling** from the navigation menu, then select **Swap destination groups**.
+3. Select the academic term for the test student's assignment. The term selector starts blank.
+4. Check the current group and registered subjects against **My schedule**. Find a different published group in the same term with exactly those subjects.
+5. Choose **View weekly schedule** for that group. Check the course codes, components, days, times and rooms in the calendar against the saved template selections.
 6. The current group, draft groups, groups from other terms, groups with additional or missing subjects, and groups with incomplete or clashing timetables must not be listed. A term with no match shows an explicit empty state. A failed request shows an error and **Retry**.
 
-This test data was audited without changing accounts, assignments or database records. Later Coordinator edits may change which groups match; the matching rule uses the student's saved subjects for the selected term.
+The matching rule uses the student's saved subjects for the selected term. Coordinator edits may change which groups match.
+
+## Whole-schedule swaps (FR35–39)
+
+- `ScheduleSwapRequest` preserves the requester, term, source processed-schedule ID, current group snapshot, complete current course/slot snapshot, selected destination group snapshots and lifecycle timestamps.
+- Lifecycle values are `Open`, `Completed`, `Withdrawn` and `Expired`. A partial unique index permits at most one `Open` request per requester.
+- FR-35 accepts only current FR-34 destinations and always copies the current group and schedule from the student’s processed record; the client cannot supply or edit that snapshot.
+- FR-36 filters by the viewer’s current group and term, and rechecks the requester’s current schedule before returning a request. Requester identity and student IDs are not part of this response.
+- FR-37 revalidates the deadline, request state, desired-group membership, term, both processed schedules, exact course-code set and the stored source group. It then swaps the two `StudentSchedule` group/course snapshots and completes the request in one MongoDB transaction. Section seat counters remain unchanged because one student leaves each selected section as the other enters it. Selected offering/slot references are checked before commit. The conditional request-state update means only one completion can commit.
+- FR-38 shows requests the student submitted and requests they completed, with the saved schedule, original group, desired groups, result group and status. Both participants can see a completed swap in their own history. History loads independently of the destination and eligible request lists.
+- FR-39 changes only an owner’s `Open` request to `Withdrawn`. After the deadline, the request is persisted as `Expired` and withdrawal is rejected.
+- The workbook lists FR-39 dependencies `16, 32, 79`. FR-16 supplies the deadline and FR-32 the student’s registered-course context. FR-79 concerns staff review of advising-draft validation issues and appears unrelated; confirm that dependency with the requirements owner.
+
+### Manual FR35–39 walkthrough
+
+Use existing Normal Student test accounts from the MongoDB database configured in `server/.env`. For the completion race, choose requester A and two potential completers B and C in a different published group. B and C can share a group. All three need complete processed schedules for the same term and the same registered course codes. Check that the term's swap deadline is still in the future. Sign in using separate browser profiles and open **Scheduling → Swap destination groups** for that term.
+
+| Requirement | Test and expected result |
+| --- | --- |
+| FR-35 | As A, confirm the current group and every selected slot are read-only. Select the destination group for B and C. If they are in different groups, select both. Submit and confirm **My swap requests** shows `Open` with the selected destinations. A second submission should be rejected. |
+| FR-36 | As B and C, check **Requests you can complete** for A's current group, every slot and the desired groups. The request omits A's name, email and student ID. A student in a group outside the selection or with a different registered course set should see no request. |
+| FR-37 | Click **Complete whole-schedule swap** from B and C's sessions as close together as possible. Exactly one should succeed. Refresh **My schedule** for all three. A and the winner exchange groups and every slot and keep their registered subjects. The other student retains their group and slots. Compare each offering's and slot's `enrolledCount` before and after. |
+| FR-38 | Refresh **My swap requests** for A and the winner. Both should see `Completed` with the original group, the desired groups and the group they moved into. **View saved schedule** shows A's original schedule after the exchange. The third student's history should omit that swap. |
+| FR-39 | As A, submit a new request and click **Withdraw request**. Confirm `Withdrawn` appears in history, the button disappears and eligible students no longer see it after refresh. Use a disposable test term for expiry. Submit a request and set **Whole-schedule swap deadline** to a past date as an Administrator. Refresh to confirm `Expired`. Completion, withdrawal and new submissions should be rejected by the API after the deadline. |
 
 ## Database contract
 
@@ -47,6 +70,6 @@ Groups 1/2 share subjects, group 3 has fewer subjects and must not appear as a s
 
 ## Validation
 
-Run `node --test "server/test/scheduling*.test.js"` and `npm --prefix client run build`. Mocked tests cover real HTTP authentication/authorization, ownership, visibility, selected slots, exact subject matching, assignment, capacity rejection and protection of assigned offering slots. They do not prove Atlas transactions or concurrent final-seat behavior. Before accepting the feature, exercise assignment/reassignment and a concurrent final-seat race in a separate test database, inspect saved counters, verify print layout, and confirm the advising writer supplies the contract above.
+Run `node --test "server/test/scheduling*.test.js" server/test/scheduleSwap.test.js server/test/profile*.test.js` and `npm --prefix client run build`. The server tests cover HTTP role restrictions, destination matching, swap submission, anonymity, the exchanged slot snapshots, history, withdrawal, expiry and the profile status labels. With Playwright installed, run `node --test testing/swap-destinations.browser.test.cjs` for the browser walkthrough with a fixture API. Set `PROJECT_X_PLAYWRIGHT_PATH` if Playwright is installed outside the project and `PROJECT_X_BROWSER_CHANNEL=chrome` to use an installed Chrome. Use the live test above to verify MongoDB's transaction behavior under simultaneous completions.
 
-Implementation verification: 32 scheduling tests passed, production frontend build passed, and synthetic-data headless browser checks passed for desktop/mobile calendars, course selection, destination calendars and Coordinator template creation. Print CSS was visually inspected. The broader suite also exposed three failures in unchanged API-message/advisor-email tests. No Atlas records were written and the demo script was run in preview mode only.
+The focused scheduling tests, production frontend build and Chrome swap walkthrough passed. The Chrome test uses a fixture API. The demo script ran in preview mode, so concurrent completion against a MongoDB replica set remains a manual verification step.
