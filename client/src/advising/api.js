@@ -50,3 +50,8 @@ export const getEligibleCourses = (id, termId, signal) => planRequest(id, '/elig
 export const addDraftCourse = (id, termId, courseCode) => planRequest(id, '/draft/courses', { termId, method: 'POST', body: { courseCode } });
 export const removeDraftCourse = (id, termId, courseCode) => planRequest(id, `/draft/courses/${encodeURIComponent(courseCode)}`, { termId, method: 'DELETE' });
 export const getDraftValidation = (id, termId, signal) => planRequest(id, '/draft/validation', { termId, signal });
+
+// Review, processing and reopening of the advising schedule (FR80-82).
+export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/ready-for-review`, { method: 'POST', body: { termId } });
+export const processAdvisingSchedule = (id, termId) => request(`${schedulePath(id)}/process`, { method: 'POST', body: { termId } });
+export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedulePath(id)}/reopen`, { method: 'POST', body: { termId, reason } });
