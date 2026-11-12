@@ -5,6 +5,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import { SchedulingError, requireRule } from '../services/schedulingRules.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
 import { findCourse, loadOffering, slotOptions, requiredComponents, assignSlots, removeSlot, changeSlot, componentKey } from '../services/advisingSlots.js';
+import { markReadyForReview, processSchedule, reopenSchedule } from '../services/advisingWorkflow.js';
 
 // Same error shape as the rest of the API, so the client can show the message and hint.
 const handler = (action, fn) => async (req, res) => {
@@ -48,7 +49,11 @@ async function scheduleView(student, term, schedule) {
         status: schedule.status,
         editable: schedule.status === 'Draft',
         validationIssues: schedule.validationIssues,
+        processedAt: schedule.processedAt ?? null,
         updatedAt: schedule.updatedAt,
+        // FR80-82: newest first.
+        workflowHistory: [...(schedule.workflowHistory || [])].reverse().map(({ action, reason, byName, byEmail, byRole, at }) =>
+            ({ action, reason: reason || '', byName, byEmail, byRole, at })),
         courses: schedule.courses.map((course) => {
             const filled = new Set(course.slots.map(componentKey));
             const required = requiredComponents(byId.get(String(course.offeringId)));
@@ -102,5 +107,29 @@ export const changeCourseSlot = handler('change the slot', async (req, res) => {
     const { student, term, schedule } = await loadSchedule(req);
     requireRule(mongoose.isValidObjectId(req.params.slotId), 'Choose a valid slot to change.');
     const updated = await changeSlot(schedule._id, req.params.courseCode, req.params.slotId, req.body?.newSlotId);
+    res.json(await scheduleView(student, term, updated));
+});
+
+// The signed-in Advisor or Coordinator, recorded on each review/processing/reopening action.
+const staffOf = (req) => ({ id: req.auth.id, fullName: req.user?.fullName, email: req.user?.email, role: req.auth.role });
+
+// POST /api/advising-students/:id/schedule/ready-for-review  body { termId }  (FR80)
+export const markScheduleReady = handler('mark the schedule ready for student review', async (req, res) => {
+    const { student, term, schedule } = await loadSchedule(req);
+    const updated = await markReadyForReview(schedule._id, staffOf(req));
+    res.json(await scheduleView(student, term, updated));
+});
+
+// POST /api/advising-students/:id/schedule/process  body { termId }  (FR81)
+export const processAdvisingSchedule = handler('process the schedule', async (req, res) => {
+    const { student, term, schedule } = await loadSchedule(req);
+    const updated = await processSchedule(schedule._id, staffOf(req));
+    res.json(await scheduleView(student, term, updated));
+});
+
+// POST /api/advising-students/:id/schedule/reopen  body { termId, reason }  (FR82)
+export const reopenAdvisingSchedule = handler('reopen the schedule', async (req, res) => {
+    const { student, term, schedule } = await loadSchedule(req);
+    const updated = await reopenSchedule(schedule._id, staffOf(req), req.body?.reason);
     res.json(await scheduleView(student, term, updated));
 });

@@ -15,7 +15,10 @@ import {
     getCourseSlotOptions,
     assignCourseSlots,
     removeCourseSlot,
-    changeCourseSlot
+    changeCourseSlot,
+    markScheduleReady,
+    processAdvisingSchedule,
+    reopenAdvisingSchedule
 } from '../controllers/advisingScheduleSlotController.js';
 
 const router = express.Router();
@@ -46,5 +49,10 @@ router.get('/:id/schedule/courses/:courseCode/slots', scheduleStaff, getCourseSl
 router.post('/:id/schedule/courses/:courseCode/slots', scheduleStaff, assignCourseSlots);
 router.put('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, changeCourseSlot);
 router.delete('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, removeCourseSlot);
+
+// Review, processing and reopening (FR80-82): Advisor and Coordinator only.
+router.post('/:id/schedule/ready-for-review', scheduleStaff, markScheduleReady);
+router.post('/:id/schedule/process', scheduleStaff, processAdvisingSchedule);
+router.post('/:id/schedule/reopen', scheduleStaff, reopenAdvisingSchedule);
 
 export default router;

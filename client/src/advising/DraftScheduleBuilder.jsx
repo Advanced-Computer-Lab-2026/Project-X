@@ -3,6 +3,7 @@ import { BookOpen, Check, CheckCircle2, ClipboardList, LoaderCircle, Lock, Plus,
 import { getAcademicTerms } from '../api.js';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import ScheduleSlots from './ScheduleSlots.jsx';
+import ScheduleWorkflow from './ScheduleWorkflow.jsx';
 import {
   addDraftCourse, addMandatoryCourses, createDraft, getAdvisingSummary, getDraft, getDraftValidation,
   getEligibleCourses, removeDraftCourse, saveDraft,
@@ -487,6 +488,7 @@ function DraftScheduleBuilder({ student }) {
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
               </div>
               <ValidationPanel validation={validation} error={validationError} onRetry={() => loadSide()}/>
+              <ScheduleWorkflow student={student} termId={termId} draft={draft} validation={validation} onChanged={() => { setReadOnly(false); slotsChanged(); }}/>
             </>
           )}
         </>
