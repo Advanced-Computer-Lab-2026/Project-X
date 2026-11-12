@@ -213,7 +213,6 @@ export const attachAcademicHistory = async (student, studentView = false, termId
         completed: completedCourses,
         current: currentCourses,
         remaining,
-        requirementWarnings: ['Individual elective selections and curriculum exceptions are not recorded. Confirm these requirements before finalizing a graduation plan.'],
     };
     return student;
 };

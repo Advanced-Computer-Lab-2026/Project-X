@@ -3,6 +3,10 @@ import mongoose from 'mongoose';
 import GraduationPlan from '../models/GraduationPlan.js';
 import Student from '../models/Student.js';
 import Course from '../models/Course.js';
+import ExitExamRequest from '../models/ExitExamRequest.js';
+import { loadExitExamEligibility } from '../services/exitExamEligibility.js';
+import { approvedExitExamForPlan } from '../services/approvedExitExam.js';
+import { attachAcademicHistory } from '../controllers/advisingStudentController.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
 
@@ -17,6 +21,44 @@ router.param('studentId', async (req, res, next, id) => {
   } catch (error) { next(error); }
 });
 const ownDraft = req => ({ student: req.params.studentId, createdBy: req.auth.id, status: 'Draft' });
+router.get('/:studentId/exit-exams', async (req, res, next) => {
+  try {
+    const planId = req.query.planId;
+    if (planId !== undefined && (typeof planId !== 'string' || !/^[a-f\d]{24}$/i.test(planId))) return fail(res, 400, 'INVALID_PLAN_ID', 'Invalid plan reference.', 'Open a saved graduation draft.');
+    const plan = planId ? await GraduationPlan.findOne({ _id: planId, student: req.params.studentId, createdBy: req.auth.id }).lean() : null;
+    if (planId && !plan) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Open one of your own saved graduation drafts.');
+    const eligibility = await loadExitExamEligibility(req.params.studentId, plan);
+    if (!eligibility) return fail(res, 404, 'STUDENT_NOT_FOUND', 'Advising student not found.', 'Return to the advising list and select a student.');
+    const request = await ExitExamRequest.findOne({ student: req.params.studentId, requestedBy: req.auth.id }).sort({ createdAt: -1 }).lean();
+    res.json({ success: true, data: { eligibility, request } });
+  } catch (error) { next(error); }
+});
+router.post('/:studentId/exit-exams', async (req, res, next) => {
+  try {
+    const { courseCode, academicYear, reason, planId } = req.body || {};
+    if (typeof courseCode !== 'string' || !courseCode.trim() || courseCode.length > 40 || typeof reason !== 'string' || !reason.trim() || reason.trim().length > 2000 || typeof academicYear !== 'string' || !/^\d{4}-\d{4}$/.test(academicYear) || Number(academicYear.slice(5)) !== Number(academicYear.slice(0, 4)) + 1) {
+      return fail(res, 400, 'INVALID_EXIT_EXAM_REQUEST', 'Check the exit-exam request details.', 'Select a valid planning year and course, and explain why the course cannot be scheduled (up to 2,000 characters).');
+    }
+    if (typeof planId !== 'string' || !/^[a-f\d]{24}$/i.test(planId)) return fail(res, 400, 'INVALID_PLAN_ID', 'Choose a saved graduation draft.', 'Save the other course placements, then reopen the exit-exam section.');
+    const plan = await GraduationPlan.findOne({ _id: planId, student: req.params.studentId, createdBy: req.auth.id }).lean();
+    if (!plan) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Open one of your own saved graduation drafts.');
+    if (plan.academicYear !== academicYear) return fail(res, 409, 'PLAN_CHANGED', 'The planning year has changed.', 'Reload the saved draft and check eligibility again.');
+    // Re-read academic records at submission; never trust frontend eligibility or status.
+    const eligibility = await loadExitExamEligibility(req.params.studentId, plan);
+    if (!eligibility) return fail(res, 404, 'STUDENT_NOT_FOUND', 'Advising student not found.', 'Return to the advising list and select a student.');
+    const normalize = value => value.replace(/\s+/g, '').toUpperCase();
+    if (!eligibility.eligible || normalize(eligibility.course.courseCode) !== normalize(courseCode)) return fail(res, 422, 'EXIT_EXAM_NOT_ELIGIBLE', eligibility.message || 'The selected course is not eligible for an exit exam.', 'Reload the draft and resolve the eligibility checks before requesting an exam.');
+    if (await ExitExamRequest.exists({ student: req.params.studentId, status: { $in: ['Pending', 'Approved'] } })) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details or contact the Coordinator before requesting another exam.');
+    if (!await GraduationPlan.exists({ _id: plan._id, student: req.params.studentId, createdBy: req.auth.id, status: 'Draft', updatedAt: plan.updatedAt })) return fail(res, 409, 'PLAN_CHANGED', 'The draft changed while eligibility was checked.', 'Reload the draft and try again.');
+    const request = await ExitExamRequest.create({ student: req.params.studentId, requestedBy: req.auth.id,
+      courseCode: eligibility.course.courseCode, courseName: eligibility.course.courseName, academicYear, reason: reason.trim(), status: 'Pending',
+      graduationPlan: plan._id, eligibilityEvidence: { checkedAt: new Date(), planUpdatedAt: plan.updatedAt, termChecks: eligibility.termChecks } });
+    res.status(201).json({ success: true, data: { request } });
+  } catch (error) {
+    if (error.code === 11000) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details before trying again.');
+    next(error);
+  }
+});
 router.get('/:studentId/plans', async (req, res, next) => {
   try {
     const plans = await GraduationPlan.find({ student: req.params.studentId, createdBy: req.auth.id }).sort({ createdAt: -1 }).select('-assignments -submissionValidation').lean();
@@ -28,7 +70,12 @@ router.get('/:studentId/plans/:planId', async (req, res, next) => {
     if (!mongoose.isObjectIdOrHexString(req.params.planId)) return fail(res, 400, 'INVALID_PLAN_ID', 'Invalid plan reference.', 'Select a saved plan.');
     const plan = await GraduationPlan.findOne({ _id: req.params.planId, student: req.params.studentId, createdBy: req.auth.id }).lean();
     if (!plan) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Select one of your own saved plans.');
-    res.json({ success: true, data: { draft: plan } });
+    let exitExamApproval = plan.submissionValidation?.exitExam || null;
+    if (plan.status === 'Draft') {
+      const student = await Student.findById(req.params.studentId).lean();
+      if (student) { await attachAcademicHistory(student); exitExamApproval = await approvedExitExamForPlan(plan, student.courseRecord.remaining); }
+    }
+    res.json({ success: true, data: { draft: plan, exitExamApproval } });
   } catch (error) { next(error); }
 });
 router.post('/:studentId/plans/:planId/submit', async (req, res, next) => {
@@ -78,6 +125,12 @@ router.post('/:studentId/drafts', validateDraft, async (req, res, next) => {
 });
 router.post('/:studentId/validate', validateDraft, async (req, res, next) => {
   try {
+    const planId = req.body?.planId;
+    if (planId !== undefined) {
+      if (typeof planId !== 'string' || !/^[a-f\d]{24}$/i.test(planId)) return fail(res, 400, 'INVALID_PLAN_ID', 'Invalid plan reference.', 'Open a saved graduation draft.');
+      if (!await GraduationPlan.exists({ _id: planId, student: req.params.studentId, createdBy: req.auth.id })) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Open one of your own graduation plans.');
+      req.draftInput.planId = planId;
+    }
     const validation = await evaluateGraduationPlan(req.params.studentId, req.draftInput);
     res.json({ success: true, data: { validation } });
   } catch (error) { next(error); }
@@ -92,7 +145,7 @@ router.patch('/:studentId/drafts/:draftId', async (req, res, next) => {
 }, validateDraft, async (req, res, next) => {
   try {
     // Ownership and status are checked again atomically in case submission happens during validation.
-    const draft = await GraduationPlan.findOneAndUpdate({ ...ownDraft(req), _id: req.params.draftId }, { $set: req.draftInput }, { new: true, runValidators: true });
+    const draft = await GraduationPlan.findOneAndUpdate({ ...ownDraft(req), _id: req.params.draftId }, { $set: req.draftInput }, { returnDocument: 'after', runValidators: true });
     if (!draft) return fail(res, 404, 'DRAFT_NOT_FOUND', 'This draft is no longer available for editing.', 'Reload your drafts. Only your own unsubmitted drafts can be edited.');
     res.json({ success: true, data: { draft } });
   } catch (error) { next(error); }
@@ -107,6 +160,7 @@ router.delete('/:studentId/drafts/:draftId', async (req, res, next) => {
 });
 router.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
+  if (req.path.endsWith('/exit-exams')) return fail(res, 500, 'EXIT_EXAM_STORAGE_ERROR', 'The exit-exam request could not be loaded or saved.', 'Try again. If this continues, ask the Administrator to check the database connection.');
   return fail(res, 500, 'DRAFT_STORAGE_ERROR', 'The graduation draft operation could not be completed.', 'Try again. If this continues, contact the Administrator to check the database connection.');
 });
 export default router;

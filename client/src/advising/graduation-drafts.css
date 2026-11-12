@@ -28,15 +28,44 @@
 .graduation-drafts .form-error { margin:0 0 18px; }
 .graduation-validation { margin-bottom:18px;padding:16px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:12px;line-height:1.7; }
 .graduation-validation p { margin:0 0 12px; }
+.graduation-validation-heading { display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px; }
+.graduation-validation-heading p { margin:0; }
+.graduation-validation-heading .icon-button { flex-shrink:0; }
 .graduation-term-totals { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:12px; }
 .graduation-term-totals span { display:block;color:var(--muted);font-size:11px; }
 .graduation-validation summary { cursor:pointer;font-weight:600; }
-.graduation-validation ul { max-height:260px;overflow:auto;margin-bottom:0;padding-left:20px; }
-.graduation-validation li { margin:6px 0; }
-.graduation-validation li .text-button { margin-left:8px;text-decoration:underline; }
+.graduation-issue-group { border-top:1px solid var(--line);padding:12px 0; }
+.graduation-issue-group:last-child { padding-bottom:0; }
+.graduation-issue-group summary { font-size:12px; }
+.graduation-issue-list { max-height:240px;overflow:auto;margin:10px 0 0;padding-left:20px; }
+.graduation-issue-list li { margin:8px 0;padding-right:8px; }
+.graduation-issue-list .text-button { margin-left:12px;text-decoration:underline; }
+.graduation-unassigned-list { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;max-height:240px;overflow:auto;margin-top:10px; }
+.graduation-unassigned-list .text-button { display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 0;text-align:left;border-bottom:1px solid var(--line); }
+.graduation-unassigned-list span { color:var(--muted);font-size:11px;font-weight:400; }
+.graduation-unassigned-list b { text-decoration:underline; }
+.graduation-validation .graduation-setup-hint { margin:8px 0;color:var(--muted);font-size:11px; }
 .graduation-drafts button:focus-visible,.graduation-delete-dialog button:focus-visible,.graduation-validation summary:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
-.graduation-delete-dialog { position:fixed;margin:auto;border:1px solid var(--line);border-radius:8px;color:var(--ink); }
+.modal.graduation-delete-dialog { position:fixed;inset:0;margin:auto;border:1px solid var(--line);border-radius:8px;color:var(--ink); }
 .graduation-delete-dialog::backdrop { background:rgba(8,20,18,.46);backdrop-filter:blur(3px); }
 .graduation-delete-actions { display:flex;justify-content:flex-end;gap:10px;margin-top:24px; }
 .graduation-delete-actions button { min-height:40px; }
+.graduation-course-changes { margin-bottom:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--ink); }
+.graduation-course-changes summary { cursor:pointer;font-weight:600; }
+.graduation-course-changes p { margin:8px 0 0;color:var(--muted);overflow-wrap:anywhere; }
+.graduation-course-changes:focus-visible,.graduation-course-changes summary:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
 .graduation-drafts { overflow:visible; }
+.graduation-exit-exam { margin-top:24px;padding-top:20px;border-top:1px solid var(--line); }
+.graduation-exit-exam > summary { cursor:pointer;font-size:13px;font-weight:600; }
+.graduation-exit-row { display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:16px; }
+.graduation-exit-row p,.graduation-exit-record p { margin:6px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap; }
+.graduation-exit-record { margin-top:16px;font-size:12px; }
+.graduation-exit-checks { margin-top:14px;font-size:12px;line-height:1.6; }
+.graduation-exit-checks summary { cursor:pointer;font-weight:600; }
+.graduation-exit-checks li { margin:8px 0;overflow-wrap:anywhere; }
+.modal.graduation-exit-review-dialog { width:min(560px,calc(100vw - 40px));max-height:calc(100vh - 80px);overflow:auto; }
+.graduation-exit-review-dialog .graduation-field { margin-top:18px; }
+.graduation-exit-review-dialog select { width:100%;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:inherit; }
+.graduation-exit-reason { display:flex;flex-direction:column;gap:8px;margin-top:18px;font-size:12px;font-weight:600; }
+.graduation-exit-reason textarea { width:100%;resize:vertical;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.6; }
+.graduation-exit-reason textarea:focus-visible,.graduation-exit-exam > summary:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
