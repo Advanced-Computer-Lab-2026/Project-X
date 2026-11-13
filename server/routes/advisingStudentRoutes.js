@@ -11,6 +11,12 @@ import {
 } from '../controllers/advisingStudentController.js';
 import { getMyWallet } from '../controllers/walletController.js';
 import {
+    createMySlotChangeRequest,
+    getMySlotChangeRequests,
+    getAdvisingSlotChangeRequests,
+    withdrawMySlotChangeRequest,
+} from '../controllers/advisingSlotChangeController.js';
+import {
     getAdvisingSchedule,
     getCourseSlotOptions,
     assignCourseSlots,
@@ -26,6 +32,7 @@ const router = express.Router();
 // An advising student may only reach their own record (FR54-57), so the id always
 // comes from the login token and never from the URL.
 const selfOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT)];
+const advisingStudentOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
 const ownRecord = (handler) => (req, res) => {
     req.params.id = req.auth.id;
     return handler(req, res);
@@ -34,8 +41,12 @@ router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
 router.get('/me/wallet', selfOnly, getMyWallet);
+router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));
+router.post('/me/slot-change-requests', advisingStudentOnly, ownRecord(createMySlotChangeRequest));
+router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMySlotChangeRequest));
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
+router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequests);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
