@@ -8,6 +8,7 @@ import {
   deleteOffering,
   publishTermOfferings,
   unpublishTermOfferings,
+  duplicateTermOfferings,
 } from '../controllers/courseOfferingController.js';
 import { ROLES } from '../constants/identity.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
@@ -19,6 +20,9 @@ router.use(requireAuth, requireRoles(ROLES.ADMINISTRATOR));
 // FR-27: Publish or Unpublish all offerings for an academic term
 router.post('/term/:termId/publish', publishTermOfferings);
 router.post('/term/:termId/unpublish', unpublishTermOfferings);
+
+// FR-24: Duplicate offerings from a previous Winter/Spring/Summer term into a target term
+router.post('/duplicate', duplicateTermOfferings);
 
 // FR-26: View & Filter Offerings
 router.get('/', getOfferings);
