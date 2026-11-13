@@ -89,6 +89,8 @@ export function buildDuplicatePlan(sourceOfferings, existingTargetOfferings, tar
         enrolledCount: 0,
         coordinator: source.coordinator ? toId(source.coordinator) : null,
         instructors: (source.instructors || []).map(toId).filter(Boolean),
+        // Free-text instructor names entered in Offering Details (staff without an account).
+        instructorNames: [...(source.instructorNames || [])],
         teachingAssistants: [...(source.teachingAssistants || [])],
         eligibleMajors: [...(source.eligibleMajors || [])],
         eligibleSemesters: [...(source.eligibleSemesters || [])],

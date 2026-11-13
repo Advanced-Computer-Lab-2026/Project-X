@@ -198,6 +198,35 @@ test('copies courses, teaching staff and eligible major/semester groups', async 
   assert.deepEqual(copy.eligibleCohorts.map((c) => `${c.major}-${c.semester}`), ['CS-4', 'DMET-4']);
 });
 
+// 8b: free-text instructor names from Offering Details
+test('copies instructorNames into each duplicated offering without touching existing target offerings', async () => {
+  const [csen, math] = db.offerings[TERMS.winter._id];
+  csen.instructorNames = ['Dr. Guest Lecturer', 'Eng. Part Timer'];
+  math.instructorNames = ['Source Math Name'];
+  // MATH203 already has an offering in the target term, with its own names.
+  db.offerings[TERMS.target._id] = [sourceOffering(90, COURSES.math, TERMS.target._id, [], { status: 'Draft', instructorNames: ['Existing Name'] })];
+  const existingBefore = structuredClone(db.offerings[TERMS.target._id][0]);
+
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.body.data.createdCount, 1);
+  assert.equal(r.body.data.skippedCount, 1);
+  const copy = db.created.find((o) => String(o.course) === COURSES.csen._id);
+  assert.deepEqual([...copy.instructorNames], ['Dr. Guest Lecturer', 'Eng. Part Timer']);
+  // The copy holds its own list, so editing the draft never changes the source offering.
+  copy.instructorNames.push('Draft-only name');
+  assert.deepEqual(csen.instructorNames, ['Dr. Guest Lecturer', 'Eng. Part Timer']);
+  // The existing target offering is skipped, keeps its own names and is otherwise unchanged.
+  assert.ok(!db.created.some((o) => String(o.course) === COURSES.math._id));
+  assert.deepEqual(db.offerings[TERMS.target._id][0], existingBefore);
+  assert.deepEqual(db.offerings[TERMS.target._id][0].instructorNames, ['Existing Name']);
+});
+
+test('source offerings without instructorNames are copied with an empty list', async () => {
+  await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(db.created.length, 2);
+  for (const copy of db.created) assert.deepEqual([...copy.instructorNames], []);
+});
+
 // 9: slot structure
 test('lecture, tutorial and lab slots keep their groups, days, times and rooms', async () => {
   await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
