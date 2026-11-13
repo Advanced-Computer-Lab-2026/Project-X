@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import AcademicTerm from '../models/AcademicTerm.js';
+import ScheduleSwapRequest from '../models/ScheduleSwapRequest.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 
 export class ProfileScheduleError extends Error {
@@ -13,7 +14,7 @@ export class ProfileScheduleError extends Error {
 // Identity & Access read adapter; never writes scheduling or student records.
 // The caller must supply the student loaded using the authenticated identity.
 export function createProfileScheduleStatusReader({
-  Term = AcademicTerm, Schedule = StudentSchedule,
+  Term = AcademicTerm, Schedule = StudentSchedule, SwapRequest = null,
 } = {}) {
   return async function readProfileScheduleStatus(student, academicTermId) {
     if (academicTermId === undefined) {
@@ -41,12 +42,24 @@ export function createProfileScheduleStatusReader({
     }
     const assignment = await Schedule.findOne({
       student: student._id, academicTerm: termId,
-    }).select('_id').lean();
+    }).select('_id updatedAt').lean();
+    const latestSwap = SwapRequest
+      ? await SwapRequest.findOne({ requester: student._id, academicTerm: termId })
+        .sort({ createdAt: -1 }).select('status createdAt updatedAt').lean()
+      : null;
     // A stored assignment label cannot prove assignment in the requested term.
     const storedStatus = student.workflowStatus === 'Schedule Assigned'
       ? null : student.workflowStatus || null;
-    return { academicTerm, workflowStatus: assignment ? 'Schedule Assigned' : storedStatus };
+    const swapStatus = {
+      Open: 'Swap Request Open', Completed: 'Swap Completed',
+      Withdrawn: 'Swap Withdrawn', Expired: 'Swap Expired',
+    }[latestSwap?.status];
+    const swapUpdatedAt = latestSwap?.updatedAt || latestSwap?.createdAt;
+    const assignmentIsNewer = assignment?.updatedAt && swapUpdatedAt
+      && new Date(assignment.updatedAt).getTime() > new Date(swapUpdatedAt).getTime();
+    return { academicTerm, workflowStatus: swapStatus && !assignmentIsNewer
+      ? swapStatus : assignment ? 'Schedule Assigned' : storedStatus };
   };
 }
 
-export const readProfileScheduleStatus = createProfileScheduleStatusReader();
+export const readProfileScheduleStatus = createProfileScheduleStatusReader({ SwapRequest: ScheduleSwapRequest });

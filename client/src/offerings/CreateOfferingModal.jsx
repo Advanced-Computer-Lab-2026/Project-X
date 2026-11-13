@@ -11,6 +11,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
   const [notes, setNotes] = useState('');
   const [eligibleMajors, setEligibleMajors] = useState('');
   const [instructors, setInstructors] = useState([]);
+  const [instructorNames, setInstructorNames] = useState('');
   const [teachingAssistants, setTeachingAssistants] = useState('');
   const [eligibleSemesters, setEligibleSemesters] = useState('');
   const [loading, setLoading] = useState(false);
@@ -33,6 +34,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
         status,
         coordinatorId: coordinatorId || null,
         instructors: instructors.length > 0 ? instructors : undefined,
+        instructorNames: instructorNames.split(',').map(name => name.trim()).filter(Boolean),
         teachingAssistants: teachingAssistants.split(',').map(m => m.trim()).filter(Boolean),
         notes,
         eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
@@ -174,6 +176,12 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
                   style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="create-offering-instructor-names">Additional instructor names (comma separated)</label>
+              <input id="create-offering-instructor-names" value={instructorNames} onChange={(e) => setInstructorNames(e.target.value)}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>

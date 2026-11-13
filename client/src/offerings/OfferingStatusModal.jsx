@@ -9,6 +9,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
   const [capacity, setCapacity] = useState(offering.capacity || 60);
   const [coordinatorId, setCoordinatorId] = useState(offering.coordinator?._id || offering.coordinator || '');
   const [instructors, setInstructors] = useState(offering.instructors?.map(i => i._id || i) || []);
+  const [instructorNames, setInstructorNames] = useState(offering.instructorNames?.join(', ') || '');
   const [teachingAssistants, setTeachingAssistants] = useState(offering.teachingAssistants?.join(', ') || '');
   const [eligibleMajors, setEligibleMajors] = useState(offering.eligibleMajors?.join(', ') || '');
   const [eligibleSemesters, setEligibleSemesters] = useState(offering.eligibleSemesters?.join(', ') || '');
@@ -29,6 +30,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         capacity: Number(capacity),
         coordinatorId: coordinatorId || null,
         instructors: instructors.length > 0 ? instructors : undefined,
+        instructorNames: instructorNames.split(',').map(name => name.trim()).filter(Boolean),
         teachingAssistants: teachingAssistants.split(',').map(m => m.trim()).filter(Boolean),
         eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
         eligibleSemesters: eligibleSemesters.split(',').map(s => Number(s.trim())).filter(Boolean),
@@ -172,6 +174,12 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
                   style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="edit-offering-instructor-names">Additional instructor names (comma separated)</label>
+              <input id="edit-offering-instructor-names" value={instructorNames} onChange={(e) => setInstructorNames(e.target.value)}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>

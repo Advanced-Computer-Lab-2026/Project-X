@@ -18,6 +18,11 @@ import {
 const canQueryModel = (model) => {
   return mongoose.connection?.readyState === 1 || Boolean(model?.findOne?.mock || model?.find?.mock);
 };
+const validInstructorNames = names => Array.isArray(names) && names.every(name => typeof name === 'string' && name.trim());
+const normalizeInstructorNames = names => [...new Set(names.map(name => name.trim()))];
+const invalidInstructorNames = res => res.status(400).json({ success: false,
+  message: 'Instructor names must be a list of nonempty names.',
+  hint: 'Enter comma-separated instructor names in Offering Details, or clear the field to remove them.' });
 
 /**
  * Validates whether unpublishing or cancelling an offering would invalidate
@@ -170,7 +175,8 @@ export const getOfferingById = async (req, res) => {
  */
 export const createOffering = async (req, res) => {
   try {
-    const { courseId, academicTermId, capacity, status, coordinatorId, instructors, teachingAssistants, scheduleSlots, notes, eligibleMajors, eligibleSemesters } = req.body;
+    const { courseId, academicTermId, capacity, status, coordinatorId, instructors, instructorNames = [], teachingAssistants, scheduleSlots, notes, eligibleMajors, eligibleSemesters } = req.body;
+    if (!validInstructorNames(instructorNames)) return invalidInstructorNames(res);
 
     if (!courseId || !academicTermId) {
       return res.status(400).json({
@@ -208,6 +214,7 @@ export const createOffering = async (req, res) => {
       status: status || 'Open',
       coordinator: coordinatorId || null,
       instructors: instructors || [],
+      instructorNames: normalizeInstructorNames(instructorNames),
       teachingAssistants: teachingAssistants || [],
       scheduleSlots: scheduleSlots || [],
       notes: notes || '',
@@ -257,11 +264,21 @@ export const updateOfferingSlots = async (req, res) => {
       // Selected slots are copied into processed schedules. Protect their identity and
       // timing, and never accept client-supplied seat counts.
       const fields = ['type', 'group', 'meetingNumber', 'optionNumber', 'day', 'period', 'startTime', 'endTime', 'location'];
+      const bookingFields = ['group', 'day', 'period', 'location', 'instructor'];
+      const previousSlots = new Map(offering.scheduleSlots.map(slot => [String(slot._id), slot]));
+      const submittedIds = new Set();
+      const changedBookings = [];
       for (const slot of scheduleSlots) {
-        const old = offering.scheduleSlots.find(s => String(s._id) === String(slot._id));
+        if (slot._id && submittedIds.has(String(slot._id))) {
+          return res.status(400).json({ success: false, message: 'A time option can be submitted only once.',
+            hint: 'Refresh the offering, then add any new options as separate slots.' });
+        }
+        if (slot._id) submittedIds.add(String(slot._id));
+        const old = previousSlots.get(String(slot._id));
         if (old?.enrolledCount > 0 && fields.some(field => String(slot[field] ?? '') !== String(old[field] ?? ''))) {
           return res.status(409).json({ success: false, message: 'An assigned slot cannot be changed. Move its students to another group first.' });
         }
+        if (!old || bookingFields.some(field => String(slot[field] ?? '') !== String(old[field] ?? ''))) changedBookings.push(slot);
         slot.enrolledCount = old?.enrolledCount || 0;
         if (old && slot.capacity === undefined) slot.capacity = old.capacity;
       }
@@ -287,6 +304,7 @@ export const updateOfferingSlots = async (req, res) => {
       // Validate that assigned slot instructor belongs to offering's designated teaching staff
       const hasConfiguredStaff =
         (offering.instructors && offering.instructors.length > 0) ||
+        (offering.instructorNames && offering.instructorNames.length > 0) ||
         (offering.teachingAssistants && offering.teachingAssistants.length > 0) ||
         Boolean(offering.coordinator);
 
@@ -301,6 +319,7 @@ export const updateOfferingSlots = async (req, res) => {
         const validStaffNames = new Set(
           [
             ...assignedUsers.flatMap((u) => [u.fullName, u.email]),
+            ...(offering.instructorNames || []),
             ...(offering.teachingAssistants || []),
             coordUser?.fullName,
             coordUser?.email,
@@ -382,22 +401,26 @@ export const updateOfferingSlots = async (req, res) => {
         });
       }
 
-      // Timetable conflict check
+      // Check each added or moved booking against all options, including unchanged
+      // ones. Existing overlaps between untouched options cannot be introduced by this edit.
       const termId = offering.academicTerm;
       // We populate course to get the course code for error messages
-      const termOfferings = await CourseOffering.find({ academicTerm: termId, _id: { $ne: offering._id } }).populate('course');
+      const termOfferings = changedBookings.length
+        ? await CourseOffering.find({ academicTerm: termId, _id: { $ne: offering._id } }).populate('course')
+        : [];
+      const bookingLabel = value => String(value ?? '').trim().toLowerCase();
       
-      for (const slot of scheduleSlots) {
+      for (const slot of changedBookings) {
         for (const otherOffering of termOfferings) {
           for (const otherSlot of otherOffering.scheduleSlots) {
-            if (otherSlot.day === slot.day && otherSlot.period === slot.period) {
-              if (otherSlot.location.toLowerCase() === slot.location.toLowerCase()) {
+            if (otherSlot.day === slot.day && Number(otherSlot.period) === Number(slot.period)) {
+              if (bookingLabel(otherSlot.location) === bookingLabel(slot.location)) {
                 return res.status(400).json({
                   success: false,
                   message: `Timetable conflict: Room ${slot.location} is already booked on ${slot.day} Period ${slot.period} by ${otherOffering.course?.code || 'another course'}.`,
                 });
               }
-              if (slot.instructor && otherSlot.instructor && otherSlot.instructor.toLowerCase() === slot.instructor.toLowerCase()) {
+              if (slot.instructor && otherSlot.instructor && bookingLabel(otherSlot.instructor) === bookingLabel(slot.instructor)) {
                 return res.status(400).json({
                   success: false,
                   message: `Timetable conflict: Instructor ${slot.instructor} is already teaching on ${slot.day} Period ${slot.period} for ${otherOffering.course?.code || 'another course'}.`,
@@ -405,8 +428,8 @@ export const updateOfferingSlots = async (req, res) => {
               }
               
               // Group conflict across courses: if they share the exact same specific group (e.g. T11)
-              const g1 = (slot.group || 'All').toLowerCase();
-              const g2 = (otherSlot.group || 'All').toLowerCase();
+              const g1 = bookingLabel(slot.group) || 'all';
+              const g2 = bookingLabel(otherSlot.group) || 'all';
               if (g1 !== 'all' && g1 === g2) {
                 return res.status(400).json({
                   success: false,
@@ -420,10 +443,10 @@ export const updateOfferingSlots = async (req, res) => {
         // Internal conflicts within the new array itself
         for (const s of scheduleSlots) {
           if (s === slot) continue;
-          if (s.day !== slot.day || s.period !== slot.period) continue;
+          if (s.day !== slot.day || Number(s.period) !== Number(slot.period)) continue;
 
           // 1. Location conflict
-          if (s.location.toLowerCase() === slot.location.toLowerCase()) {
+          if (bookingLabel(s.location) === bookingLabel(slot.location)) {
             return res.status(400).json({
               success: false,
               message: `Internal conflict: Room ${slot.location} is double-booked on ${slot.day} Period ${slot.period}.`,
@@ -431,7 +454,7 @@ export const updateOfferingSlots = async (req, res) => {
           }
 
           // 2. Instructor conflict
-          if (slot.instructor && s.instructor && slot.instructor.toLowerCase() === s.instructor.toLowerCase()) {
+          if (slot.instructor && s.instructor && bookingLabel(slot.instructor) === bookingLabel(s.instructor)) {
             return res.status(400).json({
               success: false,
               message: `Internal conflict: Instructor ${slot.instructor} is double-booked on ${slot.day} Period ${slot.period}.`,
@@ -439,8 +462,8 @@ export const updateOfferingSlots = async (req, res) => {
           }
 
           // 3. Group conflict
-          const g1 = (slot.group || 'All').toLowerCase();
-          const g2 = (s.group || 'All').toLowerCase();
+          const g1 = bookingLabel(slot.group) || 'all';
+          const g2 = bookingLabel(s.group) || 'all';
           if (g1 === g2 || g1 === 'all' || g2 === 'all') {
             return res.status(400).json({
               success: false,
@@ -492,7 +515,8 @@ export const updateOfferingSlots = async (req, res) => {
 export const updateOfferingStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, coordinatorId, instructors, teachingAssistants, eligibleMajors, eligibleSemesters, notes, capacity } = req.body;
+    const { status, coordinatorId, instructors, instructorNames, teachingAssistants, eligibleMajors, eligibleSemesters, notes, capacity } = req.body;
+    if (instructorNames !== undefined && !validInstructorNames(instructorNames)) return invalidInstructorNames(res);
 
     const offering = await CourseOffering.findById(id);
     if (!offering) {
@@ -527,6 +551,7 @@ export const updateOfferingStatus = async (req, res) => {
 
     if (coordinatorId !== undefined) offering.coordinator = coordinatorId || null;
     if (instructors !== undefined) offering.instructors = instructors;
+    if (instructorNames !== undefined) offering.instructorNames = normalizeInstructorNames(instructorNames);
     if (teachingAssistants !== undefined) offering.teachingAssistants = teachingAssistants;
     if (eligibleMajors !== undefined) offering.eligibleMajors = eligibleMajors;
     if (eligibleSemesters !== undefined) offering.eligibleSemesters = eligibleSemesters;

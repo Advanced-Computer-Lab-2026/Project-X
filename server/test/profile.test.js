@@ -8,20 +8,21 @@ import { User } from '../models/User.js';
 import { Student } from '../models/Student.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import ScheduleSwapRequest from '../models/ScheduleSwapRequest.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import authRoutes from '../routes/auth.js';
 import { errorHandler } from '../middleware/errorHandler.js';
 
 const id = '64b000000000000000000001';
 const otherId = '64b000000000000000000002';
-const originals = [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne];
+const originals = [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne, ScheduleSwapRequest.findOne];
 before(() => {
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRES_IN = '1h';
 });
-afterEach(() => { [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne] = originals; });
+afterEach(() => { [User.findById, Student.findById, RevokedToken.exists, AcademicTerm.findById, StudentSchedule.findOne, ScheduleSwapRequest.findOne] = originals; });
 
-function stubTerm({ missing = false, fail = false, assigned = false } = {}) {
+function stubTerm({ missing = false, fail = false, assigned = false, swapStatus = null } = {}) {
   AcademicTerm.findById = (target) => {
     assert.equal(target, otherId);
     return { select: () => ({ lean: async () => {
@@ -32,6 +33,10 @@ function stubTerm({ missing = false, fail = false, assigned = false } = {}) {
   StudentSchedule.findOne = (filter) => {
     assert.deepEqual(filter, { student: id, academicTerm: otherId });
     return { select: () => ({ lean: async () => assigned ? { _id: otherId } : null }) };
+  };
+  ScheduleSwapRequest.findOne = filter => {
+    assert.deepEqual(filter, { requester: id, academicTerm: otherId });
+    return { sort: () => ({ select: () => ({ lean: async () => swapStatus ? { status: swapStatus } : null }) }) };
   };
 }
 
@@ -122,6 +127,11 @@ test('profile reads selected-term assignment only for the authenticated student'
     assert.equal(assigned.id, id);
     assert.equal(assigned.workflowStatus, 'Schedule Assigned');
     assert.deepEqual(assigned.academicTerm, { id: otherId, name: 'Winter' });
+    for (const [swapStatus, label] of [['Open', 'Swap Request Open'], ['Completed', 'Swap Completed'],
+      ['Withdrawn', 'Swap Withdrawn'], ['Expired', 'Swap Expired']]) {
+      stubTerm({ assigned: true, swapStatus });
+      assert.equal((await get()).workflowStatus, label);
+    }
     account.workflowStatus = 'Schedule Assigned';
     stubTerm();
     assert.equal((await get()).workflowStatus, null);

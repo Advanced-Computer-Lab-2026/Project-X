@@ -10,6 +10,16 @@ import {
     updatePreferences
 } from '../controllers/advisingStudentController.js';
 import { getMyWallet } from '../controllers/walletController.js';
+import {
+    getAdvisingSchedule,
+    getCourseSlotOptions,
+    assignCourseSlots,
+    removeCourseSlot,
+    changeCourseSlot,
+    markScheduleReady,
+    processAdvisingSchedule,
+    reopenAdvisingSchedule
+} from '../controllers/advisingScheduleSlotController.js';
 
 const router = express.Router();
 
@@ -31,5 +41,18 @@ router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
 router.get('/:id/mandatory-candidates', getMandatoryCandidates);
 router.get('/:id/transcript', getTranscript);
+
+// Draft schedule slots (FR75-78): Advisor and Coordinator only.
+const scheduleStaff = requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR);
+router.get('/:id/schedule', scheduleStaff, getAdvisingSchedule);
+router.get('/:id/schedule/courses/:courseCode/slots', scheduleStaff, getCourseSlotOptions);
+router.post('/:id/schedule/courses/:courseCode/slots', scheduleStaff, assignCourseSlots);
+router.put('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, changeCourseSlot);
+router.delete('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, removeCourseSlot);
+
+// Review, processing and reopening (FR80-82): Advisor and Coordinator only.
+router.post('/:id/schedule/ready-for-review', scheduleStaff, markScheduleReady);
+router.post('/:id/schedule/process', scheduleStaff, processAdvisingSchedule);
+router.post('/:id/schedule/reopen', scheduleStaff, reopenAdvisingSchedule);
 
 export default router;
