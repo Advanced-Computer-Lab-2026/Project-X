@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
+import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
@@ -19,6 +21,8 @@ function AdvisingStudents({ onBack }) {
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
+  const [slotRequestsView, setSlotRequestsView] = useState(false);
+  const { user } = useAuth();
 
   // Wait for the advisor to stop typing before asking the server.
   useEffect(() => {
@@ -68,8 +72,18 @@ function AdvisingStudents({ onBack }) {
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
           <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
         </div>
-        {onBack && <div className="heading-actions"><button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button></div>}
+        <div className="heading-actions">
+          {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
+            <button type="button" role="tab" aria-selected={!slotRequestsView} className={`subtle-button${!slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(false)}>Students</button>
+            <button type="button" role="tab" aria-selected={slotRequestsView} className={`subtle-button${slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(true)}>Slot-change requests</button>
+          </div>}
+          {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
+        </div>
       </div>
+
+      {slotRequestsView && ['ADVISOR', 'COORDINATOR'].includes(user?.role)
+        ? <StaffSlotChangeRequests/>
+        : <>
 
       <div className="directory-panel">
         <div className="directory-toolbar">
@@ -147,6 +161,7 @@ function AdvisingStudents({ onBack }) {
         </div>
       </div>
       <p className="status-disclaimer"><ShieldCheck size={14}/> Every advisor can see all advising students. Pick an advisor in the filters to show only their assigned students.</p>
+        </>}
     </section>
   );
 }
