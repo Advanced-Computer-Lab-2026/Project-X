@@ -17,6 +17,7 @@ import courseOfferingRoutes from './routes/courseOfferingRoutes.js';
 import academicMetaRoutes from './routes/academicMetaRoutes.js';
 import academicTermRoutes from './routes/academicTermRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
+import calendarRoutes from './routes/calendarRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -49,6 +50,7 @@ app.use('/api/offerings', courseOfferingRoutes);
 app.use('/api/academic-meta', academicMetaRoutes);
 app.use('/api/academic-terms', academicTermRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/calendar', calendarRoutes);
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,

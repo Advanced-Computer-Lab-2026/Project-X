@@ -58,45 +58,35 @@ export function getFirstWeekdayDate(teachingStart, targetDayName) {
 }
 
 /**
- * Resolve instructor name for a slot from offering data
+ * Resolve instructor name for a slot from cached offering
  */
-export async function resolveSlotInstructor(offeringId, slot) {
+export function resolveSlotInstructorFromOffering(offering, slot) {
   if (slot.instructor && slot.instructor.trim()) {
     return slot.instructor.trim();
   }
 
-  if (!offeringId) return 'Staff';
+  if (!offering) return 'Staff';
 
-  try {
-    const offering = await CourseOffering.findById(offeringId)
-      .populate('instructors coordinator')
-      .lean();
-
-    if (!offering) return 'Staff';
-
-    // 1. Look for matching slot in scheduleSlots
-    if (offering.scheduleSlots?.length) {
-      const match = offering.scheduleSlots.find(
-        (s) =>
-          String(s._id || s.slotId) === String(slot.slotId || slot._id) ||
-          (s.day === slot.day && s.type === slot.type && s.period === slot.period)
-      );
-      if (match?.instructor?.trim()) {
-        return match.instructor.trim();
-      }
+  // 1. Look for matching slot in scheduleSlots
+  if (offering.scheduleSlots?.length) {
+    const match = offering.scheduleSlots.find(
+      (s) =>
+        String(s._id || s.slotId) === String(slot.slotId || slot._id) ||
+        (s.day === slot.day && s.type === slot.type && s.period === slot.period)
+    );
+    if (match?.instructor?.trim()) {
+      return match.instructor.trim();
     }
+  }
 
-    // 2. Type-based fallbacks: Lectures use professors/instructors, Tutorials/Labs use TAs
-    if (slot.type === 'Lecture') {
-      if (offering.instructorNames?.length) return offering.instructorNames[0];
-      if (offering.instructors?.length) return offering.instructors[0].fullName;
-      if (offering.coordinator?.fullName) return offering.coordinator.fullName;
-    } else {
-      if (offering.teachingAssistants?.length) return offering.teachingAssistants[0];
-      if (offering.instructorNames?.length) return offering.instructorNames[0];
-    }
-  } catch (_e) {
-    // Graceful fallback
+  // 2. Type-based fallbacks: Lectures use professors/instructors, Tutorials/Labs use TAs
+  if (slot.type === 'Lecture') {
+    if (offering.instructorNames?.length) return offering.instructorNames[0];
+    if (offering.instructors?.length) return offering.instructors[0].fullName;
+    if (offering.coordinator?.fullName) return offering.coordinator.fullName;
+  } else {
+    if (offering.teachingAssistants?.length) return offering.teachingAssistants[0];
+    if (offering.instructorNames?.length) return offering.instructorNames[0];
   }
 
   return 'Staff';
@@ -118,11 +108,28 @@ export async function buildScheduleEvents(record, term, student) {
   untilDate.setUTCHours(23, 59, 59, 999);
   const untilUtc = formatUtcDateTime(untilDate);
 
+  // Batch query all course offerings in 1 fast query
+  const offeringIds = [
+    ...new Set(
+      (record.courses || [])
+        .map((c) => String(c.offeringId))
+        .filter((id) => /^[a-f\d]{24}$/i.test(id))
+    ),
+  ];
+  const offerings = offeringIds.length
+    ? await CourseOffering.find({ _id: { $in: offeringIds } })
+        .populate('instructors coordinator')
+        .lean()
+    : [];
+  const offeringsById = new Map(offerings.map((o) => [String(o._id), o]));
+
   const events = [];
 
   for (const course of record.courses || []) {
+    const offering = offeringsById.get(String(course.offeringId));
+
     for (const slot of course.slots || []) {
-      const instructor = await resolveSlotInstructor(course.offeringId, slot);
+      const instructor = resolveSlotInstructorFromOffering(offering, slot);
       const firstDate = getFirstWeekdayDate(teachingStart, slot.day);
 
       const year = firstDate.getUTCFullYear();
