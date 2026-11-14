@@ -199,6 +199,11 @@ function MandatoryCandidates({ studentId }) {
 }
 
 function Overview({ student, termId }) {
+  // The workflow card shows the same calculated status as the advising summary once that has loaded.
+  const [live, setLive] = useState(null);
+  const workflowStatus = live?.workflowStatus ?? student.workflowStatus;
+  const blockingStep = live ? live.blockingStep : student.blockingStep;
+  const updatedAt = live?.updatedAt ?? student.updatedAt;
   return (
     <>
       <div className="directory-panel">
@@ -232,14 +237,14 @@ function Overview({ student, termId }) {
           <div className="drawer-section-title spaced">SCHEDULING WORKFLOW <span>03</span></div>
           <div className="workflow-card">
             <div className="workflow-card-head">
-              <span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>
-              <span className="table-muted"><Clock3 size={13}/>Updated {dateLabel(student.updatedAt)}, {timeLabel(student.updatedAt)}</span>
+              <span className={`workflow-label ${workflowTone(workflowStatus)}`}><i/>{workflowStatus}</span>
+              <span className="table-muted"><Clock3 size={13}/>Updated {dateLabel(updatedAt)}, {timeLabel(updatedAt)}</span>
             </div>
-            <div className="workflow-detail"><span>Current blocking step</span><b>{student.blockingStep || 'None'}</b></div>
+            <div className="workflow-detail"><span>Current blocking step</span><b>{blockingStep || 'None'}</b></div>
           </div>
         </div>
       </div>
-      <AdvisingSummaryCard studentId={student._id} termId={termId}/>
+      <AdvisingSummaryCard studentId={student._id} termId={termId} onStatus={setLive}/>
       <MandatoryCandidates studentId={student._id}/>
     </>
   );

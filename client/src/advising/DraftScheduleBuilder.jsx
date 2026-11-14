@@ -395,6 +395,7 @@ function DraftScheduleBuilder({ student }) {
 
   // Slot changes come from ScheduleSlots: refresh hours and validation (it already holds the new schedule).
   const slotsChanged = async () => {
+    setToast('');
     try { setDraftView(await getDraft(studentId, termId)); } catch (failure) { setActionError(failure); }
     await loadSide();
   };
@@ -488,7 +489,7 @@ function DraftScheduleBuilder({ student }) {
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
               </div>
               <ValidationPanel validation={validation} error={validationError} onRetry={() => loadSide()}/>
-              <ScheduleWorkflow student={student} termId={termId} draft={draft} validation={validation} onChanged={() => { setReadOnly(false); slotsChanged(); }}/>
+              <ScheduleWorkflow student={student} termId={termId} draft={draft} validation={validation} onChanged={() => { setReadOnly(false); setReloadKey((value) => value + 1); slotsChanged(); }}/>
             </>
           )}
         </>

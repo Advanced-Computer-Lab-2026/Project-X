@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import router from '../routes/advisingScheduleRoutes.js';
 import {
   baseAllowedHours, calculateAllowance, deriveAdvisingReasons, bachelorEligibility, projectWorkflowStatus,
-  hoursSummary, selectedHoursOf, getEffectiveExtraHours, isProbation, deriveBlockingStep,
+  hoursSummary, selectedHoursOf, getEffectiveExtraHours, isProbation, deriveBlockingStep, deriveAdvisingWorkflow,
 } from '../services/advisingAllowance.js';
 import { validateSchedule, validateScheduleDetailed } from '../services/advisingValidation.js';
 import Student from '../models/Student.js';
@@ -389,6 +389,21 @@ test('Req 59: workflow projection and blocking step follow the persisted draft',
   assert.equal(deriveBlockingStep({ courseCount: 2, issueCount: 1 }), 'Resolve 1 validation issue');
 });
 
+test('Req 59: the staff-facing workflow is calculated from the schedule, not the stale student copy', () => {
+  const stale = { workflowStatus: 'Draft', blockingStep: 'Select courses for the draft' };
+  const courses = [{ courseCode: 'CSEN 401' }];
+  assert.deepEqual(deriveAdvisingWorkflow({ workflowStatus: 'Draft', blockingStep: 'x' }, null),
+    { workflowStatus: 'Not Started', blockingStep: 'Create the advising draft schedule', updatedAt: null });
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses }).blockingStep, 'Mark the schedule ready for student review');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses, validationIssues: ['a', 'b'] }).blockingStep, 'Resolve 2 validation issues');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses: [] }).blockingStep, 'Select courses for the draft');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Ready for Student Review', courses }).workflowStatus, 'Ready for Student Review');
+  assert.deepEqual(deriveAdvisingWorkflow(stale, { status: 'Processed', courses }), { workflowStatus: 'Processed', blockingStep: '', updatedAt: null });
+  // Statuses owned by the request/approval modules are kept while the request is open.
+  const pending = { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval' };
+  assert.deepEqual(deriveAdvisingWorkflow(pending, { status: 'Draft', courses }), { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', updatedAt: null });
+});
+
 test('Req 73: hours summary: remaining = allowed + extra - selected, null credit hours count 0', () => {
   assert.deepEqual(hoursSummary(24, 0, 20), { allowedHours: 24, approvedExtraHours: 0, selectedHours: 20, remainingHours: 4 });
   assert.equal(hoursSummary(24, 2, 20).remainingHours, 6);
@@ -417,6 +432,38 @@ test('Req 59: summary returns reasons, allowance, schedule status and bachelor e
     assert.equal(typeof data.bachelorProject.eligible, 'boolean');
     assert.equal(typeof data.bachelorProject.reason, 'string');
   });
+});
+
+test('Req 59: the summary counts issues live, not from the stale stored list', async () => {
+  // Five stale stored issues; the live check decides the real count and the blocking step.
+  const stale = ['a', 'b', 'c', 'd', 'e'];
+  const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { validationIssues: stale }) });
+  await withServer('ADVISOR', db, async (call) => {
+    const res = await call('GET', `/summary?${T}`);
+    assert.equal(res.status, 200);
+    const live = res.body.data.scheduleStatus.validationIssueCount;
+    assert.notEqual(live, stale.length, 'must not echo the stored list');
+    assert.equal(res.body.data.scheduleStatus.workflowStatus, 'Draft');
+    assert.equal(res.body.data.scheduleStatus.blockingStep, live
+      ? `Resolve ${live} validation issue${live === 1 ? '' : 's'}`
+      : 'Mark the schedule ready for student review');
+  });
+});
+
+test('Req 59: the summary blocking step follows a Ready for Student Review and a Processed schedule', async () => {
+  for (const [status, workflowStatus, blockingStep] of [
+    ['Ready for Student Review', 'Ready for Student Review', 'Process the schedule after the student review'],
+    ['Processed', 'Processed', ''],
+  ]) {
+    const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { status, complete: true }) });
+    await withServer('ADVISOR', db, async (call) => {
+      const res = await call('GET', `/summary?${T}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.scheduleStatus.workflowStatus, workflowStatus);
+      assert.equal(res.body.data.scheduleStatus.blockingStep, blockingStep);
+      assert.equal(res.body.data.scheduleStatus.validationIssueCount, 0);
+    });
+  }
 });
 
 test('Req 59: Administrator may GET the summary but cannot create, select, save, remove or add (403)', async () => {

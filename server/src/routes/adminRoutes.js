@@ -4,6 +4,7 @@ import { Student } from '../../models/Student.js';
 import { ActivityEvent } from '../models/ActivityEvent.js';
 import AcademicTerm from '../../models/AcademicTerm.js';
 import StudentSchedule from '../../models/StudentSchedule.js';
+import { deriveAdvisingWorkflow } from '../../services/advisingAllowance.js';
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
@@ -26,6 +27,28 @@ const studentView = (student) => ({
   updated: student.updatedAt, createdAt: student.createdAt,
 });
 
+// Req 59: an advising student's status/blocker is calculated from the persisted schedule of the selected term,
+// so the directory never shows a stale copy stored on the student record.
+function applyAdvisingWorkflow(view, student, schedule) {
+  const derived = deriveAdvisingWorkflow(student, schedule);
+  view.workflowStatus = derived.workflowStatus; view.workflow = derived.workflowStatus;
+  view.blockingStep = derived.blockingStep; view.blocker = derived.blockingStep;
+  if (derived.updatedAt) { view.lastUpdated = derived.updatedAt; view.updated = derived.updatedAt; }
+}
+
+// Calculated workflow of every advising student for one term: Map(studentId -> { workflowStatus, blockingStep }).
+async function deriveAllAdvisingWorkflows(academicTermId) {
+  const students = await Student.find({ type: 'Advising' }).select('_id workflowStatus blockingStep').lean();
+  const schedules = students.length
+    ? await StudentSchedule.find({ student: { $in: students.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean()
+    : [];
+  const byStudent = new Map(schedules.map((schedule) => [String(schedule.student), schedule]));
+  return new Map(students.map((student) => {
+    const { workflowStatus, blockingStep } = deriveAdvisingWorkflow(student, byStudent.get(String(student._id)));
+    return [String(student._id), { workflowStatus, blockingStep }];
+  }));
+}
+
 router.get('/students', directoryAccess, async (req, res, next) => {
   try {
     const academicTermId = typeof req.query.academicTermId === 'string' ? req.query.academicTermId.trim() : '';
@@ -42,10 +65,18 @@ router.get('/students', directoryAccess, async (req, res, next) => {
       const regex = new RegExp(escapeRegex(text), 'i');
       filter.$or = [{ studentId: regex }, { fullName: regex }, { email: regex }];
     }
+    // Advisor directory access is read-only and limited to normal students.
+    const directoryScope = req.auth.role === ROLES.ADVISOR ? { type: 'Normal' } : {};
+    // Req 59: with a target term, advising students are filtered/faceted by their calculated status and blocker.
+    const derivedFilters = {};
     const exactFilters = { type: 'type', advisorId: 'advisor', major: 'major', semester: 'semester', standing: 'standing', workflowStatus: 'workflowStatus', blockingStep: 'blockingStep', accountStatus: 'accountStatus' };
     for (const [param, field] of Object.entries(exactFilters)) {
       const value = typeof req.query[param] === 'string' ? req.query[param].trim() : '';
       if (!value) continue;
+      if ((param === 'workflowStatus' || param === 'blockingStep') && academicTermId && value !== 'Schedule Assigned' && directoryScope.type !== 'Normal') {
+        derivedFilters[param] = value;
+        continue;
+      }
       if (param === 'advisorId' && value !== 'unassigned') {
         if (!validObjectId(value)) return res.status(400).json({ success: false, error: { code: 'INVALID_ADVISOR_FILTER', message: 'The advisor filter is invalid.', hint: 'Choose an advisor from the filter list.' } });
         filter[field] = new mongoose.Types.ObjectId(value);
@@ -59,9 +90,15 @@ router.get('/students', directoryAccess, async (req, res, next) => {
         filter[field] = value;
       } else filter[field] = value;
     }
-    // Advisor directory access is read-only and limited to normal students.
-    const directoryScope = req.auth.role === ROLES.ADVISOR ? { type: 'Normal' } : {};
     Object.assign(filter, directoryScope);
+    const advisingDerived = academicTermId && directoryScope.type !== 'Normal' ? await deriveAllAdvisingWorkflows(academicTermId) : null;
+    const andClauses = Object.entries(derivedFilters).map(([field, value]) => ({
+      $or: [
+        { type: { $ne: 'Advising' }, [field]: value },
+        { _id: { $in: [...advisingDerived].filter(([, derived]) => derived[field] === value).map(([id]) => new mongoose.Types.ObjectId(id)) } },
+      ],
+    }));
+    if (andClauses.length) filter.$and = andClauses;
     const targetScheduleStudentIds = academicTermId ? await StudentSchedule.distinct('student', { academicTerm: academicTermId }) : [];
     if (req.query.workflowStatus === 'Schedule Assigned') {
       if (!academicTermId) return res.status(400).json({ success: false, error: { code: 'TARGET_TERM_REQUIRED', message: 'Select a target academic term to filter by assigned schedule.', hint: 'Choose a term from the Directory selector, then retry the Schedule Assigned filter.' } });
@@ -69,20 +106,22 @@ router.get('/students', directoryAccess, async (req, res, next) => {
       filter._id = { $in: targetScheduleStudentIds };
       delete filter.workflowStatus;
     }
+    const storedScope = advisingDerived ? { ...directoryScope, type: { $ne: 'Advising' } } : directoryScope;
     const [docs, total, types, advisorIds, majors, semesters, standings, statuses, blockers, accountStatuses] = await Promise.all([
       Student.find(filter).populate('advisor', 'fullName email advisingStatus accountStatus role').sort({ fullName: 1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
-      Student.countDocuments(filter), Student.distinct('type', directoryScope), Student.distinct('advisor', directoryScope), Student.distinct('major', directoryScope), Student.distinct('semester', directoryScope), Student.distinct('standing', directoryScope), Student.distinct('workflowStatus', directoryScope), Student.distinct('blockingStep', directoryScope), Student.distinct('accountStatus', directoryScope),
+      Student.countDocuments(filter), Student.distinct('type', directoryScope), Student.distinct('advisor', directoryScope), Student.distinct('major', directoryScope), Student.distinct('semester', directoryScope), Student.distinct('standing', directoryScope), Student.distinct('workflowStatus', storedScope), Student.distinct('blockingStep', storedScope), Student.distinct('accountStatus', directoryScope),
     ]);
     const [advisorDocs, scheduleDocs] = await Promise.all([
       (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean(),
-      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt').lean() : [],
+      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean() : [],
     ]);
+    const derivedValues = (field) => (advisingDerived ? [...advisingDerived.values()].map((derived) => derived[field]).filter(Boolean) : []);
     const schedulesByStudent = new Map(scheduleDocs.map((schedule) => [String(schedule.student), schedule]));
     const facets = {
       types: types.filter(Boolean).sort(), advisors: [...advisorDocs.map((a) => ({ id: String(a._id), fullName: a.fullName })), { id: 'unassigned', fullName: 'Unassigned' }],
       majors: majors.filter(Boolean).sort(), semesters: semesters.filter((n) => Number.isFinite(n)).sort((a, b) => a - b),
-      standings: standings.filter(Boolean).sort(), workflowStatuses: [...new Set([...statuses.filter((status) => status && status !== 'Schedule Assigned'), ...(targetScheduleStudentIds.length ? ['Schedule Assigned'] : [])])].sort(),
-      blockingSteps: blockers.filter(Boolean).sort(), accountStatuses: accountStatuses.filter(Boolean).sort(),
+      standings: standings.filter(Boolean).sort(), workflowStatuses: [...new Set([...statuses.filter((status) => status && status !== 'Schedule Assigned'), ...derivedValues('workflowStatus'), ...(targetScheduleStudentIds.length ? ['Schedule Assigned'] : [])])].sort(),
+      blockingSteps: [...new Set([...blockers.filter(Boolean), ...derivedValues('blockingStep')])].sort(), accountStatuses: accountStatuses.filter(Boolean).sort(),
     };
     return res.json({
       success: true, data: {
@@ -93,7 +132,7 @@ router.get('/students', directoryAccess, async (req, res, next) => {
             row.scheduleAssigned = Boolean(schedule);
             row.scheduleAssignedAt = schedule?.updatedAt || null;
             if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
-          }
+          } else if (student.type === 'Advising' && academicTermId) applyAdvisingWorkflow(row, student, schedule);
           return row;
         }), total, page, pageSize, facets
       }
@@ -122,6 +161,9 @@ router.get('/students/:id', directoryAccess, async (req, res, next) => {
       result.scheduleAssigned = Boolean(schedule);
       result.scheduleAssignedAt = schedule?.updatedAt || null;
       if (schedule) { result.workflowStatus = 'Schedule Assigned'; result.workflow = 'Schedule Assigned'; result.lastUpdated = schedule.updatedAt; result.updated = schedule.updatedAt; }
+    } else if (student.type === 'Advising' && academicTermId) {
+      const schedule = await StudentSchedule.findOne({ student: student._id, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean();
+      applyAdvisingWorkflow(result, student, schedule);
     }
     return res.json({ success: true, data: { student: result, history: history.map((event) => ({ id: String(event._id), action: event.action, details: event.details, createdAt: event.createdAt, actorRole: event.actorRole })) } });
   } catch (error) { return next(error); }

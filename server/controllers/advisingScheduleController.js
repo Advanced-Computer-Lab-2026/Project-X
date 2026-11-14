@@ -13,7 +13,7 @@ import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js'
 import { findAdvisingStudent } from './advisingStudentController.js';
 import {
     calculateAllowance, getEffectiveExtraHours, hoursSummary, selectedHoursOf, deriveAdvisingReasons, bachelorEligibility,
-    projectWorkflowStatus, deriveBlockingStep, normalizeCode, PROBATION_REDUCTION_PERCENT,
+    projectWorkflowStatus, deriveBlockingStep, deriveAdvisingWorkflow, normalizeCode, PROBATION_REDUCTION_PERCENT,
 } from '../services/advisingAllowance.js';
 import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed, issueToString, groupIssues } from '../services/advisingValidation.js';
@@ -179,7 +179,7 @@ function draftView({ student, schedule, ctx, allowance, approvedExtraHours }) {
 }
 
 // Recomputes the validation issues of the draft and stores them in validationIssues. Returns the stored draft.
-async function refreshValidation(schedule, base) {
+async function refreshValidation(schedule, base, student) {
     const detailed = await validateScheduleDetailed(schedule, { ...base.ctx, allowedHours: base.allowance.allowedHours, approvedExtraHours: base.approvedExtraHours });
     const validationIssues = detailed.map(issueToString);
     const stored = await StudentSchedule.findOneAndUpdate(
@@ -187,7 +187,10 @@ async function refreshValidation(schedule, base) {
         { $set: { validationIssues } },
         { new: true },
     ).lean();
-    return { schedule: stored || { ...schedule, validationIssues }, detailed };
+    const result = stored || { ...schedule, validationIssues };
+    // Every change to the draft (course added/removed, slot assigned) re-syncs the student's status and blocker.
+    if (stored && student) await touchWorkflow(student, stored);
+    return { schedule: result, detailed };
 }
 
 // FR6 workflow contract: creating/saving a draft moves "Not Started" -> "Draft" and keeps blockingStep consistent.
@@ -221,7 +224,13 @@ export const getSummary = handle('load the advising summary', async (req, res) =
     const base = await loadBase(student, term);
     const { ctx, allowance, approvedExtraHours } = base;
     const hours = hoursSummary(allowance.allowedHours, approvedExtraHours, selectedHoursOf(schedule?.courses));
-    const issueCount = schedule?.validationIssues?.length || 0;
+    // Count the issues live (the stored list can be stale until the draft is next saved); only a Draft has issues.
+    const liveIssues = schedule?.status === 'Draft'
+        ? (await validateScheduleDetailed(schedule, { ...ctx, allowedHours: allowance.allowedHours, approvedExtraHours })).map(issueToString)
+        : [];
+    const issueCount = liveIssues.length;
+    // Same calculation as the admin directory, so every screen shows one status and blocking step.
+    const workflow = deriveAdvisingWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
     ok(res, {
         student: {
             _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major,
@@ -239,12 +248,12 @@ export const getSummary = handle('load the advising summary', async (req, res) =
         },
         ...hours,
         scheduleStatus: {
-            workflowStatus: projectWorkflowStatus(schedule),
+            workflowStatus: workflow.workflowStatus,
             hasDraft: Boolean(schedule),
             draftStatus: schedule?.status ?? null,
             courseCount: schedule?.courses?.length || 0,
             validationIssueCount: issueCount,
-            blockingStep: schedule ? deriveBlockingStep({ courseCount: schedule.courses?.length || 0, issueCount }) : 'Create the advising draft schedule',
+            blockingStep: workflow.blockingStep,
             updatedAt: schedule?.updatedAt ?? null,
         },
         bachelorProject: bachelorEligibility({ student, records: ctx.records, catalogue: ctx.catalogue }),
@@ -337,7 +346,7 @@ export const putMandatory = handle('select the mandatory courses', async (req, r
             }
             return saved;
         });
-        current = (await refreshValidation(updated, base)).schedule;
+        current = (await refreshValidation(updated, base, student)).schedule;
     }
     ok(res, draftView({ student, schedule: current, ...base }));
 });
@@ -410,7 +419,7 @@ export const addCourse = handle('add the course to the draft', async (req, res) 
         }
         return saved;
     });
-    const { schedule: stored } = await refreshValidation(updated, base);
+    const { schedule: stored } = await refreshValidation(updated, base, student);
     ok(res, draftView({ student, schedule: stored, ...base }), 201);
 });
 
@@ -447,7 +456,7 @@ export const removeCourse = handle('remove the course from the draft', async (re
         await releaseSeat(entry.offeringId, entry.courseCode, session);
         return saved;
     });
-    const { schedule: stored } = await refreshValidation(updated, base);
+    const { schedule: stored } = await refreshValidation(updated, base, student);
     ok(res, draftView({ student, schedule: stored, ...base }));
 });
 
@@ -456,8 +465,7 @@ export const removeCourse = handle('remove the course from the draft', async (re
 export const saveDraft = handle('save the draft schedule', async (req, res) => {
     const { student, term, schedule } = await loadScope(req, { needDraft: true, editable: true });
     const base = await loadBase(student, term);
-    const { schedule: stored, detailed } = await refreshValidation(schedule, base);
-    await touchWorkflow(student, stored);
+    const { schedule: stored, detailed } = await refreshValidation(schedule, base, student);
     ok(res, {
         ...draftView({ student, schedule: stored, ...base }),
         saved: true,

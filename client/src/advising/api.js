@@ -20,6 +20,12 @@ export const getAdvisingStudent = (id, signal, termId) => request(`/${encodeURIC
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
 export const getMyWallet = (signal) => request('/me/wallet', { signal });
+// FR40-42: advising students may request or withdraw changes to assigned slots before processing.
+export const getMySlotChangeRequests = (termId, signal) => request('/me/slot-change-requests', { params: { termId }, signal });
+export const createMySlotChangeRequest = (requestData) => request('/me/slot-change-requests', { method: 'POST', body: requestData });
+export const withdrawMySlotChangeRequest = (requestId) => request(`/me/slot-change-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
+// FR43-45: staff inbox is role-scoped and supports request search and filters.
+export const getAdvisingSlotChangeRequests = (filters = {}, signal) => request('/slot-change-requests', { params: filters, signal });
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',
