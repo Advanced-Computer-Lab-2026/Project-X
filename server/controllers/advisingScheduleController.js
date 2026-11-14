@@ -13,7 +13,7 @@ import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js'
 import { findAdvisingStudent } from './advisingStudentController.js';
 import {
     calculateAllowance, getEffectiveExtraHours, hoursSummary, selectedHoursOf, deriveAdvisingReasons, bachelorEligibility,
-    projectWorkflowStatus, deriveBlockingStep, normalizeCode, PROBATION_REDUCTION_PERCENT,
+    projectWorkflowStatus, deriveBlockingStep, deriveAdvisingWorkflow, normalizeCode, PROBATION_REDUCTION_PERCENT,
 } from '../services/advisingAllowance.js';
 import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed, issueToString, groupIssues } from '../services/advisingValidation.js';
@@ -224,7 +224,13 @@ export const getSummary = handle('load the advising summary', async (req, res) =
     const base = await loadBase(student, term);
     const { ctx, allowance, approvedExtraHours } = base;
     const hours = hoursSummary(allowance.allowedHours, approvedExtraHours, selectedHoursOf(schedule?.courses));
-    const issueCount = schedule?.validationIssues?.length || 0;
+    // Count the issues live (the stored list can be stale until the draft is next saved); only a Draft has issues.
+    const liveIssues = schedule?.status === 'Draft'
+        ? (await validateScheduleDetailed(schedule, { ...ctx, allowedHours: allowance.allowedHours, approvedExtraHours })).map(issueToString)
+        : [];
+    const issueCount = liveIssues.length;
+    // Same calculation as the admin directory, so every screen shows one status and blocking step.
+    const workflow = deriveAdvisingWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
     ok(res, {
         student: {
             _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major,
@@ -242,12 +248,12 @@ export const getSummary = handle('load the advising summary', async (req, res) =
         },
         ...hours,
         scheduleStatus: {
-            workflowStatus: projectWorkflowStatus(schedule),
+            workflowStatus: workflow.workflowStatus,
             hasDraft: Boolean(schedule),
             draftStatus: schedule?.status ?? null,
             courseCount: schedule?.courses?.length || 0,
             validationIssueCount: issueCount,
-            blockingStep: schedule ? deriveBlockingStep({ courseCount: schedule.courses?.length || 0, issueCount }) : 'Create the advising draft schedule',
+            blockingStep: workflow.blockingStep,
             updatedAt: schedule?.updatedAt ?? null,
         },
         bachelorProject: bachelorEligibility({ student, records: ctx.records, catalogue: ctx.catalogue }),

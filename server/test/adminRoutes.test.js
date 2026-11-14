@@ -63,7 +63,7 @@ test('FR-6 to FR-8 list includes directory fields and applies search plus all re
   StudentSchedule.distinct = async () => [];
   StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [] });
   let filterSeen;
-  Student.find = (filter) => { filterSeen = filter; return { populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] }; };
+  Student.find = (filter) => { filterSeen = filter; return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] }; };
   Student.countDocuments = async () => 1;
   Student.distinct = async (field) => ({ type: ['Advising'], advisor: [advisorId], major: ['CS'], semester: [6], standing: ['Probation'], workflowStatus: ['Pending Approval'], blockingStep: ['Coordinator approval'], accountStatus: ['ACTIVE'] })[field] || [];
   User.find = () => ({ select() { return this; }, lean: async () => [{ _id: advisorId, fullName: 'Dr. Noura Hassan' }] });
@@ -78,13 +78,63 @@ test('FR-6 to FR-8 list includes directory fields and applies search plus all re
     assert.ok(filterSeen.$or[0].studentId.test('64-12345'));
     assert.equal(filterSeen.type, 'Advising'); assert.equal(String(filterSeen.advisor), advisorId);
     assert.equal(filterSeen.major, 'CS'); assert.equal(filterSeen.semester, 6); assert.equal(filterSeen.standing, 'Probation');
-    assert.equal(filterSeen.workflowStatus, 'Pending Approval'); assert.equal(filterSeen.blockingStep, 'Coordinator approval'); assert.equal(filterSeen.accountStatus, 'ACTIVE');
+    // Req 59: with a term, advising students are matched on their calculated status/blocker, others on the stored value.
+    assert.equal(filterSeen.workflowStatus, undefined); assert.equal(filterSeen.blockingStep, undefined); assert.equal(filterSeen.accountStatus, 'ACTIVE');
+    assert.equal(filterSeen.$and.length, 2);
+    assert.deepEqual(filterSeen.$and[0].$or[0], { type: { $ne: 'Advising' }, workflowStatus: 'Pending Approval' });
+    assert.deepEqual(filterSeen.$and[0].$or[1]._id.$in.map(String), [studentId]);
+    assert.deepEqual(filterSeen.$and[1].$or[1]._id.$in.map(String), [studentId]);
+  });
+});
+
+test('Req 59 filters and facets use the calculated status of advising students, not the stale stored one', async () => {
+  setActorLookup();
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  StudentSchedule.distinct = async () => [];
+  // Stored copy says Draft, but the persisted schedule of the term is Ready for Student Review.
+  const stale = { ...student, workflowStatus: 'Draft', blockingStep: 'Select courses for the draft' };
+  StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [{ student: studentId, status: 'Ready for Student Review', courses: [{ courseCode: 'CSEN 401' }], validationIssues: [], updatedAt: new Date('2026-11-13T10:00:00Z') }] });
+  const seen = [];
+  Student.find = (filter) => { seen.push(filter); return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [stale] }; };
+  Student.countDocuments = async () => 1;
+  Student.distinct = async (field) => ({ type: ['Advising'], advisor: [], major: ['CS'], semester: [6], standing: ['Probation'], workflowStatus: [], blockingStep: [], accountStatus: ['ACTIVE'] })[field] || [];
+  User.find = () => ({ select() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?academicTermId=${academicTermId}&workflowStatus=${encodeURIComponent('Ready for Student Review')}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.data.students[0].workflowStatus, 'Ready for Student Review');
+    assert.equal(payload.data.students[0].blockingStep, 'Process the schedule after the student review');
+    const main = seen.find((filter) => filter.$and);
+    assert.deepEqual(main.$and[0].$or[1]._id.$in.map(String), [studentId], 'the stale Draft student matches the calculated filter');
+    assert.ok(payload.data.facets.workflowStatuses.includes('Ready for Student Review'), 'facet lists the calculated status');
+    assert.ok(!payload.data.facets.workflowStatuses.includes('Draft'), 'facet does not list the stale stored status');
+    assert.ok(payload.data.facets.blockingSteps.includes('Process the schedule after the student review'));
+    const other = await fetch(`${base}/students?academicTermId=${academicTermId}&workflowStatus=Draft`, { headers: headers() });
+    assert.equal(other.status, 200);
+    const draftFilter = seen.filter((filter) => filter.$and).at(-1);
+    assert.deepEqual(draftFilter.$and[0].$or[1]._id.$in, [], 'the stale Draft value no longer matches this student');
+  });
+});
+
+test('Req 59 without a target term the filters keep using the stored values', async () => {
+  setActorLookup();
+  let filterSeen;
+  Student.find = (filter) => { filterSeen = filter; return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] }; };
+  Student.countDocuments = async () => 1;
+  Student.distinct = async () => [];
+  User.find = () => ({ select() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students?workflowStatus=${encodeURIComponent('Pending Approval')}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    assert.equal(filterSeen.workflowStatus, 'Pending Approval');
+    assert.equal(filterSeen.$and, undefined);
   });
 });
 
 test('FR-6 lists students without a selected target term and validates invalid term filters', async () => {
   setActorLookup();
-  Student.find = () => ({ populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] });
+  Student.find = () => ({ select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [student] });
   Student.countDocuments = async () => 1;
   Student.distinct = async (field) => ({ type: ['Advising'], advisor: [advisorId], major: ['CS'], semester: [6], standing: ['Probation'], workflowStatus: ['Pending Approval'], blockingStep: ['Coordinator approval'], accountStatus: ['ACTIVE'] })[field] || [];
   User.find = () => ({ select() { return this; }, lean: async () => [{ _id: advisorId, fullName: 'Dr. Noura Hassan' }] });
@@ -105,7 +155,7 @@ test('FR-6 marks Schedule Assigned only when StudentSchedule matches the selecte
   AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
   StudentSchedule.distinct = async () => [studentId];
   StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [{ student: studentId, updatedAt: assignedAt }] });
-  Student.find = () => ({ populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] });
+  Student.find = () => ({ select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] });
   Student.countDocuments = async () => 1;
   Student.distinct = async (field) => ({ type: ['Normal'], advisor: [], major: ['CS'], semester: [6], standing: ['Good Academic Standing'], workflowStatus: ['Not Started'], blockingStep: [], accountStatus: ['ACTIVE'] })[field] || [];
   User.find = () => ({ select() { return this; }, lean: async () => [] });
@@ -224,7 +274,7 @@ test('Advisor directory enforces normal students even when advising type is requ
   Student.find = (filter) => {
     assert.equal(filter.type, 'Normal');
     assert.ok(filter.$or[0].studentId.test('64-12345'));
-    return { populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] };
+    return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] };
   };
   Student.countDocuments = async (filter) => { assert.equal(filter.type, 'Normal'); return 1; };
   Student.distinct = async (field, scope) => {

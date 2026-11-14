@@ -434,6 +434,38 @@ test('Req 59: summary returns reasons, allowance, schedule status and bachelor e
   });
 });
 
+test('Req 59: the summary counts issues live, not from the stale stored list', async () => {
+  // Five stale stored issues; the live check decides the real count and the blocking step.
+  const stale = ['a', 'b', 'c', 'd', 'e'];
+  const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { validationIssues: stale }) });
+  await withServer('ADVISOR', db, async (call) => {
+    const res = await call('GET', `/summary?${T}`);
+    assert.equal(res.status, 200);
+    const live = res.body.data.scheduleStatus.validationIssueCount;
+    assert.notEqual(live, stale.length, 'must not echo the stored list');
+    assert.equal(res.body.data.scheduleStatus.workflowStatus, 'Draft');
+    assert.equal(res.body.data.scheduleStatus.blockingStep, live
+      ? `Resolve ${live} validation issue${live === 1 ? '' : 's'}`
+      : 'Mark the schedule ready for student review');
+  });
+});
+
+test('Req 59: the summary blocking step follows a Ready for Student Review and a Processed schedule', async () => {
+  for (const [status, workflowStatus, blockingStep] of [
+    ['Ready for Student Review', 'Ready for Student Review', 'Process the schedule after the student review'],
+    ['Processed', 'Processed', ''],
+  ]) {
+    const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { status, complete: true }) });
+    await withServer('ADVISOR', db, async (call) => {
+      const res = await call('GET', `/summary?${T}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.data.scheduleStatus.workflowStatus, workflowStatus);
+      assert.equal(res.body.data.scheduleStatus.blockingStep, blockingStep);
+      assert.equal(res.body.data.scheduleStatus.validationIssueCount, 0);
+    });
+  }
+});
+
 test('Req 59: Administrator may GET the summary but cannot create, select, save, remove or add (403)', async () => {
   const db = baseDb({ schedule: draftSchedule([entry('CSEN501')]) });
   await withServer('ADMINISTRATOR', db, async (call) => {
