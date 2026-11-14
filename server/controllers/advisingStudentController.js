@@ -174,7 +174,7 @@ export const placementSeason = (course, major) => {
     return placement.semester % 2 === 1 ? 'Winter' : 'Spring';
 };
 
-const attachAcademicHistory = async (student, studentView = false, termId = '') => {
+export const attachAcademicHistory = async (student, studentView = false, termId = '') => {
     const majorPatterns = [student.major, student.faculty]
         .filter(Boolean)
         .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));

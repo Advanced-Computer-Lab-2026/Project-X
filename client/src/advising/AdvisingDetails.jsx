@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import GraduationDrafts from './GraduationDrafts.jsx';
+import ExitExamReview from './ExitExamReview.jsx';
+import { useAuth } from '../hooks/useAuth.js';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
 import { getAcademicTerms } from '../api.js';
-import { useAuth } from '../hooks/useAuth.js';
 import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
 import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
@@ -735,6 +737,8 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
   if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
@@ -756,6 +760,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
 function AdvisingDetails({ studentId, onBack, self = false }) {
+  const { user } = useAuth();
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -763,9 +768,9 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
-  const { user } = useAuth();
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
-  const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }] : user?.role === 'COORDINATOR' ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }] : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
