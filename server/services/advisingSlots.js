@@ -91,7 +91,7 @@ export function requiredComponents(offering) {
 export async function assignSlots(scheduleId, courseCode, slotIds) {
     requireRule(Array.isArray(slotIds) && slotIds.length > 0 && slotIds.every((id) => mongoose.isValidObjectId(id)),
         'Choose at least one slot to assign.', 400, 'Pick a lecture, tutorial or lab slot from the list, then assign it.');
-    requireRule(new Set(slotIds.map(String)).size === slotIds.length, 'The same slot was chosen twice.');
+    requireRule(new Set(slotIds.map(String)).size === slotIds.length, 'The same slot was chosen twice.', 400, 'Choose each slot only once, then assign again.');
     return inTransaction(async (session) => {
         const schedule = await StudentSchedule.findById(scheduleId).session(session);
         requireRule(schedule, 'The draft schedule no longer exists.', 404, 'Go back to the student and open the schedule again.');

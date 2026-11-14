@@ -9,18 +9,19 @@ function StatePanel({ icon, title, text, action, role = 'status' }) {
   return <div className="empty-state" role={role}>{icon}<b>{title}</b><span>{text}</span>{action}</div>;
 }
 
-function AdvisingSummaryCard({ studentId, termId }) {
+function AdvisingSummaryCard({ studentId, termId, onStatus }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!termId) { setData(null); setError(null); return undefined; }
+    if (!termId) { setData(null); setError(null); onStatus?.(null); return undefined; }
     const controller = new AbortController();
     setData(null);
     setError(null);
+    onStatus?.(null);
     getAdvisingSummary(studentId, termId, controller.signal)
-      .then(setData)
+      .then((result) => { setData(result); onStatus?.(result.scheduleStatus); })
       .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
     return () => controller.abort();
   }, [studentId, termId, attempt]);

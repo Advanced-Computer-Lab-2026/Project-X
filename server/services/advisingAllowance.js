@@ -185,3 +185,27 @@ export function deriveBlockingStep({ courseCount = 0, issueCount = 0 } = {}) {
   if (issueCount) return `Resolve ${issueCount} validation issue${issueCount === 1 ? '' : 's'}`;
   return 'Mark the schedule ready for student review';
 }
+
+// Statuses that the request/approval/payment modules set while their request is open (FR40-48, FR83-95).
+// They are not visible in the schedule itself, so the stored value stays authoritative for them.
+const REQUEST_OWNED_STATUSES = ['Change Request Pending', 'Pending Approval', 'Awaiting Payment Choice', 'Deferred to Next Installment', 'Ready to Process', 'Reopened'];
+
+// Req 59: the workflow status and blocking step shown to staff, calculated from the persisted schedule
+// for the selected term instead of trusting the copy stored on the student (which can be stale).
+// `student` needs workflowStatus/blockingStep; `schedule` is the student's StudentSchedule for the term or null.
+export function deriveAdvisingWorkflow(student, schedule) {
+  const updatedAt = schedule?.updatedAt || null;
+  if (schedule?.status === 'Processed') return { workflowStatus: 'Processed', blockingStep: '', updatedAt };
+  if (REQUEST_OWNED_STATUSES.includes(student.workflowStatus)) {
+    return { workflowStatus: student.workflowStatus, blockingStep: student.blockingStep || '', updatedAt };
+  }
+  if (!schedule) return { workflowStatus: 'Not Started', blockingStep: 'Create the advising draft schedule', updatedAt: null };
+  if (schedule.status === 'Ready for Student Review') {
+    return { workflowStatus: 'Ready for Student Review', blockingStep: 'Process the schedule after the student review', updatedAt };
+  }
+  return {
+    workflowStatus: 'Draft',
+    blockingStep: deriveBlockingStep({ courseCount: schedule.courses?.length || 0, issueCount: schedule.validationIssues?.length || 0 }),
+    updatedAt,
+  };
+}

@@ -18,7 +18,8 @@ export function assertNoClashes(slots) {
     const start = minutes(a.startTime), end = minutes(a.endTime);
     requireRule(start !== null && end !== null && end > start, 'Every selected slot needs valid start and end times.');
     for (const b of slots.slice(0, i)) requireRule(a.day !== b.day || start >= minutes(b.endTime) || minutes(b.startTime) >= end,
-      `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`);
+      `Timetable clash on ${a.day}: ${a.courseCode || a.type} and ${b.courseCode || b.type}.`, 400,
+      'Pick a slot on another day or at another time, or change the clashing slot first.');
   }
 }
 // Credit hours of a course: explicit creditHours > 0, else the workbook's total contact hours > 0, else null.
