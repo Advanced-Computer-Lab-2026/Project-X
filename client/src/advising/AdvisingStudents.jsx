@@ -25,7 +25,6 @@ function AdvisingStudents({ onBack }) {
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [slotRequestsView, setSlotRequestsView] = useState(false);
-  const { user } = useAuth();
 
   // Wait for the advisor to stop typing before asking the server.
   useEffect(() => {

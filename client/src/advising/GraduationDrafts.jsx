@@ -64,7 +64,7 @@ export default function GraduationDrafts({ student }) {
   const open = async id => {
     setOpenTarget(id);
     setAction('open'); setBusy(true); setError(null); setMessage('');
-    try { const { draft, exitExamApproval: approval } = await request(`${path.replace('/drafts', '/plans')}/${encodeURIComponent(id)}`); setOpened(draft); setExitExamApproval(approval || null); setAssignments(draft.status === 'Submitted' ? draft.assignments : assignmentsForRemaining(student, draft.assignments)); setYear(Number(draft.academicYear.slice(0, 4))); setEditing(false); }
+    try { const { draft, exitExamApproval: approval } = await request(`${path.replace('/drafts', '/plans')}/${encodeURIComponent(id)}`); setOpened(draft); setExitExamApproval(approval || null); setAssignments(draft.status !== 'Draft' ? draft.assignments : assignmentsForRemaining(student, draft.assignments)); setYear(Number(draft.academicYear.slice(0, 4))); setEditing(false); }
     catch (failure) { setError(failure); }
     finally { setBusy(false); }
   };
@@ -78,7 +78,9 @@ export default function GraduationDrafts({ student }) {
   };
   const shown = assignments;
   const readOnly = Boolean(opened) && !editing;
-  const submitted = opened?.status === 'Submitted';
+  const submitted = Boolean(opened && opened.status !== 'Draft');
+  const accepted = opened?.status === 'Accepted';
+  const lastDecision = opened?.decisions?.at(-1);
   const normalizeCode = normalizeCourseCode;
   const approvedExitCode = opened?.academicYear === `${year}-${Number(year) + 1}` ? normalizeCode(exitExamApproval?.courseCode) : '';
   const remainingCourses = student.courseRecord?.remaining || [];
@@ -159,15 +161,16 @@ export default function GraduationDrafts({ student }) {
     finally { setConfirmSubmit(false); setBusy(false); }
   };
   return <div className="advisor-panel graduation-drafts" aria-busy={busy}>
-    <div className="advisor-panel-head"><h3>Graduation plans</h3><span className="graduation-privacy">{submitted ? <><ShieldCheck size={13}/>Pending review</> : <><LockKeyhole size={13}/>Private draft</>}</span></div>
+    <div className="advisor-panel-head"><h3>Graduation plans</h3><span className="graduation-privacy">{submitted ? <><ShieldCheck size={13}/>{accepted ? 'Accepted' : 'Pending review'}</> : <><LockKeyhole size={13}/>Private draft</>}</span></div>
     <div className="graduation-body">
       {error && !confirmDelete && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span><button className="text-button" disabled={busy} onClick={retry}>Try again</button></div>}
+      {lastDecision && <div className="graduation-feedback"><b>{lastDecision.decision === 'Rejected' ? opened.status === 'Draft' ? 'Coordinator returned this plan for correction' : 'Previous Coordinator rejection' : 'Coordinator accepted this plan'}</b><p className="graduation-decision-note">{lastDecision.note}</p></div>}
       {message && <p className="graduation-success" role="status"><Check size={15}/>{message}</p>}
       {busy && <p className="graduation-feedback" role="status">{action === 'submit' ? 'Submitting plan…' : action === 'validate' ? 'Checking plan…' : action === 'delete' ? 'Deleting draft…' : action === 'save' ? 'Saving your private draft…' : action === 'open' ? 'Opening saved draft…' : 'Loading your drafts…'}</p>}
       <form onSubmit={save}>
         <div className="graduation-fields">
           <div className="graduation-field"><label htmlFor="graduation-saved">Saved plans</label><div className="graduation-select"><select id="graduation-saved" disabled={busy} value={opened?._id || ''} onChange={event => { const id = event.target.value; if (id) leave(() => open(id)); else reset(); }}>
-            <option value="">New draft</option>{drafts.map(draft => <option key={draft._id} value={draft._id}>{draft.academicYear} · {new Date(draft.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{draft.status === 'Submitted' ? ' · Submitted' : ''}</option>)}
+            <option value="">New draft</option>{drafts.map(draft => <option key={draft._id} value={draft._id}>{draft.academicYear} · {new Date(draft.createdAt).toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{draft.status !== 'Draft' ? ` · ${draft.status}` : ''}</option>)}
           </select><ChevronDown size={14}/></div></div>
           <div className="graduation-field"><label htmlFor="graduation-year">Academic year starts in</label><input id="graduation-year" type="number" min="2000" max="9998" required disabled={busy || readOnly} value={year} onChange={event => { setYear(event.target.value); setMessage(''); }}/><small>{year ? `${year}–${Number(year) + 1} academic year` : 'Enter a starting year.'}</small></div>
         </div>
@@ -205,7 +208,7 @@ export default function GraduationDrafts({ student }) {
         </table></div>
         {!shown.length && <div className="empty-state"><FileText size={22}/><b>No remaining courses</b><span>Review the student’s academic history to confirm completed courses.</span></div>}
         <div className="graduation-footer">
-          {opened && <p>{submitted ? 'Submitted · Awaiting Coordinator review' : editing ? 'Editing draft' : needsCourseSync ? 'Course list refreshed · Edit and save before submitting' : 'Saved draft'}</p>}
+          {opened && <p>{submitted ? accepted ? 'Accepted · Read-only' : 'Submitted · Awaiting Coordinator review' : editing ? 'Editing draft' : needsCourseSync ? 'Course list refreshed · Edit and save before submitting' : 'Saved draft'}</p>}
           {submitted ? <button className="subtle-button" type="button" disabled={busy} onClick={reset}>New draft</button> : readOnly ? <>
             <button className="remove-button" type="button" disabled={busy} onClick={event => { event.preventDefault(); setError(null); setConfirmDelete(true); }}><Trash2 size={14}/>Delete draft</button>
             <button className="subtle-button" type="button" disabled={busy} onClick={reset}><Plus size={14}/>New draft</button>

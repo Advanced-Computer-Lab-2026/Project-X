@@ -52,7 +52,8 @@ approved exit exam. No grade or course-history status is changed to passed.
 A pending or rejected request cannot satisfy the exception. An unassigned course
 therefore blocks submission; a valid actual course placement can still submit
 without an exit exam. Acceptance of the entire graduation plan is FR-113, and
-student-specific request visibility is FR-115; neither is implemented by this flow.
+student-specific request visibility is FR-115. These are implemented separately
+in the graduation-plan decision and student exit-exam viewing modules.
 
 ## Verification
 

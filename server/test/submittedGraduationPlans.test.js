@@ -15,7 +15,13 @@ const OWNER = '000000000000000000000001', OTHER = '000000000000000000000002', CO
 const PRIVATE = '000000000000000000000099', OTHER_PRIVATE = '000000000000000000000098';
 const id = number => (1000 + number).toString(16).padStart(24, '0');
 const identity = (value, name) => ({ _id: value, fullName: name, email: `${name}@guc.edu.eg`, passwordHash: 'DO_NOT_EXPOSE' });
-const match = (row, filter) => Object.entries(filter).every(([key, value]) => String(row[key]?._id || row[key]) === String(value));
+const match = (row, filter) => Object.entries(filter).every(([key, value]) => {
+  if (key === '$or') return value.some(branch => match(row, branch));
+  if (value instanceof RegExp) return value.test(row[key] || '');
+  if (value?.$in) return value.$in.some(id => String(id) === String(row[key]?._id || row[key]));
+  if (key === 'submittedAt') return (!value.$gte || new Date(row[key]) >= value.$gte) && (!value.$lt || new Date(row[key]) < value.$lt);
+  return String(row[key]?._id || row[key]) === String(value);
+});
 const clone = value => structuredClone(value);
 function query(value) {
   let result = value;
@@ -50,6 +56,10 @@ test('FR110 lists and opens submitted plans with Advisor ownership, Coordinator 
     if (failStorage) throw Error('mongodb://private-credentials');
     filters.push(clone(filter)); return rows.filter(row => match(row, filter)).length;
   });
+  mock.method(GraduationPlan, 'distinct', async (_field, filter) => [...new Set(rows.filter(row => match(row, filter)).map(row => row.createdBy._id))]);
+  const advisors = [identity(OWNER, 'Owner Advisor'), identity(OTHER, 'Other Advisor')];
+  mock.method(User, 'find', filter => query(advisors.filter(user => match(user, filter))));
+  mock.method(Student, 'find', filter => query([student, anotherStudent].filter(value => match(value, filter))));
   mock.method(GraduationPlan, 'find', filter => { filters.push(clone(filter)); return query(rows.filter(row => match(row, filter))); });
   mock.method(GraduationPlan, 'findOne', filter => query(rows.find(row => match(row, filter)) || null));
   mock.method(Course, 'find', () => query([{ code: 'A', name: 'Course A', internal: 'DO_NOT_EXPOSE' }]));
@@ -77,9 +87,9 @@ test('FR110 lists and opens submitted plans with Advisor ownership, Coordinator 
     assert.ok(own.plans.some(plan => plan.student._id === STUDENT)); // Ownership is submitting Advisor, not student's current assignment.
     assert.ok(!JSON.stringify(own).includes('DO_NOT_EXPOSE')); assert.ok(!JSON.stringify(own).includes('PRIVATE_COURSE'));
     assert.ok(own.plans.every(plan => plan.assignments === undefined && plan.submissionValidation === undefined));
-    assert.ok(filters.some(filter => filter.status === 'Submitted' && filter.createdBy === OWNER));
+    assert.ok(filters.some(filter => filter.status.$in?.includes('Submitted') && filter.createdBy === OWNER));
 
-    const tampered = (await (await send(`/submitted?status=Draft&createdBy=${OTHER}&advisor=${OTHER}`)).json()).data;
+    const tampered = (await (await send(`/submitted?createdBy=${OTHER}&advisor=${OTHER}`)).json()).data;
     assert.equal(tampered.total, 19); assert.ok(tampered.plans.every(plan => plan.advisor._id === OWNER));
     const scoped = (await (await send(`/submitted?studentId=${STUDENT}`)).json()).data;
     assert.ok(scoped.plans.every(plan => plan.student._id === STUDENT && plan.advisor._id === OWNER));
@@ -90,6 +100,60 @@ test('FR110 lists and opens submitted plans with Advisor ownership, Coordinator 
     assert.equal(new Set([...first.plans, ...second.plans].map(plan => plan._id)).size, 22);
     assert.ok([...first.plans, ...second.plans].some(plan => plan.advisor._id === OTHER));
     assert.equal(first.pages, 2);
+
+    // FR111 filters compose with each other and the immutable public/student scope.
+    const getFiltered = async suffix => {
+      const response = await send('/submitted' + suffix, COORD, 'COORDINATOR');
+      assert.equal(response.status, 200); return (await response.json()).data;
+    };
+    // FR112 searches the required identities and composes with FR111/pagination.
+    assert.equal((await getFiltered('?q=61-10001')).total, 11);
+    assert.equal((await getFiltered('?q=10002')).total, 11);
+    assert.equal((await getFiltered('?q=oThEr%20aDvIsOr')).total, 3);
+    assert.equal((await getFiltered('?q=OTHER%20ADVISOR%40GUC.EDU.EG')).total, 3);
+    assert.equal((await getFiltered('?q=%20%20Owner%20Advisor%20%20')).total, 19);
+    assert.equal((await getFiltered('?q=%20%20')).total, 22);
+    const searched = await getFiltered(`?q=61-10001&status=Submitted&advisorId=${OTHER}&submittedFrom=2026-11-02&submittedTo=2026-11-03&page=2`);
+    assert.equal(searched.total, 1); assert.equal(searched.page, 1); assert.equal(searched.plans[0]._id, id(2));
+    assert.equal((await getFiltered(`?q=61-10001&studentId=${NORMAL}`)).total, 0);
+    for (const literal of ['.*', '[', '$ne', 'Unknown Advisor']) assert.equal((await getFiltered('?q=' + encodeURIComponent(literal))).total, 0);
+    assert.equal((await getFiltered('?q=guc.edu.eg&page=2')).plans.length, 2);
+    assert.equal((await send('/submitted?q=Other')).status, 403);
+    for (const suffix of ['?q=first&q=second', '?q=' + 'x'.repeat(121), '?q=%00bad']) {
+      const invalid = await send('/submitted' + suffix, COORD, 'COORDINATOR');
+      assert.equal(invalid.status, 400); assert.equal((await invalid.json()).error.code, 'INVALID_PLAN_SEARCH');
+    }
+    // Search by a draft-only creator never reveals the private plan or its existence.
+    advisors.push(identity(ADMIN, 'Draft Only Advisor'));
+    rows.push({ ...clone(rows[0]), _id: id(98), createdBy: advisors.at(-1), status: 'Draft' });
+    assert.equal((await getFiltered('?q=Draft%20Only')).total, 0);
+    assert.equal((await getFiltered('?status=Submitted')).total, 22);
+    assert.equal((await getFiltered(`?advisorId=${OTHER}`)).total, 3);
+    assert.equal((await getFiltered('?submittedFrom=2026-11-02&submittedTo=2026-11-02')).total, 1);
+    assert.equal((await getFiltered('?submittedTo=2026-11-03')).total, 3);
+    assert.equal((await getFiltered('?submittedFrom=2026-11-21')).total, 2);
+    const combined = await getFiltered(`?status=Submitted&advisorId=${OTHER}&studentId=${STUDENT}&submittedFrom=2026-11-02&submittedTo=2026-11-03&page=2`);
+    assert.equal(combined.total, 1); assert.equal(combined.page, 1); assert.equal(combined.plans[0]._id, id(2));
+    assert.equal((await getFiltered(`?advisorId=${'f'.repeat(24)}`)).total, 0);
+    const choices = await getFiltered('/filter-options');
+    assert.deepEqual(choices.statuses, ['Submitted', 'Accepted']);
+    assert.deepEqual(new Set(choices.advisors.map(advisor => advisor._id)), new Set([OWNER, OTHER]));
+    assert.ok(!JSON.stringify(choices).includes('DO_NOT_EXPOSE'));
+    for (const suffix of ['?status=Draft', '?advisorId=bad', '?submittedFrom=2026-02-30', '?submittedTo=no', '?submittedFrom=2026-11-03&submittedTo=2026-11-01', '?status=Submitted&status=Draft', '?advisorId=' + OWNER + '&advisorId=' + OTHER, '?submittedFrom=2026-11-01&submittedFrom=2026-11-02']) {
+      const response = await send('/submitted' + suffix, COORD, 'COORDINATOR');
+      assert.equal(response.status, 400, suffix); const body = await response.json(); assert.ok(body.error.message && body.error.hint);
+    }
+    for (const suffix of ['?status=Submitted', `?advisorId=${OTHER}`, '?submittedFrom=2026-11-01', '?submittedTo=2026-11-01', '/filter-options']) assert.equal((await send('/submitted' + suffix)).status, 403);
+    // Even an Advisor with only a private draft cannot appear in filter options.
+    rows.push({ ...clone(rows[0]), _id: id(99), createdBy: identity(ADMIN, 'Private Advisor'), status: 'Draft' });
+    assert.equal((await getFiltered('/filter-options')).advisors.length, 2);
+    // Cairo midnight boundaries: include the whole selected day, exclude adjacent instants.
+    const savedDates = rows.slice(0, 4).map(row => row.submittedAt);
+    ['2026-11-01T21:59:59.999Z', '2026-11-01T22:00:00.000Z', '2026-11-02T21:59:59.999Z', '2026-11-02T22:00:00.000Z'].forEach((date, index) => { rows[index].submittedAt = new Date(date); });
+    const boundary = await getFiltered(`?advisorId=${OTHER}&submittedFrom=2026-11-02&submittedTo=2026-11-02`);
+    assert.deepEqual(new Set(boundary.plans.map(plan => plan._id)), new Set([id(1), id(2)]));
+    savedDates.forEach((date, index) => { rows[index].submittedAt = date; });
+
 
     assert.equal((await send('/submitted/' + id(0))).status, 404); // Other Advisor's submitted plan.
     for (const [personId, role] of [[OWNER, 'ADVISOR'], [OTHER, 'ADVISOR'], [COORD, 'COORDINATOR']]) {
@@ -105,6 +169,11 @@ test('FR110 lists and opens submitted plans with Advisor ownership, Coordinator 
     assert.equal(detail.assignments[1].courseName, null); assert.equal(detail.exitExam.courseCode, 'B');
     assert.equal(detail.terms[0].totalHours, 4); assert.ok(!JSON.stringify(detail).includes('DO_NOT_EXPOSE'));
     assert.equal((await send('/submitted/' + id(0), COORD, 'COORDINATOR')).status, 200);
+    rows[21].status = 'Accepted';
+    assert.equal((await getFiltered('?status=Accepted')).total, 1);
+    assert.equal((await getFiltered('?status=Submitted')).total, 21);
+    assert.equal((await getFiltered('?q=Owner%20Advisor&status=Accepted')).total, 1);
+    assert.equal((await send('/submitted/' + id(21))).status, 200);
     rows[21].status = 'Draft'; // A later rejection/private transition must revoke direct-ID visibility.
     assert.equal((await send('/submitted/' + id(21), COORD, 'COORDINATOR')).status, 404);
 

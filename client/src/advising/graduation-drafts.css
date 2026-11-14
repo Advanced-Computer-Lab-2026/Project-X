@@ -76,3 +76,9 @@
 .submitted-plan-summary small { display:block;margin-top:5px;color:var(--muted); }
 .submitted-graduation-plans .student-table { table-layout:auto; }
 .submitted-graduation-plans .student-table th:first-child { width:auto; }
+
+.submitted-graduation-plans .submitted-date-filter { gap: 4px; padding-left: 8px; font-size: 9px; }
+.submitted-graduation-plans .filterbar { flex-wrap: wrap; }
+.graduation-decision-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.submitted-graduation-plans .submitted-date-filter input { padding-right: 2px; max-width: 132px; }
+.submitted-graduation-plans .filter-select-wrap:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }

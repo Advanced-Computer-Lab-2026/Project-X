@@ -10,8 +10,11 @@ import { attachAcademicHistory } from '../controllers/advisingStudentController.
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
 import submittedGraduationPlanRoutes from './submittedGraduationPlanRoutes.js';
+import { publicDecision } from '../services/graduationPlanDecision.js';
+import acceptedGraduationPlanRoutes from './acceptedGraduationPlanRoutes.js';
 
 const router = express.Router();
+router.use('/accepted', acceptedGraduationPlanRoutes);
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
 // FR110's read-only staff views must be mounted before the Advisor-only draft routes.
 router.use('/submitted', submittedGraduationPlanRoutes);
@@ -64,7 +67,7 @@ router.post('/:studentId/exit-exams', async (req, res, next) => {
 });
 router.get('/:studentId/plans', async (req, res, next) => {
   try {
-    const plans = await GraduationPlan.find({ student: req.params.studentId, createdBy: req.auth.id }).sort({ createdAt: -1 }).select('-assignments -submissionValidation').lean();
+    const plans = await GraduationPlan.find({ student: req.params.studentId, createdBy: req.auth.id }).sort({ createdAt: -1 }).select('-assignments -submissionValidation -decisions').lean();
     res.json({ success: true, data: { plans } });
   } catch (error) { next(error); }
 });
@@ -78,7 +81,9 @@ router.get('/:studentId/plans/:planId', async (req, res, next) => {
       const student = await Student.findById(req.params.studentId).lean();
       if (student) { await attachAcademicHistory(student); exitExamApproval = await approvedExitExamForPlan(plan, student.courseRecord.remaining); }
     }
-    res.json({ success: true, data: { draft: plan, exitExamApproval } });
+    // Audit snapshots stay server-side. The owner needs the decision notes, not
+    // nested historical academic evidence or internal acceptance validation.
+    res.json({ success: true, data: { draft: { ...plan, decisions: (plan.decisions || []).map(publicDecision) }, exitExamApproval } });
   } catch (error) { next(error); }
 });
 router.post('/:studentId/plans/:planId/submit', async (req, res, next) => {

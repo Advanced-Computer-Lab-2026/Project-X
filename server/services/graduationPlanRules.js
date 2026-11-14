@@ -26,7 +26,7 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
         add('PAST_TERM', `${term.name} has ended. Choose a current or upcoming planning year.`, null, season);
       }
       // An active term remains usable; a completed term cannot be part of a new submission.
-      window.push({ season, year, id: term._id ? String(term._id) : null, name: term.name, startsAt: term.termStart });
+      window.push({ season, year, id: term._id ? String(term._id) : null, name: term.name, startsAt: term.termStart, endsAt: term.termEnd });
     }
   }
   if (window.length === 3) {

@@ -2,8 +2,10 @@ import express from 'express';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
 import { decideExitExam, reviewExitExam } from '../services/exitExamDecision.js';
+import studentExitExamRoutes from './studentExitExamRoutes.js';
 
 const router = express.Router();
+router.use('/me', studentExitExamRoutes);
 const validId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
 const publicReview = review => review ? { eligible: review.eligible, status: review.status, message: review.message } : null;

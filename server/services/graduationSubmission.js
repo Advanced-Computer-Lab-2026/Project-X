@@ -46,6 +46,7 @@ export async function submitGraduationPlan({ studentId, advisorId, planId }, { p
   if (!validation.valid) return { status: 422, code: 'PLAN_NOT_READY', message: 'Resolve the plan issues before submitting.', hint: 'Review the issues, update your draft, and try again.', validation };
   const submitted = await plans.findOneAndUpdate({ ...filter, status: 'Draft', updatedAt: plan.updatedAt }, {
     $set: { status: 'Submitted', submittedAt: new Date(), submissionValidation: validation },
+    $inc: { submissionVersion: 1 },
   }, { returnDocument: 'after', runValidators: true });
   if (!submitted) {
     // Concurrent retries can both validate the same version. Return the single
