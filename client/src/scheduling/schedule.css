@@ -152,3 +152,22 @@
   .schedule-destinations .swap-submit-row,.schedule-destinations .swap-request-card .section-heading { align-items:stretch;flex-direction:column; }
   .schedule-destinations .swap-request-actions { justify-content:flex-start; }
 }
+
+/* FR-116: Calendar Synchronization Card */
+.calendar-sync-card {
+  margin-top: 18px;
+  border-top: 2px solid var(--teal, #008080);
+}
+.calendar-sync-card .calendar-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.calendar-sync-card code {
+  background: var(--paper, #1a1a1a);
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
