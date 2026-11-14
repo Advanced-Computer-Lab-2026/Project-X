@@ -10,7 +10,7 @@ import jwt from 'jsonwebtoken';
 import router from '../routes/advisingScheduleRoutes.js';
 import {
   baseAllowedHours, calculateAllowance, deriveAdvisingReasons, bachelorEligibility, projectWorkflowStatus,
-  hoursSummary, selectedHoursOf, getEffectiveExtraHours, isProbation, deriveBlockingStep,
+  hoursSummary, selectedHoursOf, getEffectiveExtraHours, isProbation, deriveBlockingStep, deriveAdvisingWorkflow,
 } from '../services/advisingAllowance.js';
 import { validateSchedule, validateScheduleDetailed } from '../services/advisingValidation.js';
 import Student from '../models/Student.js';
@@ -387,6 +387,21 @@ test('Req 59: workflow projection and blocking step follow the persisted draft',
   assert.equal(projectWorkflowStatus({ status: 'Processed' }), 'Processed');
   assert.equal(deriveBlockingStep({ courseCount: 0 }), 'Select courses for the draft');
   assert.equal(deriveBlockingStep({ courseCount: 2, issueCount: 1 }), 'Resolve 1 validation issue');
+});
+
+test('Req 59: the staff-facing workflow is calculated from the schedule, not the stale student copy', () => {
+  const stale = { workflowStatus: 'Draft', blockingStep: 'Select courses for the draft' };
+  const courses = [{ courseCode: 'CSEN 401' }];
+  assert.deepEqual(deriveAdvisingWorkflow({ workflowStatus: 'Draft', blockingStep: 'x' }, null),
+    { workflowStatus: 'Not Started', blockingStep: 'Create the advising draft schedule', updatedAt: null });
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses }).blockingStep, 'Mark the schedule ready for student review');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses, validationIssues: ['a', 'b'] }).blockingStep, 'Resolve 2 validation issues');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses: [] }).blockingStep, 'Select courses for the draft');
+  assert.equal(deriveAdvisingWorkflow(stale, { status: 'Ready for Student Review', courses }).workflowStatus, 'Ready for Student Review');
+  assert.deepEqual(deriveAdvisingWorkflow(stale, { status: 'Processed', courses }), { workflowStatus: 'Processed', blockingStep: '', updatedAt: null });
+  // Statuses owned by the request/approval modules are kept while the request is open.
+  const pending = { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval' };
+  assert.deepEqual(deriveAdvisingWorkflow(pending, { status: 'Draft', courses }), { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', updatedAt: null });
 });
 
 test('Req 73: hours summary: remaining = allowed + extra - selected, null credit hours count 0', () => {

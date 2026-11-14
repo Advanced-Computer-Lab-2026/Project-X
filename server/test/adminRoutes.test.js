@@ -136,12 +136,32 @@ test('FR-9 opens the selected student and returns that student’s activity hist
   AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
   const history = [{ _id: '64b000000000000000000015', action: 'ADVISOR_REASSIGNED', details: { advisorName: 'Dr. Noura Hassan' }, createdAt: new Date(), actorRole: 'COORDINATOR' }];
   Student.findById = () => ({ populate() { return this; }, lean: async () => student });
+  StudentSchedule.findOne = () => ({ select() { return this; }, lean: async () => null });
   ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => history });
   await serve(async (base) => {
     const response = await fetch(`${base}/students/${studentId}?academicTermId=${academicTermId}`, { headers: headers() });
     assert.equal(response.status, 200); const payload = await response.json();
     assert.equal(payload.data.student.id, studentId); assert.equal(payload.data.student.fullName, student.fullName);
     assert.equal(payload.data.history[0].action, 'ADVISOR_REASSIGNED');
+  });
+});
+
+test('Req 59 admin student details calculate the advising status from the schedule, not the stale student copy', async () => {
+  setActorLookup();
+  const stale = { ...student, type: 'Advising', workflowStatus: 'Draft', blockingStep: 'Select courses for the draft' };
+  const updatedAt = new Date('2026-11-13T10:00:00Z');
+  AcademicTerm.findById = (id) => ({ select: async () => ({ _id: id }) });
+  Student.findById = () => ({ populate() { return this; }, lean: async () => stale });
+  StudentSchedule.findOne = () => ({ select() { return this; }, lean: async () => ({ student: studentId, status: 'Draft', courses: [{ courseCode: 'CSEN 401' }], validationIssues: [], updatedAt }) });
+  ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => [] });
+  await serve(async (base) => {
+    const response = await fetch(`${base}/students/${studentId}?academicTermId=${academicTermId}`, { headers: headers() });
+    assert.equal(response.status, 200);
+    const { student: view } = (await response.json()).data;
+    assert.equal(view.workflowStatus, 'Draft');
+    assert.equal(view.blockingStep, 'Mark the schedule ready for student review');
+    assert.equal(view.blocker, 'Mark the schedule ready for student review');
+    assert.equal(new Date(view.lastUpdated).toISOString(), updatedAt.toISOString());
   });
 });
 
