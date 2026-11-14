@@ -39,7 +39,9 @@ export async function getAuthUrl(req, res, next) {
       process.env.GOOGLE_REDIRECT_URI ||
       'http://localhost:5175/scheduling?tab=calendar-callback';
 
-    if (clientId) {
+    const isRealGoogleId = clientId && !clientId.includes('mock');
+
+    if (isRealGoogleId) {
       const scope = encodeURIComponent(
         'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email'
       );
