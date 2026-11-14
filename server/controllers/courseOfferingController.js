@@ -6,6 +6,14 @@ import User from '../models/User.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
+import {
+  SEASONS,
+  normalizeSeason,
+  findTermsBySeasonAndYear,
+  buildDuplicatePlan,
+  findDuplicationConflicts,
+  findSlotsWithoutInstructor,
+} from '../services/offeringDuplication.js';
 
 const canQueryModel = (model) => {
   return mongoose.connection?.readyState === 1 || Boolean(model?.findOne?.mock || model?.find?.mock);
@@ -744,3 +752,119 @@ export const unpublishTermOfferings = async (req, res) => {
   }
 };
 
+/**
+ * FR-24: Duplicate course offerings from a previous Winter, Spring or Summer term
+ * POST /api/offerings/duplicate
+ * Body: { sourceYear, sourceSeason, targetTermId }
+ * Copies become unpublished Drafts with no student data. Existing target offerings are
+ * skipped, never overwritten. Room and instructor clashes are reported, not changed.
+ */
+export const duplicateTermOfferings = async (req, res) => {
+  const fail = (status, message, hint) => res.status(status).json({ success: false, message, hint });
+  try {
+    const { sourceYear, sourceSeason, targetTermId } = req.body || {};
+
+    const year = Number(sourceYear);
+    if (sourceYear === undefined || sourceYear === null || String(sourceYear).trim() === '' || !Number.isInteger(year) || year < 1900 || year > 9999) {
+      return fail(400, 'Select a valid source academic year.', 'Choose the four-digit academic year of the term you want to copy from, for example 2027.');
+    }
+    const season = normalizeSeason(sourceSeason);
+    if (!season) {
+      return fail(400, 'Select a valid source season.', `The source season must be one of: ${SEASONS.join(', ')}.`);
+    }
+    if (!targetTermId || !mongoose.isValidObjectId(targetTermId)) {
+      return fail(400, 'Select a valid target academic term.', 'Choose an existing academic term to copy the offerings into.');
+    }
+
+    const targetTerm = await AcademicTerm.findById(targetTermId);
+    if (!targetTerm) {
+      return fail(404, 'The target academic term was not found.', 'Refresh the page and choose an existing target term, or create the term first (FR-16).');
+    }
+
+    const sourceTerms = findTermsBySeasonAndYear(await AcademicTerm.find(), season, year);
+    if (sourceTerms.length === 0) {
+      return fail(404, `No ${season} ${year} academic term was found.`, 'Check the source year and season. The source term name must include its season and year, for example "Winter 2027".');
+    }
+    if (sourceTerms.length > 1) {
+      return fail(409, `More than one ${season} ${year} academic term exists (${sourceTerms.map((t) => t.name).join(', ')}).`, 'Rename the duplicate terms so only one matches this season and year, then retry.');
+    }
+    const sourceTerm = sourceTerms[0];
+    if (String(sourceTerm._id) === String(targetTerm._id)) {
+      return fail(400, 'The source and target terms are the same.', 'Choose a different target term to copy the offerings into.');
+    }
+
+    const sourceOfferings = await CourseOffering.find({ academicTerm: sourceTerm._id }).populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
+    if (!sourceOfferings?.length) {
+      return fail(404, `${sourceTerm.name} has no course offerings to duplicate.`, 'Choose a source term that has course offerings, or create offerings first (FR-22).');
+    }
+    const existingTarget = await CourseOffering.find({ academicTerm: targetTerm._id }).populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
+
+    const { toCreate, skipped } = buildDuplicatePlan(sourceOfferings, existingTarget, targetTerm._id);
+    const created = [];
+    const failed = [];
+    for (const item of toCreate) {
+      try {
+        const offering = await CourseOffering.create(item.doc);
+        created.push({
+          offeringId: String(offering._id),
+          sourceOfferingId: item.sourceOfferingId,
+          courseCode: item.courseCode,
+          courseName: item.courseName,
+          instructors: item.instructorRefs,
+          coordinator: item.coordinatorRef,
+          status: offering.status,
+          capacity: offering.capacity,
+          enrolledCount: offering.enrolledCount,
+          slotCount: offering.scheduleSlots?.length || 0,
+          scheduleSlots: (offering.scheduleSlots || []).map((slot) => ({
+            type: slot.type, group: slot.group, day: slot.day, period: slot.period,
+            startTime: slot.startTime, endTime: slot.endTime, location: slot.location,
+            instructor: slot.instructor, capacity: slot.capacity, enrolledCount: slot.enrolledCount,
+            remainingCapacity: Math.max(0, (slot.capacity || 0) - (slot.enrolledCount || 0)),
+          })),
+        });
+      } catch (error) {
+        if (error?.code === 11000) {
+          // Another request created this course's offering first; never overwrite it.
+          skipped.push({ sourceOfferingId: item.sourceOfferingId, courseCode: item.courseCode, courseName: item.courseName,
+            reason: 'An offering for this course was created in the target term at the same time. It was left unchanged.' });
+        } else {
+          failed.push({ sourceOfferingId: item.sourceOfferingId, courseCode: item.courseCode, courseName: item.courseName,
+            reason: error?.name === 'ValidationError' ? Object.values(error.errors || {}).map((e) => e.message).join(' ') || error.message : 'The offering could not be saved.' });
+        }
+      }
+    }
+
+    const conflicts = findDuplicationConflicts(created, existingTarget);
+    const instructorNotSet = findSlotsWithoutInstructor(created);
+    const parts = [`Duplicated ${created.length} offering(s) from ${sourceTerm.name} into ${targetTerm.name} as unpublished drafts`];
+    if (skipped.length) parts.push(`skipped ${skipped.length}`);
+    if (failed.length) parts.push(`${failed.length} could not be saved`);
+    if (conflicts.length) parts.push(`${conflicts.length} timetable conflict warning(s)`);
+    if (instructorNotSet.length) parts.push(`${instructorNotSet.length} slot(s) with no instructor set`);
+
+    return res.status(created.length ? 201 : 200).json({
+      success: true,
+      message: `${parts.join('; ')}.`,
+      hint: 'Review the draft offerings and resolve any conflicts, then publish them (FR-27) before scheduling can use them.',
+      data: {
+        sourceTerm: { _id: String(sourceTerm._id), name: sourceTerm.name, season, year },
+        targetTerm: { _id: String(targetTerm._id), name: targetTerm.name },
+        createdCount: created.length,
+        skippedCount: skipped.length,
+        failedCount: failed.length,
+        created,
+        skipped,
+        failed,
+        conflicts,
+        instructorNotSet,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to duplicate course offerings.',
+      hint: 'Check the database connection and try again. No existing offerings were changed.',
+    });
+  }
+};
