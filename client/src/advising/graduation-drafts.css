@@ -69,3 +69,10 @@
 .graduation-exit-reason { display:flex;flex-direction:column;gap:8px;margin-top:18px;font-size:12px;font-weight:600; }
 .graduation-exit-reason textarea { width:100%;resize:vertical;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.6; }
 .graduation-exit-reason textarea:focus-visible,.graduation-exit-exam > summary:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
+.submitted-plan-heading { display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px; }
+.submitted-plan-summary { display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px;margin:0 0 24px; }
+.submitted-plan-summary dt { color:var(--muted);font-size:11px;margin-bottom:6px; }
+.submitted-plan-summary dd { margin:0;font-size:13px;overflow-wrap:anywhere; }
+.submitted-plan-summary small { display:block;margin-top:5px;color:var(--muted); }
+.submitted-graduation-plans .student-table { table-layout:auto; }
+.submitted-graduation-plans .student-table th:first-child { width:auto; }

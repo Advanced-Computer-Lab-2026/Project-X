@@ -9,9 +9,12 @@ import { approvedExitExamForPlan } from '../services/approvedExitExam.js';
 import { attachAcademicHistory } from '../controllers/advisingStudentController.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
+import submittedGraduationPlanRoutes from './submittedGraduationPlanRoutes.js';
 
 const router = express.Router();
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
+// FR110's read-only staff views must be mounted before the Advisor-only draft routes.
+router.use('/submitted', submittedGraduationPlanRoutes);
 router.use(requireAuth, requireRoles('ADVISOR'), requireAdvisingMembership);
 router.param('studentId', async (req, res, next, id) => {
   try {
@@ -43,16 +46,16 @@ router.post('/:studentId/exit-exams', async (req, res, next) => {
     const plan = await GraduationPlan.findOne({ _id: planId, student: req.params.studentId, createdBy: req.auth.id }).lean();
     if (!plan) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Open one of your own saved graduation drafts.');
     if (plan.academicYear !== academicYear) return fail(res, 409, 'PLAN_CHANGED', 'The planning year has changed.', 'Reload the saved draft and check eligibility again.');
+    if (await ExitExamRequest.exists({ student: req.params.studentId, status: { $in: ['Pending', 'Approved'] } })) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details or contact the Coordinator before requesting another exam.');
     // Re-read academic records at submission; never trust frontend eligibility or status.
     const eligibility = await loadExitExamEligibility(req.params.studentId, plan);
     if (!eligibility) return fail(res, 404, 'STUDENT_NOT_FOUND', 'Advising student not found.', 'Return to the advising list and select a student.');
     const normalize = value => value.replace(/\s+/g, '').toUpperCase();
     if (!eligibility.eligible || normalize(eligibility.course.courseCode) !== normalize(courseCode)) return fail(res, 422, 'EXIT_EXAM_NOT_ELIGIBLE', eligibility.message || 'The selected course is not eligible for an exit exam.', 'Reload the draft and resolve the eligibility checks before requesting an exam.');
-    if (await ExitExamRequest.exists({ student: req.params.studentId, status: { $in: ['Pending', 'Approved'] } })) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details or contact the Coordinator before requesting another exam.');
     if (!await GraduationPlan.exists({ _id: plan._id, student: req.params.studentId, createdBy: req.auth.id, status: 'Draft', updatedAt: plan.updatedAt })) return fail(res, 409, 'PLAN_CHANGED', 'The draft changed while eligibility was checked.', 'Reload the draft and try again.');
     const request = await ExitExamRequest.create({ student: req.params.studentId, requestedBy: req.auth.id,
       courseCode: eligibility.course.courseCode, courseName: eligibility.course.courseName, academicYear, reason: reason.trim(), status: 'Pending',
-      graduationPlan: plan._id, eligibilityEvidence: { checkedAt: new Date(), planUpdatedAt: plan.updatedAt, termChecks: eligibility.termChecks } });
+      graduationPlan: plan._id, eligibilityEvidence: { strategy: 'all-course-term-placements-v1', checkedAt: new Date(), planUpdatedAt: plan.updatedAt, termChecks: eligibility.termChecks } });
     res.status(201).json({ success: true, data: { request } });
   } catch (error) {
     if (error.code === 11000) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details before trying again.');

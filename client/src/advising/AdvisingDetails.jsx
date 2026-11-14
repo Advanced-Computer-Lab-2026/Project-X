@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import GraduationDrafts from './GraduationDrafts.jsx';
 import ExitExamReview from './ExitExamReview.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
@@ -737,6 +738,7 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
+  if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
   if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
   if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
@@ -770,7 +772,8 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const recordId = self ? 'me' : studentId;
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
   const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
-  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }] : user?.role === 'COORDINATOR' ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }] : staffTabs;
+  const submittedTab = { id: 'submitted-plans', label: 'Submitted graduation plans' };
+  const pageTabs = self ? selfTabs : user?.role === 'ADVISOR' ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab] : user?.role === 'COORDINATOR' ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab] : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });

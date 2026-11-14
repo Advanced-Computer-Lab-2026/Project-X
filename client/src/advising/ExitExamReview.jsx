@@ -41,7 +41,15 @@ export default function ExitExamReview({ student }) {
       const data = await request(`/exit-exams/${encodeURIComponent(selected.request._id)}/decision`, { method: 'POST', body: { decision, responseNote: note } });
       setRows(current => current.map(item => item._id === data.request._id ? { ...item, ...data.request } : item));
       setMessage(`Exit-exam request ${data.request.status.toLowerCase()}.`); setSelected(null); setAttempt(value => value + 1);
-    } catch (failure) { setError(failure); }
+    } catch (failure) {
+      setError(failure);
+      if (['PLAN_CHANGED', 'REQUEST_CHANGED', 'REQUEST_ALREADY_DECIDED', 'EXIT_EXAM_NOT_ELIGIBLE'].includes(failure.code)) {
+        try {
+          const refreshed = await request(`/exit-exams/${encodeURIComponent(selected.request._id)}`);
+          setSelected(refreshed); setDecision('');
+        } catch { /* Keep the original decision error and retry guidance. */ }
+      }
+    }
     finally { setBusy(false); }
   };
   const close = () => { if (!busy) { setSelected(null); setError(null); } };
@@ -60,11 +68,11 @@ export default function ExitExamReview({ student }) {
       {selected && <>
         <p>{student.fullName} · {student.studentId}</p><p><b>{selected.request.courseCode}</b> · {selected.request.courseName}<br/>{selected.request.academicYear}</p>
         <div className="graduation-exit-record"><b>Advisor’s reason</b><p>{selected.request.reason}</p></div>
+        {error && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span></div>}
         {selected.request.status === 'Pending' ? <form onSubmit={send}>
           <p className="graduation-feedback" role="status">{selected.eligibility?.message}</p>
           <div className="graduation-field"><label htmlFor="exit-review-decision">Decision</label><select id="exit-review-decision" autoFocus required disabled={busy} value={decision} onChange={event => setDecision(event.target.value)}><option value="">Choose a decision</option><option value="Approved" disabled={!selected.eligibility?.eligible}>Approve exit exam</option><option value="Rejected">Reject request</option></select></div>
           <div className="graduation-exit-reason"><label htmlFor="exit-review-note">Response note</label><textarea id="exit-review-note" required maxLength={2000} rows={4} disabled={busy} value={note} onChange={event => setNote(event.target.value)}/></div>
-          {error && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span></div>}
           <div className="graduation-delete-actions"><button type="button" className="subtle-button" disabled={busy} onClick={close}>Cancel</button><button type="submit" className="btn-primary" disabled={busy || !decision || !note.trim() || (decision === 'Approved' && !selected.eligibility?.eligible)}>{busy ? 'Saving…' : 'Save decision'}</button></div>
         </form> : <>
           <div className="graduation-exit-record"><b>{selected.request.status}</b><p>{selected.request.responseNote || 'No response note was recorded.'}</p>{selected.request.decidedAt && <p>{new Date(selected.request.decidedAt).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</p>}</div>

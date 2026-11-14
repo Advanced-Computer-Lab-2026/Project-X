@@ -94,7 +94,7 @@ export default function GraduationDrafts({ student }) {
     setEditing(true); setMessage(''); setError(null);
   };
   const courseNames = new Map([...(student.courseRecord?.completed || []), ...(student.courseRecord?.current || []), ...remainingCourses].map(course => [normalizeCode(course.courseCode), course.courseName]));
-  const setupCodes = new Set(['MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM']);
+  const setupCodes = new Set(['MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM', 'CURRICULUM_UNAVAILABLE', 'EXTRA_HOURS_UNVERIFIED']);
   const issues = [...new Map((validation?.issues || []).map(issue => [JSON.stringify([issue.code, issue.courseCode, issue.term, issue.message]), issue])).values()];
   const unassignedIssues = issues.filter(issue => issue.code === 'UNASSIGNED_COURSE');
   const setupIssues = issues.filter(issue => setupCodes.has(issue.code));

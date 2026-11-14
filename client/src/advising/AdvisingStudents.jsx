@@ -3,11 +3,15 @@ import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, 
 import AdvisingDetails from './AdvisingDetails.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
+import { useAuth } from '../hooks/useAuth.js';
 
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
 function AdvisingStudents({ onBack }) {
+  const { user } = useAuth();
+  const [showSubmitted, setShowSubmitted] = useState(false);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
@@ -59,6 +63,7 @@ function AdvisingStudents({ onBack }) {
 
   // The list keeps its search and filters while a student's details are open.
   if (selectedId) return <AdvisingDetails studentId={selectedId} onBack={() => setSelectedId(null)}/>;
+  if (showSubmitted && ['ADVISOR', 'COORDINATOR'].includes(user.role)) return <section className="directory-section"><SubmittedGraduationPlans onBack={() => setShowSubmitted(false)}/></section>;
 
   return (
     <section className="directory-section" aria-labelledby="advising-title">
@@ -68,7 +73,10 @@ function AdvisingStudents({ onBack }) {
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
           <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
         </div>
-        {onBack && <div className="heading-actions"><button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button></div>}
+        <div className="heading-actions">
+          {['ADVISOR', 'COORDINATOR'].includes(user.role) && <button type="button" className="subtle-button" onClick={() => setShowSubmitted(true)}>Submitted graduation plans</button>}
+          {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
+        </div>
       </div>
 
       <div className="directory-panel">
