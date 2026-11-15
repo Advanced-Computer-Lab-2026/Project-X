@@ -7,6 +7,9 @@ const studentScheduleSchema = new mongoose.Schema(
     template: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleTemplate' },
     academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', required: true },
     status: { type: String, enum: ['Draft', 'Ready for Student Review', 'Processed'], default: 'Draft' },
+    // FR-123 versioning is independent of Mongoose's __v document version key.
+    // Older schedules intentionally remain unset until a tracked processing succeeds.
+    scheduleVersion: { type: Number, min: 0 },
     validationIssues: [String],
     complete: { type: Boolean, default: false },
     groupNumber: String,
@@ -30,6 +33,8 @@ const studentScheduleSchema = new mongoose.Schema(
       byEmail: String,
       byRole: String,
       at: { type: Date, default: Date.now },
+      // Optional for historical entries created before FR-123.
+      scheduleVersion: { type: Number, min: 1 },
     }],
   },
   { timestamps: true }

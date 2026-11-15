@@ -6,6 +6,7 @@ import { SchedulingError, requireRule } from '../services/schedulingRules.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
 import { findCourse, loadOffering, slotOptions, requiredComponents, assignSlots, removeSlot, changeSlot, componentKey } from '../services/advisingSlots.js';
 import { markReadyForReview, processSchedule, reopenSchedule } from '../services/advisingWorkflow.js';
+import { versionedWorkflowHistory } from '../services/scheduleVersion.js';
 
 // Same error shape as the rest of the API, so the client can show the message and hint.
 const handler = (action, fn) => async (req, res) => {
@@ -52,8 +53,8 @@ async function scheduleView(student, term, schedule) {
         processedAt: schedule.processedAt ?? null,
         updatedAt: schedule.updatedAt,
         // FR80-82: newest first.
-        workflowHistory: [...(schedule.workflowHistory || [])].reverse().map(({ action, reason, byName, byEmail, byRole, at }) =>
-            ({ action, reason: reason || '', byName, byEmail, byRole, at })),
+        workflowHistory: versionedWorkflowHistory(schedule.workflowHistory || []).map(({ action, reason, byName, byEmail, byRole, at, scheduleVersion }) =>
+            ({ action, reason: reason || '', byName, byEmail, byRole, at, scheduleVersion })),
         courses: schedule.courses.map((course) => {
             const filled = new Set(course.slots.map(componentKey));
             const required = requiredComponents(byId.get(String(course.offeringId)));

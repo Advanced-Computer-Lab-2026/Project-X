@@ -6,6 +6,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import { SchedulingError, requireRule, assertCompleteCourses } from './schedulingRules.js';
 import { inTransaction } from './advisingSlots.js';
 import { validateScheduleDetailed } from './advisingValidation.js';
+import { nextScheduleVersion, reopenedScheduleVersion } from './scheduleVersion.js';
 
 export const REOPEN_REASON_MAX = 500;
 
@@ -52,7 +53,7 @@ export function markReadyForReview(scheduleId, staff) {
             schedule.status === 'Processed' ? 'Reopen it first if it needs changes.' : 'Process it once the student review is done.');
         await assertValid(schedule, 'marked ready');
         schedule.set({ status: 'Ready for Student Review', complete: true, validationIssues: [] });
-        schedule.workflowHistory.push({ action: 'Ready for Student Review', ...actor(staff) });
+        schedule.workflowHistory.push({ action: 'Ready for Student Review', scheduleVersion: nextScheduleVersion(schedule), ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Ready for Student Review', 'Process the schedule after the student review', session);
         return schedule;
@@ -70,8 +71,9 @@ export function processSchedule(scheduleId, staff) {
         const blocker = UNRESOLVED[student?.workflowStatus];
         if (blocker) throw new SchedulingError(409, `The schedule cannot be processed: ${blocker[0]}`, blocker[1]);
         await assertValid(schedule, 'processed');
-        schedule.set({ status: 'Processed', complete: true, validationIssues: [], processedAt: new Date() });
-        schedule.workflowHistory.push({ action: 'Processed', ...actor(staff) });
+        const scheduleVersion = nextScheduleVersion(schedule);
+        schedule.set({ status: 'Processed', complete: true, validationIssues: [], processedAt: new Date(), scheduleVersion });
+        schedule.workflowHistory.push({ action: 'Processed', scheduleVersion, ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Processed', '', session);
         return schedule;
@@ -88,8 +90,9 @@ export async function reopenSchedule(scheduleId, staff, rawReason) {
         const schedule = await loadForUpdate(scheduleId, session);
         requireRule(schedule.status === 'Processed', `This schedule is ${schedule.status}, not Processed.`, 409,
             'Only a processed schedule can be reopened. A Draft can be edited directly.');
+        const scheduleVersion = reopenedScheduleVersion(schedule);
         schedule.set({ status: 'Draft', complete: false, processedAt: undefined });
-        schedule.workflowHistory.push({ action: 'Reopened', reason, ...actor(staff) });
+        schedule.workflowHistory.push({ action: 'Reopened', reason, scheduleVersion, ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Reopened', 'Complete and validate the reopened draft, then mark it ready for student review', session);
         return schedule;

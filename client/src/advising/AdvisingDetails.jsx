@@ -6,6 +6,7 @@ import { getAcademicTerms } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
 import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import ScheduleHistory from './ScheduleHistory.jsx';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
@@ -749,6 +750,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
   if (tab.id === 'wallet' && self) return <Wallet/>;
+  if (tab.id === 'schedule-history' && !self) return <ScheduleHistory studentId={student._id}/>;
   if (tab.id === 'draft-schedule' && !self) return <DraftScheduleBuilder key={student._id} student={student}/>;
 
   return (
@@ -770,7 +772,10 @@ function AdvisingDetails({ studentId, onBack, self = false }) {
   const recordId = self ? 'me' : studentId;
   const { user } = useAuth();
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
-  const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const pageTabs = self ? selfTabs : [
+    ...tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff),
+    ...(['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) ? [{ id: 'schedule-history', label: 'Schedule history' }] : []),
+  ];
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });

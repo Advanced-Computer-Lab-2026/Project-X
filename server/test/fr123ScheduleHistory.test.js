@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, mock, test } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
+import Student from '../models/Student.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import AcademicTerm from '../models/AcademicTerm.js';
+import User from '../models/User.js';
+import { RevokedToken } from '../models/RevokedToken.js';
+import historyRoutes from '../routes/advisingScheduleHistoryRoutes.js';
+import { getGlobalScheduleHistory, getStudentScheduleHistory } from '../controllers/advisingScheduleHistoryController.js';
+import { currentScheduleVersion, nextScheduleVersion, reopenedScheduleVersion, resolveWorkflowHistoryVersions } from '../services/scheduleVersion.js';
+import { markReadyForReview, processSchedule, reopenSchedule } from '../services/advisingWorkflow.js';
+import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';
+import CourseOffering from '../models/CourseOffering.js';
+
+const ORIGINAL_ENV = { secret: process.env.JWT_SECRET, expiry: process.env.JWT_EXPIRES_IN };
+process.env.JWT_SECRET = randomBytes(32).toString('hex');
+process.env.JWT_EXPIRES_IN = '1h';
+after(() => {
+  if (ORIGINAL_ENV.secret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = ORIGINAL_ENV.secret;
+  if (ORIGINAL_ENV.expiry === undefined) delete process.env.JWT_EXPIRES_IN; else process.env.JWT_EXPIRES_IN = ORIGINAL_ENV.expiry;
+});
+afterEach(() => mock.restoreAll());
+
+const oid = (n) => new mongoose.Types.ObjectId(n.toString(16).padStart(24, '0'));
+const STUDENT_ID = oid(1), TERM_ID = oid(2), OFFERING_ID = oid(3), LECTURE_ID = oid(4), TUTORIAL_ID = oid(5);
+const STAFF = { id: oid(6).toString(), fullName: 'Noura Hassan', email: 'noura.hassan@guc.edu.eg', role: 'ADVISOR' };
+const studentRecord = { _id: STUDENT_ID, studentId: '64-12345', fullName: 'Mira Salim', type: 'Advising', workflowStatus: 'Ready for Student Review' };
+const timetable = [
+  { _id: LECTURE_ID, type: 'Lecture', meetingNumber: 1, group: '1', day: 'Sunday', period: 1, startTime: '08:30', endTime: '10:00', location: 'H1', capacity: 30, enrolledCount: 1 },
+  { _id: TUTORIAL_ID, type: 'Tutorial', meetingNumber: 1, group: '1', day: 'Monday', period: 2, startTime: '10:15', endTime: '11:45', location: 'C7.01', capacity: 25, enrolledCount: 1 },
+];
+const assigned = (slot) => { const { _id, capacity, enrolledCount, ...rest } = slot; return { slotId: _id, ...rest }; };
+const query = (value) => {
+  const q = { select: () => q, populate: () => q, sort: () => q, skip: () => q, limit: () => q, session: () => q, lean: () => q,
+    then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) };
+  return q;
+};
+const res = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
+
+function historyFixture({ status = 'Draft', scheduleVersion, history = [], failStudentUpdate = false } = {}) {
+  const schedule = new StudentSchedule({
+    _id: oid(10), student: STUDENT_ID, academicTerm: TERM_ID, status,
+    complete: status !== 'Draft', validationIssues: [], scheduleVersion,
+    workflowHistory: history,
+    courses: [{ offeringId: OFFERING_ID, courseCode: 'CSEN501', courseName: 'Databases', creditHours: 4,
+      slots: timetable.map(assigned) }],
+  });
+  schedule.save = async (options = {}) => {
+    assert.ok(options.session, 'schedule and history writes must use the transaction session');
+    await schedule.validate();
+    return schedule;
+  };
+  const student = { _id: STUDENT_ID, type: 'Advising', semester: 5, gpa: 2.5,
+    standing: 'Good Academic Standing', major: 'CS', faculty: 'MET', workflowStatus: status };
+  let lock = Promise.resolve();
+  mock.method(mongoose, 'startSession', async () => {
+    const session = {
+      async withTransaction(work) {
+        let unlock;
+        const previous = lock;
+        lock = new Promise((resolve) => { unlock = resolve; });
+        await previous;
+        const snapshot = schedule.toObject();
+        try { return await work(session); }
+        catch (error) { schedule.overwrite(snapshot); throw error; }
+        finally { unlock(); }
+      },
+      async endSession() {},
+    };
+    return session;
+  });
+  mock.method(StudentSchedule, 'findById', () => query(schedule));
+  mock.method(Student, 'findById', () => query(student));
+  mock.method(Student, 'updateOne', async (_filter, update, options) => {
+    assert.ok(options.session);
+    if (failStudentUpdate) throw new Error('Injected persistence failure');
+    Object.assign(student, update.$set);
+    return { acknowledged: true };
+  });
+  mock.method(AcademicTerm, 'findById', () => query({ _id: TERM_ID, name: 'Winter 2026', season: 'Winter' }));
+  mock.method(CourseRecord, 'find', () => query([]));
+  mock.method(Course, 'find', () => query([{ _id: oid(7), code: 'CSEN501', name: 'Databases', creditHours: 4, prerequisites: [], type: 'core', major: 'CS', offeringSeason: 'Winter', curriculumPlacements: [{ semester: 5, scope: 'Common' }] }]));
+  mock.method(CourseOffering, 'find', () => query([{ _id: OFFERING_ID, course: oid(7), academicTerm: TERM_ID, status: 'Open', capacity: 60, enrolledCount: 1, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: timetable }]));
+  return { schedule, student };
+}
+
+test('legacy workflow versions derive only from unambiguous process/reopen order', () => {
+  const history = [
+    { action: 'Ready for Student Review' }, { action: 'Processed' },
+    { action: 'Reopened' }, { action: 'Ready for Student Review' }, { action: 'Processed' },
+  ];
+  assert.deepEqual(resolveWorkflowHistoryVersions(history).map((entry) => entry.scheduleVersion), [1, 1, 1, 2, 2]);
+  assert.equal(resolveWorkflowHistoryVersions([{ action: 'Reopened' }])[0].scheduleVersion, null);
+  assert.equal(currentScheduleVersion({ workflowHistory: history }), 2);
+});
+
+test('hydrating legacy workflow entries does not materialize a scheduleVersion field', () => {
+  const schedule = StudentSchedule.hydrate({
+    _id: oid(11), student: STUDENT_ID, academicTerm: TERM_ID, status: 'Draft',
+    workflowHistory: [
+      { action: 'Processed', at: new Date('2025-01-01T00:00:00Z') },
+      { action: 'Reopened', at: new Date('2025-01-02T00:00:00Z') },
+    ],
+  });
+  const before = schedule.toObject().workflowHistory;
+  assert.deepEqual(resolveWorkflowHistoryVersions(schedule.workflowHistory).map((entry) => [entry.action, entry.scheduleVersion]), [
+    ['Processed', 1], ['Reopened', 1],
+  ]);
+  assert.equal(currentScheduleVersion(schedule), 1);
+  assert.equal(nextScheduleVersion(schedule), 2);
+  assert.equal(reopenedScheduleVersion(schedule), 1);
+  assert.ok(before.every((entry) => !Object.hasOwn(entry, 'scheduleVersion')));
+  assert.ok(schedule.toObject().workflowHistory.every((entry) => !Object.hasOwn(entry, 'scheduleVersion')));
+});
+
+test('processing a Mongoose-hydrated legacy schedule advances from its derived version', async () => {
+  const legacyHistory = [
+    { action: 'Processed', at: new Date('2025-01-01T00:00:00Z'), byName: 'Legacy Staff' },
+    { action: 'Reopened', at: new Date('2025-01-02T00:00:00Z'), byName: 'Legacy Staff' },
+  ];
+  const { schedule } = historyFixture({ history: legacyHistory });
+  assert.equal(currentScheduleVersion(schedule), 1);
+  await markReadyForReview(schedule._id, STAFF);
+  assert.equal(schedule.workflowHistory.at(-1).scheduleVersion, 2);
+  await processSchedule(schedule._id, STAFF);
+  assert.equal(schedule.scheduleVersion, 2);
+  assert.deepEqual(schedule.workflowHistory.map((entry) => [entry.action, entry.scheduleVersion ?? null]), [
+    ['Processed', null], ['Reopened', null],
+    ['Ready for Student Review', 2], ['Processed', 2],
+  ]);
+});
+
+test('FR-123 process → reopen → process records versions 1 → 1 → 2', async () => {
+  const { schedule } = historyFixture();
+  await markReadyForReview(schedule._id, STAFF);
+  await processSchedule(schedule._id, STAFF);
+  await reopenSchedule(schedule._id, STAFF, 'Approved timetable change');
+  await markReadyForReview(schedule._id, STAFF);
+  await processSchedule(schedule._id, STAFF);
+  assert.deepEqual(schedule.workflowHistory.map((entry) => [entry.action, entry.scheduleVersion]), [
+    ['Ready for Student Review', 1], ['Processed', 1], ['Reopened', 1],
+    ['Ready for Student Review', 2], ['Processed', 2],
+  ]);
+  assert.equal(schedule.scheduleVersion, 2);
+});
+
+test('FR-123 failed persistence rolls back status, version, and newly appended history', async () => {
+  const { schedule } = historyFixture({ status: 'Ready for Student Review', failStudentUpdate: true });
+  await assert.rejects(processSchedule(schedule._id, STAFF), /Injected persistence failure/);
+  assert.equal(schedule.status, 'Ready for Student Review');
+  assert.equal(schedule.scheduleVersion, undefined);
+  assert.deepEqual(schedule.workflowHistory, []);
+});
+
+test('unsuccessful processing and reopening do not create events or advance the version', async () => {
+  const draft = historyFixture({ status: 'Draft' });
+  await assert.rejects(processSchedule(draft.schedule._id, STAFF), (error) => error.status === 409);
+  assert.equal(draft.schedule.scheduleVersion, undefined);
+  assert.equal(draft.schedule.workflowHistory.length, 0);
+
+  const ready = historyFixture({ status: 'Ready for Student Review' });
+  await assert.rejects(reopenSchedule(ready.schedule._id, STAFF, 'Not processed yet'), (error) => error.status === 409);
+  assert.equal(ready.schedule.scheduleVersion, undefined);
+  assert.equal(ready.schedule.workflowHistory.length, 0);
+});
+
+test('concurrent processing produces one committed version and rejects the duplicate transition', async () => {
+  const { schedule } = historyFixture({ status: 'Ready for Student Review' });
+  const results = await Promise.allSettled([processSchedule(schedule._id, STAFF), processSchedule(schedule._id, STAFF)]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
+  assert.equal(schedule.scheduleVersion, 1);
+  assert.deepEqual(schedule.workflowHistory.map((entry) => [entry.action, entry.scheduleVersion]), [['Processed', 1]]);
+});
+
+test('concurrent reopening records the current version once and does not advance it', async () => {
+  const { schedule } = historyFixture({ status: 'Processed', scheduleVersion: 1,
+    history: [{ action: 'Processed', scheduleVersion: 1, at: new Date(), ...STAFF }] });
+  const results = await Promise.allSettled([reopenSchedule(schedule._id, STAFF, 'Change requested'), reopenSchedule(schedule._id, STAFF, 'Change requested')]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
+  assert.equal(schedule.scheduleVersion, 1);
+  assert.deepEqual(schedule.workflowHistory.map((entry) => [entry.action, entry.scheduleVersion]), [['Processed', 1], ['Reopened', 1]]);
+});
+
+test('selected-student endpoint returns required fields and does not rewrite legacy history', async () => {
+  const legacyHistory = [
+    { _id: oid(20), action: 'Ready for Student Review', at: new Date('2026-01-01T10:00:00Z'), byName: 'Staff One', byEmail: 'one@guc.edu.eg', byRole: 'COORDINATOR' },
+    { _id: oid(21), action: 'Processed', at: new Date('2026-01-02T10:00:00Z'), byName: 'Staff One', byEmail: 'one@guc.edu.eg', byRole: 'COORDINATOR' },
+    { _id: oid(22), action: 'Reopened', reason: 'Please revise', at: new Date('2026-01-03T10:00:00Z'), byName: 'Staff Two', byEmail: 'two@guc.edu.eg', byRole: 'ADMINISTRATOR' },
+  ];
+  mock.method(Student, 'findOne', () => query(studentRecord));
+  mock.method(StudentSchedule, 'find', () => query([{ _id: oid(10), academicTerm: { name: 'Winter 2026' }, workflowHistory: legacyHistory }]));
+  const response = res();
+  await getStudentScheduleHistory({ params: { studentId: String(STUDENT_ID) }, query: {} }, response, (error) => { throw error; });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body.entries.map((entry) => [entry.studentId, entry.action, entry.scheduleVersion]), [
+    ['64-12345', 'Reopened', 1], ['64-12345', 'Processed', 1],
+  ]);
+  assert.equal(response.body.entries[0].staffFullName, 'Staff Two');
+  assert.equal(response.body.entries[0].staffEmail, 'two@guc.edu.eg');
+  assert.equal(response.body.entries[0].staffRole, 'ADMINISTRATOR');
+  assert.equal(response.body.entries[0].reason, 'Please revise');
+  assert.equal(response.body.entries[1].reason, null);
+  assert.equal(legacyHistory[1].scheduleVersion, undefined, 'legacy records remain unchanged');
+});
+
+test('ambiguous legacy entries display null version and invalid pagination fails before reads', async () => {
+  mock.method(Student, 'findOne', () => query(studentRecord));
+  mock.method(StudentSchedule, 'find', () => query([{ _id: oid(10), workflowHistory: [{ _id: oid(23), action: 'Reopened', at: new Date() }] }]));
+  const response = res();
+  await getStudentScheduleHistory({ params: { studentId: String(STUDENT_ID) }, query: {} }, response, (error) => { throw error; });
+  assert.equal(response.body.entries[0].scheduleVersion, null);
+  const invalid = res();
+  await getStudentScheduleHistory({ params: { studentId: String(STUDENT_ID) }, query: { pageSize: '101' } }, invalid, (error) => { throw error; });
+  assert.equal(invalid.statusCode, 400);
+});
+
+test('global endpoint paginates, limits the pipeline to advising students, and returns history fields', async () => {
+  const event = { _id: oid(30), action: 'Processed', at: new Date('2026-02-03T12:00:00Z'), byName: 'Staff One', byEmail: 'one@guc.edu.eg', byRole: 'COORDINATOR' };
+  let pipeline;
+  mock.method(StudentSchedule, 'aggregate', async (value) => {
+    pipeline = value;
+    return [{ entries: [{ studentId: '64-12345', scheduleId: oid(10), academicTerm: TERM_ID, entry: event,
+      fullHistory: [{ action: 'Ready for Student Review' }, event] }], total: [{ value: 26 }] }];
+  });
+  mock.method(AcademicTerm, 'find', () => query([{ _id: TERM_ID, name: 'Winter 2026' }]));
+  const response = res();
+  await getGlobalScheduleHistory({ query: { page: '2', pageSize: '25' } }, response, (error) => { throw error; });
+  assert.equal(response.body.page, 2);
+  assert.equal(response.body.total, 26);
+  assert.equal(response.body.hasMore, false);
+  assert.equal(response.body.entries[0].scheduleVersion, 1);
+  assert.equal(response.body.entries[0].academicTerm, 'Winter 2026');
+  assert.equal(response.body.entries[0].staffEmail, 'one@guc.edu.eg');
+  assert.ok(pipeline.some((stage) => stage.$match?.['studentRecord.type'] === 'Advising'));
+  assert.ok(pipeline.some((stage) => stage.$facet?.entries?.some((item) => item.$skip === 25)));
+});
+
+const USER_ID = oid(40).toString();
+const tokenFor = (role) => jwt.sign({ id: USER_ID, role, authVersion: 0 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+
+test('history routes require Coordinator or Administrator and deny Advisor and student roles', async () => {
+  mock.method(RevokedToken, 'exists', async () => null);
+  mock.method(User, 'findById', (id) => ({ select: async () => ({ _id: id, fullName: 'Staff', email: 'staff@guc.edu.eg', role: id === USER_ID ? currentRole : 'COORDINATOR', accountStatus: 'ACTIVE', authVersion: 0 }) }));
+  mock.method(Student, 'findById', (id) => ({ select: async () => ({ _id: id, fullName: 'Student', email: 'student@student.guc.edu.eg', role: currentRole, accountStatus: 'ACTIVE', authVersion: 0 }) }));
+  let currentRole = 'COORDINATOR';
+  const app = express(); app.use('/api/advising-schedule-history', historyRoutes);
+  const server = await new Promise((resolve) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+  try {
+    for (const role of ['COORDINATOR', 'ADMINISTRATOR']) {
+      currentRole = role;
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedule-history?pageSize=bad`, { headers: { Authorization: `Bearer ${tokenFor(role)}` } });
+      assert.equal(response.status, 400, `${role} passes authorization and reaches pagination validation`);
+    }
+    for (const role of ['ADVISOR', 'ADVISING_STUDENT', 'NORMAL_STUDENT']) {
+      currentRole = role;
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedule-history`, { headers: { Authorization: `Bearer ${tokenFor(role)}` } });
+      assert.equal(response.status, 403, `${role} is denied`);
+    }
+    const unauthenticated = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedule-history`);
+    assert.equal(unauthenticated.status, 401);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
