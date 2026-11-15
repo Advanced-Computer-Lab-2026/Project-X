@@ -21,6 +21,35 @@ const studentScheduleSchema = new mongoose.Schema(
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],
+    // FR60: the Bachelor Project of an eligible student and its additional courses. The additional courses are
+    // extra hours: they stay here, outside `courses`, until the extra-hours request is approved and paid.
+    bachelorProject: {
+      type: new mongoose.Schema({
+        // Chosen by the Advisor/Coordinator; it does not have to match this schedule's own term.
+        season: { type: String, enum: ['Winter', 'Spring'], required: true },
+        // The term of that season the additional courses were validated against (null when none exists yet).
+        academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', default: null },
+        academicTermName: { type: String, default: null },
+        additionalCourses: [{
+          offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
+          courseCode: { type: String, required: true },
+          courseName: { type: String, required: true },
+          creditHours: { type: Number, required: true },
+          category: { type: String, enum: ['Core', 'Humanities'], required: true },
+        }],
+        extraHours: {
+          requestedHours: { type: Number, min: 0, default: 0 },
+          approvalStatus: { type: String, enum: ['Not Required', 'Pending Approval', 'Approved', 'Rejected'], default: 'Not Required' },
+          paymentStatus: { type: String, enum: ['Not Required', 'Not Started', 'Awaiting Payment', 'Paid'], default: 'Not Required' },
+        },
+        addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        addedByRole: String,
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        addedAt: Date,
+        updatedAt: Date,
+      }, { _id: false }),
+      default: null,
+    },
     // FR80-82: every review, processing and reopening action, who did it, and the reopening reason.
     workflowHistory: [{
       action: { type: String, enum: ['Ready for Student Review', 'Processed', 'Reopened'], required: true },

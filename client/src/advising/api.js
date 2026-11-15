@@ -62,6 +62,10 @@ export const getEligibleCourses = (id, termId, signal) => planRequest(id, '/elig
 export const addDraftCourse = (id, termId, courseCode) => planRequest(id, '/draft/courses', { termId, method: 'POST', body: { courseCode } });
 export const removeDraftCourse = (id, termId, courseCode) => planRequest(id, `/draft/courses/${encodeURIComponent(courseCode)}`, { termId, method: 'DELETE' });
 export const getDraftValidation = (id, termId, signal) => planRequest(id, '/draft/validation', { termId, signal });
+// FR60: Bachelor Project (Winter or Spring) with up to 4 additional courses held as extra hours.
+export const getBachelorProject = (id, termId, signal) => planRequest(id, '/bachelor-project', { termId, signal });
+export const saveBachelorProject = (id, termId, season, additionalCourseCodes) => planRequest(id, '/bachelor-project', { termId, method: 'PUT', body: { season, additionalCourseCodes } });
+export const removeBachelorProject = (id, termId) => planRequest(id, '/bachelor-project', { termId, method: 'DELETE' });
 
 // Review, processing and reopening of the advising schedule (FR80-82).
 export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/ready-for-review`, { method: 'POST', body: { termId } });

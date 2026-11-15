@@ -4,6 +4,7 @@ import { getAcademicTerms } from '../api.js';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import ScheduleSlots from './ScheduleSlots.jsx';
 import ScheduleWorkflow from './ScheduleWorkflow.jsx';
+import BachelorProjectPanel from './BachelorProjectPanel.jsx';
 import {
   addDraftCourse, addMandatoryCourses, createDraft, getAdvisingSummary, getDraft, getDraftValidation,
   getEligibleCourses, removeDraftCourse, saveDraft,
@@ -485,6 +486,7 @@ function DraftScheduleBuilder({ student }) {
               <MandatoryStep mandatory={draftView.mandatory} editable={editable} busy={busy} onAdd={addMandatory}/>
               <EligibleCourses eligible={eligible} error={eligibleError} onRetry={() => loadSide()} editable={editable} busy={busy} busyCode={busyCode} onAdd={addCourse}/>
               <DraftCourses draft={draft} editable={editable} busy={busy} onRemove={setRemoving}/>
+              <BachelorProjectPanel studentId={studentId} termId={termId} reloadKey={reloadKey} onChanged={() => loadSide()}/>
               <div style={{ marginTop: 19 }}>
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
               </div>
