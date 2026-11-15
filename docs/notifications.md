@@ -58,6 +58,22 @@ run `node server/scripts/migrateAdvisorAssignmentIndexes.js` once. It creates
 the new recipient-scoped and request-identity indexes before dropping the old
 global `sourceEventId` unique index, and is safe to rerun.
 
+FR-119B sends an in-app notice to the currently assigned active Advisor when an
+Advising Student successfully submits a slot-change request or withdraws a
+Pending request. The current recipient comes from `Student.advisor`; Coordinators,
+previous Advisors, and other users are not recipients. If there is no valid active
+Advisor, the student action still succeeds and its activity event is retained
+without a notification. Advisor decisions, schedule-slot edits, and course
+offering changes do not generate FR-119B notices. Email is not sent.
+
+Each successful submit or withdrawal records a separate `ActivityEvent`. The
+request/status change, event, and any recipient-scoped in-app notification are
+committed in one MongoDB transaction. The notification uses that event's
+`sourceEventId`, so the existing `(sourceEventId, recipientModel, recipientId)`
+unique index deduplicates retries. A transaction or notification persistence
+failure does not leave the request action committed without its event/notice;
+MongoDB transaction support is required for these actions.
+
 FR117–121 event generation belongs to the owning scheduling, advising, finance,
 graduation and reminder modules. This change supplies FR5 infrastructure only;
 email delivery and real-time push are separate. An empty inbox is valid until an

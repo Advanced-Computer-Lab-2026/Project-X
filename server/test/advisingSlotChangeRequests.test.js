@@ -8,12 +8,15 @@ import router from '../routes/advisingStudentRoutes.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import CourseOffering from '../models/CourseOffering.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import User from '../models/User.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
+let activityEventCounter = 100;
 const STUDENT = id(1), ADVISOR = id(2), COORDINATOR = id(3), TERM = id(4), SCHEDULE = id(5), OFFERING = id(6), SLOT = id(7), REQUEST = id(8);
 const query = (value) => {
   const q = {
@@ -29,7 +32,7 @@ const schedule = (overrides = {}) => ({ _id: SCHEDULE, student: STUDENT, academi
 
 afterEach(() => { mock.restoreAll(); });
 
-async function withApi(role, path, { method = 'GET', body, setup = () => {} } = {}) {
+async function withApi(role, path, { method = 'GET', body, setup = () => {}, parallel = 1 } = {}) {
   const oldSecret = process.env.JWT_SECRET, oldExpiry = process.env.JWT_EXPIRES_IN;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRES_IN = '7d';
@@ -41,11 +44,15 @@ async function withApi(role, path, { method = 'GET', body, setup = () => {} } = 
   const server = await new Promise((resolve) => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
   const token = jwt.sign({ id: role === 'ADVISING_STUDENT' ? STUDENT : role === 'ADVISOR' ? ADVISOR : COORDINATOR, role, authVersion: 0 }, process.env.JWT_SECRET, { expiresIn: '1h' });
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-students${path}`, {
+    const send = async () => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-students${path}`, {
       method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    return { status: response.status, body: await response.json() };
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const results = await Promise.all(Array.from({ length: parallel }, send));
+    return parallel === 1 ? results[0] : results;
   } finally {
     await new Promise((resolve) => server.close(resolve));
     if (oldSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = oldSecret;
@@ -58,18 +65,96 @@ function scopeReads({ scheduleDoc = schedule(), termDoc = term } = {}) {
   mock.method(StudentSchedule, 'findOne', () => query(scheduleDoc));
 }
 
+function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvisor = true, failRequest = false, failEvent = false, failNotification = false, failTransaction = false, failUnknownCommit = false, sharedState } = {}) {
+  const state = sharedState || { requests: [], events: [], notices: [], requestStatus: 'Pending', advisorFilter: null };
+  const createSession = () => {
+    const session = {
+    withTransaction: async (work) => {
+      const lengths = { requests: state.requests.length, events: state.events.length, notices: state.notices.length };
+      const status = state.requestStatus;
+      try {
+        if (failTransaction) throw Object.assign(new Error('transactions are not supported by this deployment'), { code: 20 });
+        const result = await work(session);
+        if (failUnknownCommit) throw Object.assign(new Error('commit result is unknown'), { hasErrorLabel: (label) => label === 'UnknownTransactionCommitResult' });
+        return result;
+      }
+      catch (error) {
+        state.requests.length = lengths.requests;
+        state.events.length = lengths.events;
+        state.notices.length = lengths.notices;
+        state.requestStatus = status;
+        throw error;
+      }
+    },
+    endSession: async () => {},
+    };
+    return session;
+  };
+  mock.method(mongoose, 'startSession', async () => createSession());
+  mock.method(AdvisingSlotChangeRequest, 'create', async (documents, options) => {
+    assert.ok(options.session);
+    if (failRequest) throw new Error('request persistence failed');
+    if (state.requests.some((item) => item.status === 'Pending')) {
+      throw Object.assign(new Error('duplicate pending slot-change request'), { code: 11000 });
+    }
+    const [document] = documents;
+    const created = { ...document, _id: REQUEST, status: 'Pending', createdAt: new Date(), updatedAt: new Date() };
+    state.requests.push(created);
+    return [created];
+  });
+  mock.method(ActivityEvent, 'create', async (documents, options) => {
+    assert.ok(options.session);
+    if (failEvent) throw new Error('activity event persistence failed');
+    const created = documents.map((document) => ({ ...document, _id: id(activityEventCounter++) }));
+    state.events.push(...created);
+    return created;
+  });
+  mock.method(ActivityEvent, 'updateOne', async (filter, update, options) => {
+    assert.ok(options.session);
+    const event = state.events.find((item) => String(item._id) === String(filter._id));
+    if (event) event.notificationStatus = update.$set.notificationStatus;
+    return { matchedCount: event ? 1 : 0 };
+  });
+  mock.method(Student, 'findOne', (filter) => {
+    assert.deepEqual(filter, { _id: STUDENT, type: 'Advising' });
+    return query({ _id: STUDENT, advisor: currentAdvisor });
+  });
+  mock.method(User, 'findOne', (filter) => {
+    state.advisorFilter = filter;
+    return query(activeAdvisor && currentAdvisor ? { _id: currentAdvisor } : null);
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (filter, update, options) => {
+    assert.ok(options.session);
+    if (failNotification) throw new Error('notification persistence failed');
+    const notice = { _id: id(200 + state.notices.length), ...update.$setOnInsert };
+    state.notices.push({ filter, notice });
+    return notice;
+  });
+  return state;
+}
+
 test('FR40 submits a request for the exact assigned course component and slot without changing the schedule', async () => {
   scopeReads();
   mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
-  let saved;
-  mock.method(AdvisingSlotChangeRequest, 'create', async (doc) => { saved = doc; return { ...doc, _id: REQUEST, status: 'Pending', createdAt: new Date(), updatedAt: new Date() }; });
+  const state = mockSlotChangeNotificationWrites();
   const result = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
     method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT, preferenceNote: 'Prefer group 3 on Monday.' },
   });
   assert.equal(result.status, 201);
   assert.equal(result.body.data.request.status, 'Pending');
-  assert.equal(saved.currentSlotId, SLOT);
-  assert.equal(saved.preferenceNote, 'Prefer group 3 on Monday.');
+  assert.equal(state.requests[0].currentSlotId, SLOT);
+  assert.equal(state.requests[0].preferenceNote, 'Prefer group 3 on Monday.');
+  assert.equal(state.events.length, 1);
+  assert.equal(state.events[0].action, 'SLOT_CHANGE_REQUEST_SUBMITTED');
+  assert.equal(state.events[0].notificationStatus, 'SENT');
+  assert.equal(state.notices.length, 1);
+  assert.equal(state.notices[0].filter.recipientId, ADVISOR);
+  assert.equal(state.notices[0].filter.recipientModel, 'User');
+  assert.equal(state.notices[0].notice.type, 'ADVISING_SLOT_CHANGE_SUBMITTED');
+  assert.equal(state.notices[0].notice.relatedEntityId, STUDENT);
+  assert.equal(state.notices[0].notice.sourceEventId, state.events[0]._id);
+  assert.doesNotMatch(state.notices[0].notice.message, /prefer group/i);
+  assert.deepEqual(state.advisorFilter, { _id: ADVISOR, role: 'ADVISOR', accountStatus: 'ACTIVE', $or: [{ advisingStatus: 'ACTIVE' }, { advisingStatus: { $exists: false } }] });
   assert.equal(StudentSchedule.findOne.mock.calls.length, 1);
 });
 
@@ -98,9 +183,7 @@ test('FR40 treats date-only deadline as inclusive through the end of the deadlin
   const todayDateOnly = new Date(new Date().toISOString().slice(0, 10));
   scopeReads({ termDoc: { ...term, advisingDeadline: todayDateOnly } });
   mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
-  mock.method(AdvisingSlotChangeRequest, 'create', async (doc) => ({
-    ...doc, _id: REQUEST, status: 'Pending', createdAt: new Date(), updatedAt: new Date(),
-  }));
+  mockSlotChangeNotificationWrites();
   const result = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
     method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
   });
@@ -135,17 +218,160 @@ test('FR41 lists only the signed-in student’s requests and eligibility for the
 
 test('FR42 withdraws only the owner’s Pending request and rejects resolved requests', async () => {
   let update;
+  const state = mockSlotChangeNotificationWrites();
   mock.method(AdvisingSlotChangeRequest, 'findOne', () => query({ _id: REQUEST, student: STUDENT, status: 'Pending' }));
-  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', (filter, changes) => { update = { filter, changes }; return query({ _id: REQUEST, academicTerm: TERM, status: 'Withdrawn', currentSlot: slot }); });
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', (filter, changes, options) => {
+    update = { filter, changes, options };
+    assert.equal(state.requestStatus, 'Pending');
+    state.requestStatus = 'Withdrawn';
+    return query({ _id: REQUEST, student: STUDENT, academicTerm: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT, status: 'Withdrawn', currentSlot: slot });
+  });
   const result = await withApi('ADVISING_STUDENT', `/me/slot-change-requests/${REQUEST}/withdraw`, { method: 'POST', body: {} });
   assert.equal(result.status, 200);
   assert.equal(result.body.data.request.status, 'Withdrawn');
   assert.equal(update.filter.status, 'Pending');
+  assert.ok(update.options.session);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.events[0].action, 'SLOT_CHANGE_REQUEST_WITHDRAWN');
+  assert.equal(state.notices.length, 1);
+  assert.equal(state.notices[0].filter.recipientId, ADVISOR);
+  assert.equal(state.notices[0].notice.type, 'ADVISING_SLOT_CHANGE_WITHDRAWN');
+  assert.equal(state.notices[0].notice.sourceEventId, state.events[0]._id);
 
   mock.restoreAll();
   mock.method(AdvisingSlotChangeRequest, 'findOne', () => query({ _id: REQUEST, student: STUDENT, status: 'Approved' }));
   const rejected = await withApi('ADVISING_STUDENT', `/me/slot-change-requests/${REQUEST}/withdraw`, { method: 'POST', body: {} });
   assert.equal(rejected.status, 409);
+});
+
+test('FR119B skips notices for missing, inactive, or dangling assigned advisors but preserves the request action', async () => {
+  for (const advisorState of [
+    { currentAdvisor: null, activeAdvisor: false },
+    { currentAdvisor: ADVISOR, activeAdvisor: false },
+  ]) {
+    mock.restoreAll();
+    scopeReads();
+    mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+    const state = mockSlotChangeNotificationWrites(advisorState);
+    const result = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+      method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+    });
+    assert.equal(result.status, 201);
+    assert.equal(state.requests.length, 1);
+    assert.equal(state.events.length, 1);
+    assert.equal(state.notices.length, 0);
+  }
+});
+
+test('FR119B uses the currently assigned advisor at withdrawal, not the advisor at submission', async () => {
+  scopeReads();
+  mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+  const submitted = mockSlotChangeNotificationWrites({ currentAdvisor: ADVISOR });
+  const submitResult = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+    method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+  });
+  assert.equal(submitResult.status, 201);
+  assert.equal(submitted.notices[0].filter.recipientId, ADVISOR);
+  const submissionEventId = submitted.events[0]._id;
+
+  mock.restoreAll();
+  const reassignedAdvisor = id(9);
+  const withdrawn = mockSlotChangeNotificationWrites({ currentAdvisor: reassignedAdvisor });
+  mock.method(AdvisingSlotChangeRequest, 'findOne', () => query({ _id: REQUEST, student: STUDENT, status: 'Pending' }));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', (filter, changes, options) => {
+    assert.equal(filter.status, 'Pending');
+    assert.ok(options.session);
+    return query({ _id: REQUEST, student: STUDENT, academicTerm: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT, status: changes.$set.status, currentSlot: slot });
+  });
+  const withdrawResult = await withApi('ADVISING_STUDENT', `/me/slot-change-requests/${REQUEST}/withdraw`, { method: 'POST', body: {} });
+  assert.equal(withdrawResult.status, 200);
+  assert.equal(withdrawn.notices[0].filter.recipientId, reassignedAdvisor);
+  assert.notEqual(withdrawn.events[0]._id, submissionEventId);
+});
+
+test('FR119B rolls back submission when transactions, request, event, or notification persistence fail', async () => {
+  for (const failure of [{ failTransaction: true }, { failUnknownCommit: true }, { failRequest: true }, { failEvent: true }, { failNotification: true }]) {
+    mock.restoreAll();
+    scopeReads();
+    mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+    const state = mockSlotChangeNotificationWrites(failure);
+    const result = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+      method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+    });
+    assert.equal(result.status, failure.failTransaction || failure.failUnknownCommit ? 503 : 500);
+    assert.equal(state.requests.length, 0);
+    assert.equal(state.events.length, 0);
+    assert.equal(state.notices.length, 0);
+  }
+});
+
+test('FR119B concurrent duplicate submissions produce one request event and notification', async () => {
+  scopeReads();
+  mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+  const state = mockSlotChangeNotificationWrites();
+  const results = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+    method: 'POST', parallel: 2,
+    body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+  });
+  assert.deepEqual(results.map((result) => result.status).sort(), [201, 409]);
+  assert.equal(state.requests.length, 1);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.notices.length, 1);
+});
+
+test('FR119B repeated submission retry does not duplicate its event or notification', async () => {
+  scopeReads();
+  mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+  const state = mockSlotChangeNotificationWrites();
+  const body = { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT };
+  const first = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', { method: 'POST', body });
+  assert.equal(first.status, 201);
+
+  mock.restoreAll();
+  scopeReads();
+  mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+  mockSlotChangeNotificationWrites({ sharedState: state });
+  const retry = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', { method: 'POST', body });
+  assert.equal(retry.status, 409);
+  assert.equal(state.requests.length, 1);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.notices.length, 1);
+});
+
+test('FR119B concurrent withdrawal attempts produce one event and notification', async () => {
+  const state = mockSlotChangeNotificationWrites();
+  mock.method(AdvisingSlotChangeRequest, 'findOne', () => query({ _id: REQUEST, student: STUDENT, status: 'Pending' }));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', (filter, changes, options) => {
+    assert.ok(options.session);
+    if (state.requestStatus !== 'Pending') return query(null);
+    state.requestStatus = 'Withdrawn';
+    return query({ _id: REQUEST, student: STUDENT, academicTerm: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT, status: changes.$set.status, currentSlot: slot });
+  });
+  const results = await withApi('ADVISING_STUDENT', `/me/slot-change-requests/${REQUEST}/withdraw`, {
+    method: 'POST', parallel: 2, body: {},
+  });
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 409]);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.notices.length, 1);
+});
+
+test('FR119B validation and authorization failures do not create events or notices', async () => {
+  const state = mockSlotChangeNotificationWrites();
+  const invalid = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+    method: 'POST', body: {},
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(state.events.length, 0);
+  assert.equal(state.notices.length, 0);
+
+  mock.restoreAll();
+  const authState = mockSlotChangeNotificationWrites();
+  const unauthorized = await withApi('NORMAL_STUDENT', '/me/slot-change-requests', {
+    method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+  });
+  assert.equal(unauthorized.status, 403);
+  assert.equal(authState.events.length, 0);
+  assert.equal(authState.notices.length, 0);
 });
 
 test('FR43 scopes Advisors to assigned students and gives Coordinators the full list', async () => {
@@ -364,6 +590,7 @@ test('FR47 Advisor is rejected with 403 when viewing alternatives for another ad
 });
 
 test('FR48 rejects an advising-student slot-change request with an optional response note', async () => {
+  const notificationState = mockSlotChangeNotificationWrites();
   let savedStatus = '', savedNote = '';
   const mockDoc = {
     _id: REQUEST,
@@ -380,6 +607,8 @@ test('FR48 rejects an advising-student slot-change request with an optional resp
   assert.equal(result.body.success, true);
   assert.equal(savedStatus, 'Rejected');
   assert.equal(savedNote, 'No matching times available.');
+  assert.equal(notificationState.events.length, 0);
+  assert.equal(notificationState.notices.length, 0);
 });
 
 test('FR48 approves a slot-change request, updating schedule slot snapshot and offering enrolledCounts', async () => {
