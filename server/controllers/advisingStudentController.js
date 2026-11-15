@@ -15,6 +15,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
+import { isDeadlinePassed } from '../services/schedulingRules.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
 const ADVISOR_FIELDS = 'fullName email accountStatus';
@@ -390,7 +391,7 @@ export const updatePreferences = async (req, res) => {
         // Fallback to the latest term if we are currently outside any active term brackets
         const latestTerm = activeTerm || await AcademicTerm.findOne().sort({ createdAt: -1 });
 
-        if (latestTerm && now > latestTerm.advisingDeadline) {
+        if (latestTerm && isDeadlinePassed(latestTerm.advisingDeadline, now)) {
             return fail(res, 400, 'ADVISING_DEADLINE_PASSED',
                 'The advising deadline has passed, so preferences can no longer be changed.',
                 `The deadline for ${latestTerm.name} was ${latestTerm.advisingDeadline.toDateString()}. Contact your advisor if you still need a change.`);

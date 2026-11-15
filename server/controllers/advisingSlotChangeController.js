@@ -4,7 +4,7 @@ import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import CourseOffering from '../models/CourseOffering.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { SchedulingError, requireRule } from '../services/schedulingRules.js';
+import { SchedulingError, requireRule, assertNoClashes, isDeadlinePassed } from '../services/schedulingRules.js';
 
 const MAX_PREFERENCE_LENGTH = 500;
 const objectId = (value) => typeof value === 'string' && mongoose.isObjectIdOrHexString(value);
@@ -23,7 +23,11 @@ const slotView = (slot) => slot ? ({
 
 const serializeRequest = (request) => ({
   id: String(request._id),
-  term: request.academicTerm ? { id: String(request.academicTerm._id), name: request.academicTerm.name } : null,
+  term: request.academicTerm ? {
+    id: String(request.academicTerm._id),
+    name: request.academicTerm.name,
+    advisingDeadline: request.academicTerm.advisingDeadline ?? null,
+  } : null,
   student: request.student ? {
     id: String(request.student._id),
     studentId: request.student.studentId,
@@ -43,7 +47,14 @@ const serializeRequest = (request) => ({
   status: request.status,
   responseNote: request.responseNote || '',
   replacementSlot: slotView(request.replacementSlot),
+  respondedBy: request.respondedBy ? {
+    id: String(request.respondedBy._id),
+    fullName: request.respondedBy.fullName,
+    email: request.respondedBy.email,
+    role: request.respondedBy.role,
+  } : null,
   respondedAt: request.respondedAt ?? null,
+  withdrawnAt: request.withdrawnAt ?? null,
   createdAt: request.createdAt,
   updatedAt: request.updatedAt,
 });
@@ -89,7 +100,7 @@ function requestEligibility(schedule, term, now = new Date()) {
   if (schedule.status !== 'Ready for Student Review' || !schedule.complete || schedule.validationIssues?.length) {
     return { canRequest: false, reason: 'Slot changes are available only while a complete schedule is Ready for Student Review.' };
   }
-  if (!term.advisingDeadline || new Date(term.advisingDeadline).getTime() <= now.getTime()) {
+  if (!term.advisingDeadline || isDeadlinePassed(term.advisingDeadline, now)) {
     return { canRequest: false, reason: 'The advising deadline has passed; new slot-change requests are closed.' };
   }
   return { canRequest: true, reason: '' };
@@ -97,8 +108,9 @@ function requestEligibility(schedule, term, now = new Date()) {
 
 function populateRequest(query) {
   return query
-    .populate('academicTerm', 'name')
+    .populate('academicTerm', 'name advisingDeadline')
     .populate({ path: 'student', select: 'studentId fullName email advisor', populate: { path: 'advisor', select: 'fullName email' } })
+    .populate('respondedBy', 'fullName email role')
     .sort({ createdAt: -1 });
 }
 
@@ -254,5 +266,321 @@ export const getAdvisingSlotChangeRequests = handle('load advising slot-change r
   }
   const requests = await populateRequest(AdvisingSlotChangeRequest.find(filter).limit(500));
   return res.json({ success: true, data: { requests: requests.map(serializeRequest), count: requests.length } });
+});
+
+// FR46: Advisor or Coordinator selects an advising-student slot-change request to view its details.
+export const getAdvisingSlotChangeRequestById = handle('load slot-change request details', async (req, res) => {
+  const { requestId } = req.params;
+  requireRule(objectId(requestId), 'Choose a valid slot-change request.', 400,
+    'Select a slot-change request from the search or filter results to view its details.');
+
+  const request = await populateRequest(AdvisingSlotChangeRequest.findById(requestId));
+  requireRule(request, 'Slot-change request not found.', 404,
+    'Refresh the list; the requested record may no longer exist or belongs to another account.');
+
+  if (req.auth.role === 'ADVISOR') {
+    const assignedAdvisorId = request.student?.advisor?._id
+      ? String(request.student.advisor._id)
+      : String(request.student?.advisor || '');
+    requireRule(assignedAdvisorId === String(req.auth.id),
+      'You are not authorized to view this request.', 403,
+      'Advisors can only view slot-change requests submitted by their assigned students.');
+  }
+
+  return res.json({ success: true, data: { request: serializeRequest(request) } });
+});
+
+const clashMessage = (candidate, others) => {
+  for (const other of others) {
+    try {
+      assertNoClashes([other, candidate]);
+    } catch (error) {
+      return error.message;
+    }
+  }
+  return '';
+};
+
+async function inTransaction(work) {
+  if (mongoose.connection?.readyState !== 1 || typeof mongoose.startSession !== 'function') return work(null);
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+    let result;
+    if (session && typeof session.withTransaction === 'function') {
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result;
+    }
+    return work(null);
+  } catch (err) {
+    if (err.message && (err.message.includes('replica set') || err.message.includes('Transaction numbers') || err.message.includes('sessions are not supported'))) {
+      return work(null);
+    }
+    throw err;
+  } finally {
+    if (session) await session.endSession().catch(() => {});
+  }
+}
+
+// FR47: compare the student's current slot with available alternatives, remaining seats and timetable clashes.
+export const getSlotChangeAlternatives = handle('load slot alternatives', async (req, res) => {
+  const { requestId } = req.params;
+  requireRule(objectId(requestId), 'Choose a valid slot-change request.', 400,
+    'Select a slot-change request to view its available alternatives.');
+
+  const request = await populateRequest(AdvisingSlotChangeRequest.findById(requestId));
+  requireRule(request, 'Slot-change request not found.', 404,
+    'Refresh the request list; the request may have been removed.');
+
+  if (req.auth.role === 'ADVISOR') {
+    const assignedAdvisorId = request.student?.advisor?._id
+      ? String(request.student.advisor._id)
+      : String(request.student?.advisor || '');
+    requireRule(assignedAdvisorId === String(req.auth.id),
+      'You are not authorized to view alternatives for this request.', 403,
+      'Advisors can only view requests of their assigned students.');
+  }
+
+  const schedule = await StudentSchedule.findById(request.schedule);
+  requireRule(schedule, 'Student schedule not found.', 404,
+    'The schedule for this request could not be found.');
+
+  const offering = await CourseOffering.findById(request.offering).lean();
+  requireRule(offering, 'Course offering not found.', 404,
+    'The offering for this course could not be found.');
+
+  // Other assigned slots in the student's schedule, excluding the slot being changed
+  const otherSlots = (schedule.courses || []).flatMap((c) =>
+    (c.slots || [])
+      .filter((s) => String(s.slotId) !== String(request.currentSlotId))
+      .map((s) => ({
+        slotId: s.slotId,
+        courseCode: c.courseCode,
+        type: s.type,
+        meetingNumber: s.meetingNumber ?? 1,
+        day: s.day,
+        period: s.period,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        location: s.location,
+      }))
+  );
+
+  const targetMeetingNumber = request.currentSlot?.meetingNumber ?? 1;
+  const allOfferingSlots = offering.scheduleSlots || [];
+
+  // Find current slot in offering for accurate live seat count
+  const currentOfferingSlot = allOfferingSlots.find((s) => String(s._id) === String(request.currentSlotId));
+  const currentSlotDetails = {
+    ...slotView(request.currentSlot),
+    capacity: currentOfferingSlot?.capacity ?? 0,
+    enrolledCount: currentOfferingSlot?.enrolledCount ?? 0,
+    remainingSeats: Math.max(0, (currentOfferingSlot?.capacity ?? 0) - (currentOfferingSlot?.enrolledCount ?? 0)),
+    instructor: currentOfferingSlot?.instructor || '',
+  };
+
+  // Filter alternatives for the same component type & meeting number, excluding the current slot
+  const alternatives = allOfferingSlots
+    .filter((s) =>
+      s.type === request.componentType &&
+      (s.meetingNumber ?? 1) === targetMeetingNumber &&
+      String(s._id) !== String(request.currentSlotId)
+    )
+    .map((slot) => {
+      const capacity = slot.capacity || 0;
+      const enrolledCount = slot.enrolledCount || 0;
+      const remainingSeats = Math.max(0, capacity - enrolledCount);
+      const hasSeats = remainingSeats > 0;
+      const candidate = {
+        slotId: slot._id,
+        courseCode: request.courseCode,
+        type: slot.type,
+        meetingNumber: slot.meetingNumber ?? 1,
+        day: slot.day,
+        period: slot.period,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        location: slot.location,
+      };
+      const clashReason = clashMessage(candidate, otherSlots);
+      const hasClash = Boolean(clashReason);
+      return {
+        slotId: String(slot._id),
+        type: slot.type,
+        meetingNumber: slot.meetingNumber ?? 1,
+        group: slot.group ?? 'All',
+        day: slot.day,
+        period: slot.period ?? null,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        location: slot.location || '',
+        instructor: slot.instructor || '',
+        capacity,
+        enrolledCount,
+        remainingSeats,
+        hasSeats,
+        hasClash,
+        clashReason,
+        canSelect: hasSeats && !hasClash,
+      };
+    });
+
+  return res.json({
+    success: true,
+    data: {
+      requestId: String(request._id),
+      courseCode: request.courseCode,
+      courseName: request.courseName,
+      componentType: request.componentType,
+      currentSlot: currentSlotDetails,
+      alternatives,
+    },
+  });
+});
+
+// FR48: approve or reject an advising-student slot-change request and provide an optional response note.
+export const decideSlotChangeRequest = handle('decide slot-change request', async (req, res) => {
+  const { requestId } = req.params;
+  requireRule(objectId(requestId), 'Choose a valid slot-change request.', 400,
+    'Select a slot-change request to record a decision.');
+
+  const { action, replacementSlotId, responseNote } = req.body || {};
+  requireRule(['approve', 'reject'].includes(action), 'Choose an action: approve or reject.', 400,
+    'Specify whether you want to approve or reject this request.');
+
+  if (responseNote !== undefined && responseNote !== null) {
+    requireRule(typeof responseNote === 'string' && responseNote.trim().length <= 1000,
+      'The response note must be 1000 characters or fewer.', 400,
+      'Shorten the response note.');
+  }
+
+  const request = await populateRequest(AdvisingSlotChangeRequest.findById(requestId));
+  requireRule(request, 'Slot-change request not found.', 404,
+    'Refresh the request list; the request may have been removed.');
+  requireRule(request.status === 'Pending', `This request is already ${request.status.toLowerCase()} and cannot be decided.`, 409,
+    'Only a Pending request can be approved or rejected.');
+
+  if (req.auth.role === 'ADVISOR') {
+    const assignedAdvisorId = request.student?.advisor?._id
+      ? String(request.student.advisor._id)
+      : String(request.student?.advisor || '');
+    requireRule(assignedAdvisorId === String(req.auth.id),
+      'You are not authorized to decide this request.', 403,
+      'Advisors can only decide slot-change requests for their assigned students.');
+  }
+
+  if (action === 'reject') {
+    request.status = 'Rejected';
+    request.responseNote = (responseNote || '').trim();
+    request.respondedBy = req.auth.id;
+    request.respondedAt = new Date();
+    await request.save();
+    const updated = await populateRequest(AdvisingSlotChangeRequest.findById(requestId));
+    return res.json({ success: true, data: { request: serializeRequest(updated) } });
+  }
+
+  // Approve action
+  requireRule(objectId(replacementSlotId), 'Choose a replacement slot.', 400,
+    'Select an alternative slot to replace the currently assigned meeting.');
+
+  const updatedRequest = await inTransaction(async (session) => {
+    const reqDoc = await AdvisingSlotChangeRequest.findById(requestId).session(session);
+    requireRule(reqDoc && reqDoc.status === 'Pending', 'This request has already been resolved or withdrawn.', 409,
+      'Refresh the list to see its latest status.');
+
+    const schedule = await StudentSchedule.findById(reqDoc.schedule).session(session);
+    requireRule(schedule, 'The student schedule no longer exists.', 404,
+      'The student schedule associated with this request could not be found.');
+
+    const course = schedule.courses.find((item) => normalizeCode(item.courseCode) === normalizeCode(reqDoc.courseCode));
+    requireRule(course, `${reqDoc.courseCode} is no longer in this schedule.`, 409,
+      'The course was removed from the student schedule.');
+
+    const assignedSlot = course.slots.find((slot) => String(slot.slotId) === String(reqDoc.currentSlotId));
+    requireRule(assignedSlot, 'The currently assigned slot is no longer in the schedule.', 409,
+      'Refresh the schedule; the slot may have already been changed.');
+
+    const offering = await CourseOffering.findById(course.offeringId).session(session);
+    requireRule(offering && offering.status === 'Open', 'The course offering is not published.', 409,
+      'Only open, published offerings permit slot changes.');
+
+    const newSlot = offering.scheduleSlots.id(replacementSlotId);
+    requireRule(newSlot, 'The selected replacement slot does not exist in this course offering.', 409,
+      'Refresh the alternatives list and choose an offered slot.');
+    requireRule(newSlot.type === reqDoc.componentType, 'The selected replacement slot is not the same component type.', 400,
+      'Choose a slot that matches the requested component type.');
+    requireRule((newSlot.meetingNumber ?? 1) === (reqDoc.currentSlot?.meetingNumber ?? 1), 'The selected slot meeting number does not match.', 400,
+      'Choose a slot that matches the same meeting number.');
+    requireRule((newSlot.enrolledCount || 0) < newSlot.capacity,
+      `${newSlot.type} Group ${newSlot.group} has no remaining seats.`, 409,
+      'Choose an alternative slot that has remaining capacity.');
+
+    // Clash detection against student's other assigned slots
+    const otherSlots = (schedule.courses || []).flatMap((c) =>
+      (c.slots || [])
+        .filter((s) => String(s.slotId) !== String(reqDoc.currentSlotId))
+        .map((s) => ({
+          slotId: s.slotId,
+          courseCode: c.courseCode,
+          type: s.type,
+          meetingNumber: s.meetingNumber ?? 1,
+          day: s.day,
+          period: s.period,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          location: s.location,
+        }))
+    );
+
+    const candidate = {
+      slotId: newSlot._id,
+      courseCode: course.courseCode,
+      type: newSlot.type,
+      meetingNumber: newSlot.meetingNumber ?? 1,
+      day: newSlot.day,
+      period: newSlot.period,
+      startTime: newSlot.startTime,
+      endTime: newSlot.endTime,
+      location: newSlot.location,
+    };
+    const clash = clashMessage(candidate, otherSlots);
+    requireRule(!clash, clash, 409, 'Choose an alternative slot that does not clash with the student schedule.');
+
+    // Move seat counts in offering
+    const oldSlot = offering.scheduleSlots.id(reqDoc.currentSlotId);
+    if (oldSlot) oldSlot.enrolledCount = Math.max(0, (oldSlot.enrolledCount || 0) - 1);
+    newSlot.enrolledCount = (newSlot.enrolledCount || 0) + 1;
+    await offering.save({ session });
+
+    // Replace slot in student schedule
+    const replacementSnapshot = {
+      slotId: newSlot._id,
+      type: newSlot.type,
+      meetingNumber: newSlot.meetingNumber ?? 1,
+      group: newSlot.group,
+      day: newSlot.day,
+      period: newSlot.period,
+      startTime: newSlot.startTime,
+      endTime: newSlot.endTime,
+      location: newSlot.location,
+    };
+    assignedSlot.set(replacementSnapshot);
+    await schedule.save({ session });
+
+    // Update request record
+    reqDoc.status = 'Approved';
+    reqDoc.replacementSlot = slotView(replacementSnapshot);
+    reqDoc.responseNote = (responseNote || '').trim();
+    reqDoc.respondedBy = req.auth.id;
+    reqDoc.respondedAt = new Date();
+    await reqDoc.save({ session });
+
+    return reqDoc;
+  });
+
+  const populated = await populateRequest(AdvisingSlotChangeRequest.findById(updatedRequest._id));
+  return res.json({ success: true, data: { request: serializeRequest(populated) } });
 });
 

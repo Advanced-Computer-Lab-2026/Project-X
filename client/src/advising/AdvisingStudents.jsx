@@ -82,7 +82,7 @@ function AdvisingStudents({ onBack }) {
       </div>
 
       {slotRequestsView && ['ADVISOR', 'COORDINATOR'].includes(user?.role)
-        ? <StaffSlotChangeRequests/>
+        ? <StaffSlotChangeRequests onOpenStudent={(studentId) => { setSlotRequestsView(false); setSelectedId(studentId); }}/>
         : <>
 
       <div className="directory-panel">

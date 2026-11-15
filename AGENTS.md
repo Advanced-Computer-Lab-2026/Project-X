@@ -63,6 +63,7 @@ This project MUST use the MERN stack as its core technology stack:
 - Return a clear, consistent error response with an appropriate HTTP status; never expose secrets or stack traces to the client.
 - Show users what failed and a practical next step to correct or retry the action.
 
+
 ## UI Consistency
 
 All frontend work must preserve the existing Project-X visual system in `client/src/App.jsx` and `client/src/styles.css`.

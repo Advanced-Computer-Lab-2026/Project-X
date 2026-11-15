@@ -6,6 +6,24 @@ export class SchedulingError extends Error {
 export const requireRule = (condition, message, status = 400, hint) => {
   if (!condition) throw new SchedulingError(status, message, hint);
 };
+
+export function inclusiveDeadline(dateValue) {
+  if (!dateValue) return NaN;
+  const date = new Date(dateValue);
+  const time = date.getTime();
+  if (!Number.isFinite(time)) return NaN;
+  const isMidnightUtc = (date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0);
+  const isMidnightLocal = (date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0 && date.getMilliseconds() === 0);
+  return (isMidnightUtc || isMidnightLocal) ? time + 86400000 : time;
+}
+
+export function isDeadlinePassed(dateValue, now = new Date()) {
+  const deadlineTime = inclusiveDeadline(dateValue);
+  if (!Number.isFinite(deadlineTime)) return true;
+  const currentTime = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  return deadlineTime <= currentTime;
+}
+
 export const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 const minutes = value => {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value || '')) return null;
