@@ -3,16 +3,17 @@
 // moment cannot both move it, and the schedule and the student's workflow status change together.
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import { SchedulingError, requireRule, assertCompleteCourses } from './schedulingRules.js';
 import { inTransaction } from './advisingSlots.js';
 import { validateScheduleDetailed } from './advisingValidation.js';
 
 export const REOPEN_REASON_MAX = 500;
 
-// FR81: processing waits while one of these is unresolved. The slot-change (FR40-48) and extra-hours
-// (FR83-95) modules set the student's workflowStatus to these values while their request is open.
+// FR81: processing waits while one of these is unresolved. Pending slot-change requests (FR40-48) are read from
+// their own records below. Approvals and payment choices (FR64-69, FR83-95) have no records yet, so their owners
+// are expected to set the student's workflowStatus to these values while their request is open.
 const UNRESOLVED = {
-    'Change Request Pending': ['A slot-change request from the student is still pending.', 'Approve or reject every pending slot-change request first.'],
     'Pending Approval': ['A required approval is still pending.', 'Wait for the Coordinator to decide on the pending request, then process the schedule.'],
     'Awaiting Payment Choice': ['The student has not chosen how to pay for the approved extra hours yet.', 'Wait for the student to pay or defer the charge, then process the schedule.'],
 };
@@ -66,6 +67,12 @@ export function processSchedule(scheduleId, staff) {
         requireRule(schedule.status !== 'Processed', 'This schedule is already processed.', 409, 'Reopen it first if it needs changes.');
         requireRule(schedule.status === 'Ready for Student Review', 'Only a schedule that is Ready for Student Review can be processed.', 409,
             'Mark the draft Ready for Student Review first so the student can see it.');
+        const pendingRequests = await AdvisingSlotChangeRequest.countDocuments({ schedule: schedule._id, status: 'Pending' }).session(session);
+        if (pendingRequests) {
+            throw new SchedulingError(409,
+                `The schedule cannot be processed: ${pendingRequests} slot-change request${pendingRequests === 1 ? ' is' : 's are'} still pending.`,
+                'Approve or reject every pending slot-change request first, then process the schedule.');
+        }
         const student = await Student.findById(schedule.student).select('workflowStatus').session(session).lean();
         const blocker = UNRESOLVED[student?.workflowStatus];
         if (blocker) throw new SchedulingError(409, `The schedule cannot be processed: ${blocker[0]}`, blocker[1]);
