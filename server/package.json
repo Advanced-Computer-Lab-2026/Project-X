@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
-    "server": "nodemon server.js"
+    "server": "nodemon server.js",
+    "reminders:fr121": "node scripts/runAdvisorDeadlineReminders.js",
+    "reminders:fr121:indexes": "node scripts/migrateAdvisorDeadlineReminderIndexes.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
