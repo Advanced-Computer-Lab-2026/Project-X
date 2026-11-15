@@ -26,6 +26,12 @@ export const createMySlotChangeRequest = (requestData) => request('/me/slot-chan
 export const withdrawMySlotChangeRequest = (requestId) => request(`/me/slot-change-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
 // FR43-45: staff inbox is role-scoped and supports request search and filters.
 export const getAdvisingSlotChangeRequests = (filters = {}, signal) => request('/slot-change-requests', { params: filters, signal });
+// FR46: view details of a specific advising-student slot-change request.
+export const getAdvisingSlotChangeRequestById = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}`, { signal });
+// FR47: compare current slot with available alternatives, remaining seats and timetable clashes.
+export const getSlotChangeAlternatives = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/alternatives`, { signal });
+// FR48: approve or reject an advising-student slot-change request with an optional response note.
+export const decideSlotChangeRequest = (requestId, decisionData) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',

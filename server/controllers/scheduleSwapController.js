@@ -5,7 +5,7 @@ import ScheduleSwapRequest from '../models/ScheduleSwapRequest.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView } from '../services/schedulingRules.js';
+import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView, inclusiveDeadline } from '../services/schedulingRules.js';
 import { findSwapDestinationGroups } from './schedulingController.js';
 
 const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
@@ -74,7 +74,7 @@ function sameCourseOfferings(left = [], right = []) {
 }
 
 function swapDeadline(term) {
-  const deadline = term.swapDeadline ? new Date(term.swapDeadline).getTime() : NaN;
+  const deadline = term.swapDeadline ? inclusiveDeadline(term.swapDeadline) : NaN;
   requireRule(Number.isFinite(deadline), 'This term has no configured swap deadline.', 409,
     'Ask the Administrator to set the whole-schedule swap deadline for this term.');
   return deadline;
@@ -88,7 +88,7 @@ async function expireOpenRequests({ requesterId = null, termId = null } = {}) {
   if (!requests.length) return;
   const terms = await AcademicTerm.find({ _id: { $in: [...new Set(requests.map(request => String(request.academicTerm)))] } })
     .select('_id swapDeadline');
-  const deadlineByTerm = new Map(terms.map(term => [String(term._id), term.swapDeadline && new Date(term.swapDeadline).getTime()]));
+  const deadlineByTerm = new Map(terms.map(term => [String(term._id), term.swapDeadline && inclusiveDeadline(term.swapDeadline)]));
   const now = Date.now();
   const expiredIds = requests.filter(request => {
     const deadline = deadlineByTerm.get(String(request.academicTerm));

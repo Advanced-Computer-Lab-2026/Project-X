@@ -14,6 +14,9 @@ import {
     createMySlotChangeRequest,
     getMySlotChangeRequests,
     getAdvisingSlotChangeRequests,
+    getAdvisingSlotChangeRequestById,
+    getSlotChangeAlternatives,
+    decideSlotChangeRequest,
     withdrawMySlotChangeRequest,
 } from '../controllers/advisingSlotChangeController.js';
 import {
@@ -47,6 +50,9 @@ router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly,
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequests);
+router.get('/slot-change-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequestById);
+router.get('/slot-change-requests/:requestId/alternatives', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getSlotChangeAlternatives);
+router.post('/slot-change-requests/:requestId/decision', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), decideSlotChangeRequest);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
