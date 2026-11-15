@@ -11,11 +11,13 @@ import adminRoutes from './src/routes/adminRoutes.js';
 import advisorRoutes from './src/routes/advisorRoutes.js';
 import studentRoutes from './src/routes/studentRoutes.js';
 import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
+import advisingScheduleRoutes from './routes/advisingScheduleRoutes.js';
 import schedulingRoutes from './routes/schedulingRoutes.js';
 import courseOfferingRoutes from './routes/courseOfferingRoutes.js';
 import academicMetaRoutes from './routes/academicMetaRoutes.js';
 import academicTermRoutes from './routes/academicTermRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
+import calendarRoutes from './routes/calendarRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -42,11 +44,13 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/coordinator/advisors', advisorRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/advising-students', advisingStudentRoutes);
+app.use('/api/advising-schedules', advisingScheduleRoutes);
 app.use('/api/scheduling', schedulingRoutes);
 app.use('/api/offerings', courseOfferingRoutes);
 app.use('/api/academic-meta', academicMetaRoutes);
 app.use('/api/academic-terms', academicTermRoutes);
 app.use('/api/courses', courseRoutes);
+app.use('/api/calendar', calendarRoutes);
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,

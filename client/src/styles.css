@@ -45,11 +45,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 ::selection { background: #d9e9e1; color: #153b36; }
 #root { width:100%;min-width:0;overflow-x:clip; }
 .app { width:100%;min-height:100vh;overflow-x:clip;background:var(--paper); color:var(--ink); transition: background .3s ease,color .3s ease; }
-.cursor-glow { position: fixed; top: -15px; left: -15px; z-index: 1000; width: 30px; height: 30px; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
-.cursor-glow.visible { opacity: 1; }
-.cursor-glow span { display:block; width:30px;height:30px;border:1px solid rgba(216,173,104,.86);border-radius:50%;background:rgba(216,173,104,.06);transition:width .2s ease,height .2s ease,transform .2s ease,background .2s ease; }
-.cursor-glow.active span { width:40px;height:40px;transform:translate(-5px,-5px);background:rgba(216,173,104,.14); }
-@media (hover: none), (prefers-reduced-motion: reduce) { .cursor-glow { display:none; } }
 .topbar { height:72px;position:relative;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:22px;padding:0 clamp(18px,4.5vw,72px);background:var(--surface);border-bottom:1px solid var(--line); }
 .brand { display:flex;align-items:center;gap:11px;color:var(--ink);text-decoration:none;flex-shrink:0; }
 .brand-mark { width:37px;height:39px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;isolation:isolate;background:var(--teal);color:#fff;font:600 17px 'Playfair Display',serif;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%);transition:opacity .2s ease; }
@@ -237,8 +232,8 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .remove-button { justify-self:end;display:flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--muted);font-size:9px;transition:border-color .2s ease,color .2s ease,background .2s ease; }
 .remove-button:hover { border-color:#d9aaa3;background:color-mix(in srgb,var(--red) 6%,var(--surface));color:var(--red); }
 
-.drawer-backdrop,.modal-backdrop { position:fixed;inset:0;z-index:20;display:flex;justify-content:flex-end;background:rgba(8,20,18,.46);backdrop-filter:blur(3px);animation:fade-in .18s ease both; }
-.student-drawer { width:min(465px,100%);height:100%;display:flex;flex-direction:column;overflow:auto;background:var(--surface);box-shadow:var(--shadow);animation:drawer-in .3s cubic-bezier(.2,.7,.2,1) both; }
+.drawer-backdrop,.modal-backdrop { position:fixed;inset:0;z-index:20;display:block;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:clamp(12px,2.4vw,32px);background:var(--bg-main);animation:fade-in .18s ease both; }
+.student-drawer { width:min(1200px,100%);min-height:calc(100vh - 64px);height:auto;display:flex;flex-direction:column;overflow:visible;margin:0 auto;background:var(--surface);box-shadow:none;animation:none; }
 .drawer-top { height:53px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--line); }
 .back-button { display:flex;align-items:center;gap:7px;border:0;background:none;color:var(--muted);font-size:10px; }
 .drawer-profile { border-bottom:1px solid var(--line); }
@@ -285,8 +280,10 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .activate-action { border-color:#bed9c6;background:color-mix(in srgb,#6b9c78 7%,var(--surface));color:#4e8461; }
 .permission-note { display:flex;align-items:center;gap:7px;margin:0;color:var(--muted);font-size:9px; }
 
-.modal-backdrop { z-index:30;align-items:center;justify-content:center;padding:20px; }
+.modal-backdrop { z-index:30; }
 .modal { width:min(430px,100%);position:relative;padding:27px;background:var(--surface);box-shadow:var(--shadow);animation:modal-in .24s cubic-bezier(.2,.7,.2,1) both; }
+.modal-backdrop .modal { width:min(1200px,100%) !important;max-width:none !important;min-height:calc(100vh - 64px);max-height:none !important;overflow:visible !important;margin:0 auto;padding:clamp(22px,4vw,48px);border:1px solid var(--line);box-shadow:none;animation:none; }
+.offering-slot-grid-scroll { width:100%;overflow-x:auto;padding-bottom:6px; }
 .modal-close { width:30px;height:30px;position:absolute;right:13px;top:13px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--muted); }
 .modal-icon { width:37px;height:37px;display:grid;place-items:center;margin-bottom:18px;border-radius:50%;background:var(--soft);color:var(--teal); }
 .modal-icon.warning { background:color-mix(in srgb,var(--red) 9%,var(--surface));color:var(--red); }
@@ -503,3 +500,48 @@ tr:hover .student-avatar { transform:scale(1.04); }
 
 /* Advising: keep the student's advisor card out of the transcript PDF (FR56). */
 @media print { .self-service { display:none !important; } }
+
+.app.student-page-open #home { display:none; }
+.student-record-page { width:100%; min-height:calc(100vh - 68px); margin:0 auto; padding:clamp(12px,2.4vw,32px) clamp(16px,4vw,48px); background:var(--bg-main); animation:fade-in .18s ease both; }
+.student-record-page .student-drawer { width:min(1200px,100%); min-height:calc(100vh - 128px); margin:0 auto; border:1px solid var(--line); background:var(--surface); }
+.student-record-page .drawer-top { min-height:58px; }
+.student-record-page .back-button { min-height:40px; padding:0 4px; font-size:12px; }
+.student-record-page .back-button:focus-visible { outline:2px solid #9bb8aa; outline-offset:3px; border-radius:3px; }
+.student-record-page .profile-main { align-items:center; gap:14px; margin-top:0; padding:16px 20px 0; }
+.student-record-page .profile-heading { padding-bottom:0; }
+.student-record-page .profile-heading .eyebrow { font-size:10px; }
+.student-record-page .profile-heading h2 { margin:5px 0 3px; font-size:24px; line-height:1.2; }
+.student-record-page .profile-heading a { font-size:12px; }
+.student-record-page .profile-id-row { padding-top:14px; font-size:10px; }
+.student-record-page .account-label { font-size:10px; }
+.student-record-page .drawer-body { padding:22px 24px 24px; }
+.student-record-page .drawer-section-title { font-size:10px; }
+.student-record-page .detail-grid { gap:20px; padding-top:19px; }
+.student-record-page .detail-grid small,
+.student-record-page .assignment-current small { font-size:10px; }
+.student-record-page .detail-grid b,
+.student-record-page .assignment-current b { font-size:13px; }
+.student-record-page .workflow-card-head .table-muted,
+.student-record-page .workflow-detail,
+.student-record-page .timeline-item { font-size:11px; }
+.student-record-page .workflow-label { font-size:11px; }
+.student-record-page .workflow-detail { line-height:1.5; }
+.student-record-page .assignment-select { height:40px; }
+.student-record-page .assignment-select select { font-size:12px; }
+.student-record-page .assignment-control p { font-size:10px; line-height:1.55; }
+.student-record-page .permission-note { font-size:10px; line-height:1.5; }
+.student-record-page .drawer-actions { padding:16px 24px 20px; }
+@media (max-width:680px) {
+  .student-record-page { padding:10px; }
+  .student-record-page .profile-cover { height:76px; }
+  .student-record-page .profile-main { align-items:flex-start; gap:10px; padding:14px 14px 0; }
+  .student-record-page .profile-avatar { width:46px; height:46px; flex:none; }
+  .student-record-page .profile-heading h2 { font-size:21px; overflow-wrap:anywhere; }
+  .student-record-page .profile-heading a { font-size:11px; overflow-wrap:anywhere; }
+  .student-record-page .profile-id-row { align-items:flex-start; padding:14px; font-size:9px; }
+  .student-record-page .drawer-body { padding:18px 14px 20px; }
+  .student-record-page .detail-grid { grid-template-columns:1fr 1fr; gap:18px 12px; }
+  .student-record-page .workflow-detail { align-items:flex-start; flex-direction:column; gap:4px; }
+  .student-record-page .assignment-control { padding:10px; }
+  .student-record-page .drawer-actions { padding:14px; }
+}

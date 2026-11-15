@@ -218,7 +218,7 @@ export default function TemplateManager({ termId, onAssigned }) {
     const incompleteSelectedSlots = preview.filter((slot) => !slotIsComplete(slot));
     const blocker = !form.name.trim() ? 'Enter a schedule name.'
       : !form.major ? 'Choose a major.'
-      : !form.groupNumber.trim() ? 'Enter a group number.'
+      : !/^[1-9]\d*$/.test(form.groupNumber) ? 'Enter a positive whole group number without leading zeros.'
       : closed.length ? 'Remove the courses that are no longer open.'
       : missingOfficial.length ? `Include all official semester ${form.semester} courses: ${missingOfficial.join(', ')}.`
       : incomplete.length ? `Choose one time option for every required meeting in ${incomplete.map((offering) => offering.course.code).join(', ')}.`
@@ -238,7 +238,7 @@ export default function TemplateManager({ termId, onAssigned }) {
             <div className="schedule-step-title"><span className="schedule-step-index">01</span><h4>Schedule details</h4></div>
             <div className="schedule-fields">
               <label>Schedule name<input required maxLength={100} value={form.name} onChange={(e) => change('name', e.target.value)} placeholder="e.g. CS Semester 3 · Group 1"/></label>
-              <label>Student group<input required maxLength={30} value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value)} placeholder="e.g. 3"/></label>
+              <label>Student group<input required inputMode="numeric" pattern="[1-9][0-9]*" value={form.groupNumber} onChange={(e) => change('groupNumber', e.target.value.trim())} placeholder="e.g. 3"/></label>
               <label>Major<select value={form.major} onChange={(e) => change('major', e.target.value)}><option value="">Select major</option>{majors.map((major) => <option key={major} value={major}>{major}</option>)}</select></label>
               <label>Semester<select value={form.semester} onChange={(e) => change('semester', Number(e.target.value))}>{SEMESTERS.map((semester) => <option key={semester} value={semester}>{semester}</option>)}</select></label>
               <label className="schedule-field-wide">Description (optional)<input value={form.description || ''} onChange={(e) => change('description', e.target.value)}/></label>

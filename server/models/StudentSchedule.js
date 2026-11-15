@@ -16,8 +16,20 @@ const studentScheduleSchema = new mongoose.Schema(
       courseCode: { type: String, required: true },
       courseName: { type: String, required: true },
       creditHours: { type: Number, default: null },
+      // Set by the advising draft flow (Req 63): failed/unattended courses selected as mandatory.
+      mandatory: { type: Boolean, default: false },
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
+    }],
+    // FR80-82: every review, processing and reopening action, who did it, and the reopening reason.
+    workflowHistory: [{
+      action: { type: String, enum: ['Ready for Student Review', 'Processed', 'Reopened'], required: true },
+      reason: { type: String, trim: true, maxlength: 500 },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      byName: String,
+      byEmail: String,
+      byRole: String,
+      at: { type: Date, default: Date.now },
     }],
   },
   { timestamps: true }

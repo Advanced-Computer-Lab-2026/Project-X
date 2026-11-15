@@ -24,7 +24,11 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
   const find = mock.method(Student, 'findOne', () => query(student));
   const update = mock.method(Student, 'findByIdAndUpdate', () => query(student));
   mock.method(CourseRecord, 'find', () => query([{ courseCode: 'CSEN102', courseName: 'Computer Science', creditHours: 6, academicYear: '2025-2026', term: 'Winter', status: 'passed' }]));
-  mock.method(Course, 'find', () => query([]));
+  mock.method(Course, 'find', () => query([
+    { code: 'CSEN 102', name: 'Computer Science', creditHours: null, contactHours: { total: 6 } },
+    { code: 'DMET 502', name: 'Computer Graphics', creditHours: null, contactHours: { total: 6 } },
+    { code: 'MATH 203', name: 'Mathematics I', creditHours: 4, contactHours: { total: 8 } },
+  ]));
   mock.method(CourseOffering, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(AcademicTerm, 'exists', async () => ({ _id: TERM }));
@@ -36,6 +40,9 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
   try {
     const history = await send(`/me?termId=${TERM}&studentId=99-99999&id=000000000000000000000099`); assert.equal(history.status, 200);
     const data = await history.json(); assert.equal(data.student.totalRegisteredCreditHours, 5);
+    assert.deepEqual(data.student.courseRecord.remaining.map(({ courseCode, creditHours }) => [courseCode, creditHours]), [
+      ['DMET 502', 6], ['MATH 203', 4],
+    ]);
     assert.equal(find.mock.calls[0].arguments[0]._id, ID); assert.equal(find.mock.calls[0].arguments[0].type, student.type);
     assert.equal(schedule.mock.calls[0].arguments[0].academicTerm, TERM);
     const transcript = await send('/me/transcript'); assert.equal(transcript.status, 200); assert.equal((await transcript.json()).records.length, 1);

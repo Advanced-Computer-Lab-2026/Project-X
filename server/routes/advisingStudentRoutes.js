@@ -10,12 +10,29 @@ import {
     updatePreferences
 } from '../controllers/advisingStudentController.js';
 import { getMyWallet } from '../controllers/walletController.js';
+import {
+    createMySlotChangeRequest,
+    getMySlotChangeRequests,
+    getAdvisingSlotChangeRequests,
+    withdrawMySlotChangeRequest,
+} from '../controllers/advisingSlotChangeController.js';
+import {
+    getAdvisingSchedule,
+    getCourseSlotOptions,
+    assignCourseSlots,
+    removeCourseSlot,
+    changeCourseSlot,
+    markScheduleReady,
+    processAdvisingSchedule,
+    reopenAdvisingSchedule
+} from '../controllers/advisingScheduleSlotController.js';
 
 const router = express.Router();
 
 // An advising student may only reach their own record (FR54-57), so the id always
 // comes from the login token and never from the URL.
 const selfOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT, ROLES.NORMAL_STUDENT)];
+const advisingStudentOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
 const ownRecord = (handler) => (req, res) => {
     req.params.id = req.auth.id;
     return handler(req, res);
@@ -24,12 +41,29 @@ router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
 router.get('/me/wallet', selfOnly, getMyWallet);
+router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));
+router.post('/me/slot-change-requests', advisingStudentOnly, ownRecord(createMySlotChangeRequest));
+router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMySlotChangeRequest));
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
+router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequests);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);
 router.get('/:id/mandatory-candidates', getMandatoryCandidates);
 router.get('/:id/transcript', getTranscript);
+
+// Draft schedule slots (FR75-78): Advisor and Coordinator only.
+const scheduleStaff = requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR);
+router.get('/:id/schedule', scheduleStaff, getAdvisingSchedule);
+router.get('/:id/schedule/courses/:courseCode/slots', scheduleStaff, getCourseSlotOptions);
+router.post('/:id/schedule/courses/:courseCode/slots', scheduleStaff, assignCourseSlots);
+router.put('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, changeCourseSlot);
+router.delete('/:id/schedule/courses/:courseCode/slots/:slotId', scheduleStaff, removeCourseSlot);
+
+// Review, processing and reopening (FR80-82): Advisor and Coordinator only.
+router.post('/:id/schedule/ready-for-review', scheduleStaff, markScheduleReady);
+router.post('/:id/schedule/process', scheduleStaff, processAdvisingSchedule);
+router.post('/:id/schedule/reopen', scheduleStaff, reopenAdvisingSchedule);
 
 export default router;
