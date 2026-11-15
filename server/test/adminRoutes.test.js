@@ -14,6 +14,7 @@ import { Student } from '../models/Student.js';
 import { ActivityEvent } from '../src/models/ActivityEvent.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import { errorHandler } from '../middleware/errorHandler.js';
 
 const coordinatorId = '64b000000000000000000011';
@@ -27,6 +28,7 @@ const original = {
   studentDistinct: Student.distinct, userFind: User.find,
   eventFind: ActivityEvent.find, eventCreate: ActivityEvent.create,
   academicTermFindById: AcademicTerm.findById, scheduleFind: StudentSchedule.find, scheduleFindOne: StudentSchedule.findOne, scheduleDistinct: StudentSchedule.distinct,
+  slotChangeFind: AdvisingSlotChangeRequest.find,
 };
 
 before(() => { process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h'; });
@@ -36,6 +38,7 @@ afterEach(() => {
   Student.distinct = original.studentDistinct; User.find = original.userFind;
   ActivityEvent.find = original.eventFind; ActivityEvent.create = original.eventCreate;
   AcademicTerm.findById = original.academicTermFindById; StudentSchedule.find = original.scheduleFind; StudentSchedule.findOne = original.scheduleFindOne; StudentSchedule.distinct = original.scheduleDistinct;
+  AdvisingSlotChangeRequest.find = original.slotChangeFind;
 });
 
 const token = (role) => jwt.sign({ id: role === 'ADMINISTRATOR' ? adminId : coordinatorId, role }, process.env.JWT_SECRET, { expiresIn: '1h' });
@@ -94,6 +97,7 @@ test('Req 59 filters and facets use the calculated status of advising students, 
   // Stored copy says Draft, but the persisted schedule of the term is Ready for Student Review.
   const stale = { ...student, workflowStatus: 'Draft', blockingStep: 'Select courses for the draft' };
   StudentSchedule.find = () => ({ select() { return this; }, lean: async () => [{ student: studentId, status: 'Ready for Student Review', courses: [{ courseCode: 'CSEN 401' }], validationIssues: [], updatedAt: new Date('2026-11-13T10:00:00Z') }] });
+  AdvisingSlotChangeRequest.find = () => ({ select() { return this; }, lean: async () => [] });
   const seen = [];
   Student.find = (filter) => { seen.push(filter); return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [stale] }; };
   Student.countDocuments = async () => 1;

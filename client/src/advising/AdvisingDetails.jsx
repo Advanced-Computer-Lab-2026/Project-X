@@ -197,10 +197,12 @@ function MandatoryCandidates({ studentId }) {
 
 function Overview({ student, termId }) {
   // The workflow card shows the same calculated status as the advising summary once that has loaded.
+  // With a term selected the stored copy may belong to another term, so it is never shown while the summary loads.
   const [live, setLive] = useState(null);
+  const checking = Boolean(termId) && !live;
   const workflowStatus = live?.workflowStatus ?? student.workflowStatus;
   const blockingStep = live ? live.blockingStep : student.blockingStep;
-  const updatedAt = live?.updatedAt ?? student.updatedAt;
+  const updatedAt = live ? live.updatedAt : student.updatedAt;
   return (
     <>
       <div className="directory-panel">
@@ -234,10 +236,12 @@ function Overview({ student, termId }) {
           <div className="drawer-section-title spaced">SCHEDULING WORKFLOW <span>03</span></div>
           <div className="workflow-card">
             <div className="workflow-card-head">
-              <span className={`workflow-label ${workflowTone(workflowStatus)}`}><i/>{workflowStatus}</span>
-              <span className="table-muted"><Clock3 size={13}/>Updated {dateLabel(updatedAt)}, {timeLabel(updatedAt)}</span>
+              {checking
+                ? <span className="workflow-label gray"><i/>Checking status…</span>
+                : <span className={`workflow-label ${workflowTone(workflowStatus)}`}><i/>{workflowStatus}</span>}
+              {!checking && updatedAt && <span className="table-muted"><Clock3 size={13}/>Updated {dateLabel(updatedAt)}, {timeLabel(updatedAt)}</span>}
             </div>
-            <div className="workflow-detail"><span>Current blocking step</span><b>{blockingStep || 'None'}</b></div>
+            <div className="workflow-detail"><span>Current blocking step</span><b>{checking ? 'Shown once the advising summary below has loaded' : blockingStep || 'None'}</b></div>
           </div>
         </div>
       </div>
@@ -760,12 +764,12 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
-function AdvisingDetails({ studentId, onBack, self = false }) {
+function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '' }) {
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [tabId, setTabId] = useState(self ? 'history' : 'overview');
-  const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [termsError, setTermsError] = useState('');
+  const [terms, setTerms] = useState([]), [termId, setTermId] = useState(initialTermId || ''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
   const { user } = useAuth();
