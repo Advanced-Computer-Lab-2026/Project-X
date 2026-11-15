@@ -5,6 +5,7 @@ import WeeklyCalendar from './WeeklyCalendar.jsx';
 import TemplateManager from './TemplateManager.jsx';
 import SwapDestinationGroups from './SwapDestinationGroups.jsx';
 import { StudentSlotChangeRequests } from '../advising/SlotChangeRequests.jsx';
+import CalendarSyncCard from './CalendarSyncCard.jsx';
 import './schedule.css';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 // Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
@@ -84,6 +85,7 @@ export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
     {data && <><div className="section-heading"><h3>{self ? 'My schedule' : 'Student schedule'}</h3>
       {self && data.status === 'Processed' && <button className="btn-primary print-hide" onClick={print} disabled={printLoading}>{printLoading ? 'Checking schedule…' : 'Print / Save as PDF'}</button>}</div>
       <ScheduleDetails data={data} chooseCourse staffNotice={!self}/>
+      {self && <CalendarSyncCard termId={termId} scheduleStatus={data.status} />}
     </>}
     {role === 'ADVISING_STUDENT' && <StudentSlotChangeRequests termId={termId} schedule={data}/>}
   </section>;
