@@ -46,10 +46,23 @@ export function calculateAllowance(student) {
   return { baseHours, allowedHours, probation };
 }
 
-// Approved extra hours for a student in a term. Placeholder until Reqs 83-87 (extra-hours approval) land:
-// they only need to change this one function.
-export async function getApprovedExtraHours(_studentId, _termId) {
-  return 0;
+// Approved extra hours for a student in a term calculated dynamically from AdvisingRequest records.
+export async function getApprovedExtraHours(studentId, termId) {
+  if (!studentId) return 0;
+  try {
+    const AdvisingRequest = (await import('../models/AdvisingRequest.js')).default;
+    const query = {
+      student: studentId,
+      requestType: 'Extra Hours',
+      status: 'Approved',
+    };
+    if (termId) query.academicTerm = termId;
+
+    const requests = await AdvisingRequest.find(query).select('approvedHours').lean();
+    return requests.reduce((sum, req) => sum + (Number(req.approvedHours) || 0), 0);
+  } catch {
+    return 0;
+  }
 }
 
 // Probation students can never get more hours, so any approved extra hours are ignored for them.
