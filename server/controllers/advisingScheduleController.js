@@ -11,9 +11,10 @@ import CourseOffering from '../models/CourseOffering.js';
 import { resolveCreditHours, SchedulingError } from '../services/schedulingRules.js';
 import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
+import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
 import {
     calculateAllowance, getEffectiveExtraHours, hoursSummary, selectedHoursOf, deriveAdvisingReasons, bachelorEligibility,
-    projectWorkflowStatus, deriveBlockingStep, deriveAdvisingWorkflow, normalizeCode, PROBATION_REDUCTION_PERCENT,
+    projectWorkflowStatus, deriveBlockingStep, normalizeCode, PROBATION_REDUCTION_PERCENT,
 } from '../services/advisingAllowance.js';
 import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed, issueToString, groupIssues } from '../services/advisingValidation.js';
@@ -230,7 +231,7 @@ export const getSummary = handle('load the advising summary', async (req, res) =
         : [];
     const issueCount = liveIssues.length;
     // Same calculation as the admin directory, so every screen shows one status and blocking step.
-    const workflow = deriveAdvisingWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
+    const workflow = await deriveScheduleWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
     ok(res, {
         student: {
             _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major,
