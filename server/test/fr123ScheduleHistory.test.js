@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import User from '../models/User.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import historyRoutes from '../routes/advisingScheduleHistoryRoutes.js';
@@ -42,7 +43,8 @@ const query = (value) => {
 };
 const res = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
 
-function historyFixture({ status = 'Draft', scheduleVersion, history = [], failStudentUpdate = false } = {}) {
+function historyFixture({ status = 'Draft', scheduleVersion, history = [], failStudentUpdate = false,
+  pendingSlotChangeCount = 0 } = {}) {
   const schedule = new StudentSchedule({
     _id: oid(10), student: STUDENT_ID, academicTerm: TERM_ID, status,
     complete: status !== 'Draft', validationIssues: [], scheduleVersion,
@@ -75,6 +77,11 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     return session;
   });
   mock.method(StudentSchedule, 'findById', () => query(schedule));
+  mock.method(AdvisingSlotChangeRequest, 'countDocuments', (filter) => {
+    assert.equal(String(filter.schedule), String(schedule._id));
+    assert.equal(filter.status, 'Pending');
+    return query(pendingSlotChangeCount);
+  });
   mock.method(Student, 'findById', () => query(student));
   mock.method(Student, 'updateOne', async (_filter, update, options) => {
     assert.ok(options.session);
@@ -167,6 +174,16 @@ test('unsuccessful processing and reopening do not create events or advance the 
   await assert.rejects(reopenSchedule(ready.schedule._id, STAFF, 'Not processed yet'), (error) => error.status === 409);
   assert.equal(ready.schedule.scheduleVersion, undefined);
   assert.equal(ready.schedule.workflowHistory.length, 0);
+});
+
+test('processing is blocked while a slot-change request is Pending', async () => {
+  const { schedule } = historyFixture({ status: 'Ready for Student Review', pendingSlotChangeCount: 1 });
+  await assert.rejects(processSchedule(schedule._id, STAFF), (error) => (
+    error.status === 409 && /slot-change request is still pending/.test(error.message)
+  ));
+  assert.equal(schedule.status, 'Ready for Student Review');
+  assert.equal(schedule.scheduleVersion, undefined);
+  assert.deepEqual(schedule.workflowHistory, []);
 });
 
 test('concurrent processing produces one committed version and rejects the duplicate transition', async () => {
