@@ -20,6 +20,14 @@ import {
     withdrawMySlotChangeRequest,
 } from '../controllers/advisingSlotChangeController.js';
 import {
+    createMyAdvisingRequest,
+    getMyAdvisingRequests,
+    withdrawMyAdvisingRequest,
+    getAdvisingRequestsStaff,
+    getAdvisingRequestByIdStaff,
+    decideAdvisingRequestStaff,
+} from '../controllers/advisingRequestController.js';
+import {
     getAdvisingSchedule,
     getCourseSlotOptions,
     assignCourseSlots,
@@ -42,13 +50,20 @@ const ownRecord = (handler) => (req, res) => {
 };
 router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
+router.get('/me/mandatory-candidates', advisingStudentOnly, ownRecord(getMandatoryCandidates));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
 router.get('/me/wallet', selfOnly, getMyWallet);
 router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));
 router.post('/me/slot-change-requests', advisingStudentOnly, ownRecord(createMySlotChangeRequest));
 router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMySlotChangeRequest));
+router.get('/me/advising-requests', advisingStudentOnly, ownRecord(getMyAdvisingRequests));
+router.post('/me/advising-requests', advisingStudentOnly, ownRecord(createMyAdvisingRequest));
+router.post('/me/advising-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMyAdvisingRequest));
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
+router.get('/advising-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestsStaff);
+router.get('/advising-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestByIdStaff);
+router.post('/advising-requests/:requestId/decision', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), decideAdvisingRequestStaff);
 router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequests);
 router.get('/slot-change-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequestById);
 router.get('/slot-change-requests/:requestId/alternatives', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getSlotChangeAlternatives);

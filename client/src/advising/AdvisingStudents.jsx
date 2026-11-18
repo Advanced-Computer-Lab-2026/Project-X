@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
 import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
+import { StaffAdvisingRequests } from './AdvisingRequests.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { useAuth } from '../hooks/useAuth.js';
@@ -21,7 +22,7 @@ function AdvisingStudents({ onBack }) {
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
-  const [slotRequestsView, setSlotRequestsView] = useState(false);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('students');
   const { user } = useAuth();
 
   // Wait for the advisor to stop typing before asking the server.
@@ -74,16 +75,21 @@ function AdvisingStudents({ onBack }) {
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
-            <button type="button" role="tab" aria-selected={!slotRequestsView} className={`subtle-button${!slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(false)}>Students</button>
-            <button type="button" role="tab" aria-selected={slotRequestsView} className={`subtle-button${slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(true)}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'students'} className={`subtle-button${activeWorkspaceTab === 'students' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('students')}>Students</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
         </div>
       </div>
 
-      {slotRequestsView && ['ADVISOR', 'COORDINATOR'].includes(user?.role)
-        ? <StaffSlotChangeRequests onOpenStudent={(studentId) => { setSlotRequestsView(false); setSelectedId(studentId); }}/>
-        : <>
+      {activeWorkspaceTab === 'slots' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffSlotChangeRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'requests' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffAdvisingRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'students' && <>
 
       <div className="directory-panel">
         <div className="directory-toolbar">
