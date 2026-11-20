@@ -4,7 +4,7 @@ import { Student } from '../../models/Student.js';
 import { ActivityEvent } from '../models/ActivityEvent.js';
 import AcademicTerm from '../../models/AcademicTerm.js';
 import StudentSchedule from '../../models/StudentSchedule.js';
-import { deriveAdvisingWorkflow } from '../../services/advisingAllowance.js';
+import { deriveStudentWorkflow, deriveTermWorkflows, pendingSlotChangeCounts, WORKFLOW_SCHEDULE_FIELDS } from '../../services/advisingStatus.js';
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 
@@ -29,8 +29,8 @@ const studentView = (student) => ({
 
 // Req 59: an advising student's status/blocker is calculated from the persisted schedule of the selected term,
 // so the directory never shows a stale copy stored on the student record.
-function applyAdvisingWorkflow(view, student, schedule) {
-  const derived = deriveAdvisingWorkflow(student, schedule);
+function applyAdvisingWorkflow(view, student, schedule, pendingSlotChanges = 0) {
+  const derived = deriveStudentWorkflow(student, schedule, pendingSlotChanges);
   view.workflowStatus = derived.workflowStatus; view.workflow = derived.workflowStatus;
   view.blockingStep = derived.blockingStep; view.blocker = derived.blockingStep;
   if (derived.updatedAt) { view.lastUpdated = derived.updatedAt; view.updated = derived.updatedAt; }
@@ -39,14 +39,7 @@ function applyAdvisingWorkflow(view, student, schedule) {
 // Calculated workflow of every advising student for one term: Map(studentId -> { workflowStatus, blockingStep }).
 async function deriveAllAdvisingWorkflows(academicTermId) {
   const students = await Student.find({ type: 'Advising' }).select('_id workflowStatus blockingStep').lean();
-  const schedules = students.length
-    ? await StudentSchedule.find({ student: { $in: students.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean()
-    : [];
-  const byStudent = new Map(schedules.map((schedule) => [String(schedule.student), schedule]));
-  return new Map(students.map((student) => {
-    const { workflowStatus, blockingStep } = deriveAdvisingWorkflow(student, byStudent.get(String(student._id)));
-    return [String(student._id), { workflowStatus, blockingStep }];
-  }));
+  return deriveTermWorkflows(students, academicTermId);
 }
 
 router.get('/students', directoryAccess, async (req, res, next) => {
@@ -113,8 +106,9 @@ router.get('/students', directoryAccess, async (req, res, next) => {
     ]);
     const [advisorDocs, scheduleDocs] = await Promise.all([
       (await import('../../models/User.js')).User.find({ _id: { $in: advisorIds.filter(Boolean) } }).select('fullName email').lean(),
-      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean() : [],
+      academicTermId ? StudentSchedule.find({ student: { $in: docs.map((student) => student._id) }, academicTerm: academicTermId }).select(WORKFLOW_SCHEDULE_FIELDS).lean() : [],
     ]);
+    const pendingBySchedule = await pendingSlotChangeCounts(scheduleDocs);
     const derivedValues = (field) => (advisingDerived ? [...advisingDerived.values()].map((derived) => derived[field]).filter(Boolean) : []);
     const schedulesByStudent = new Map(scheduleDocs.map((schedule) => [String(schedule.student), schedule]));
     const facets = {
@@ -132,7 +126,7 @@ router.get('/students', directoryAccess, async (req, res, next) => {
             row.scheduleAssigned = Boolean(schedule);
             row.scheduleAssignedAt = schedule?.updatedAt || null;
             if (schedule) { row.workflowStatus = 'Schedule Assigned'; row.workflow = 'Schedule Assigned'; row.lastUpdated = schedule.updatedAt; row.updated = schedule.updatedAt; }
-          } else if (student.type === 'Advising' && academicTermId) applyAdvisingWorkflow(row, student, schedule);
+          } else if (student.type === 'Advising' && academicTermId) applyAdvisingWorkflow(row, student, schedule, pendingBySchedule.get(String(schedule?._id)) || 0);
           return row;
         }), total, page, pageSize, facets
       }
@@ -162,8 +156,9 @@ router.get('/students/:id', directoryAccess, async (req, res, next) => {
       result.scheduleAssignedAt = schedule?.updatedAt || null;
       if (schedule) { result.workflowStatus = 'Schedule Assigned'; result.workflow = 'Schedule Assigned'; result.lastUpdated = schedule.updatedAt; result.updated = schedule.updatedAt; }
     } else if (student.type === 'Advising' && academicTermId) {
-      const schedule = await StudentSchedule.findOne({ student: student._id, academicTerm: academicTermId }).select('student updatedAt status courses.courseCode validationIssues').lean();
-      applyAdvisingWorkflow(result, student, schedule);
+      const schedule = await StudentSchedule.findOne({ student: student._id, academicTerm: academicTermId }).select(WORKFLOW_SCHEDULE_FIELDS).lean();
+      const pending = await pendingSlotChangeCounts(schedule ? [schedule] : []);
+      applyAdvisingWorkflow(result, student, schedule, pending.get(String(schedule?._id)) || 0);
     }
     return res.json({ success: true, data: { student: result, history: history.map((event) => ({ id: String(event._id), action: event.action, details: event.details, createdAt: event.createdAt, actorRole: event.actorRole })) } });
   } catch (error) { return next(error); }
