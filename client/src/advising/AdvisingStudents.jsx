@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
 import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
+import { StaffAdvisingRequests } from './AdvisingRequests.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { useAuth } from '../hooks/useAuth.js';
@@ -24,7 +25,7 @@ function AdvisingStudents({ onBack }) {
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
-  const [slotRequestsView, setSlotRequestsView] = useState(false);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('students');
   // The schedule status and blocking step belong to one academic term (schedules are per term).
   const [terms, setTerms] = useState(null);
   const [termId, setTermId] = useState('');
@@ -62,7 +63,7 @@ function AdvisingStudents({ onBack }) {
 
   useEffect(() => {
     // Reload when coming back from a student's details or the slot-change requests, where statuses may have changed.
-    if (selectedId || slotRequestsView) return undefined;
+    if (selectedId || activeWorkspaceTab !== 'students') return undefined;
     if (!termId) { setLoading(false); return undefined; }
     const controller = new AbortController();
     setLoading(true);
@@ -70,7 +71,7 @@ function AdvisingStudents({ onBack }) {
       .then((data) => { setResult(data); setListError(null); setLoading(false); })
       .catch((error) => { if (error.name !== 'AbortError') { setListError(error); setLoading(false); } });
     return () => controller.abort();
-  }, [search, filters, termId, attempt, selectedId, slotRequestsView]);
+  }, [search, filters, termId, attempt, selectedId, activeWorkspaceTab]);
 
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => { setQuery(''); setSearch(''); setFilters(emptyFilters); };
@@ -100,16 +101,21 @@ function AdvisingStudents({ onBack }) {
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
-            <button type="button" role="tab" aria-selected={!slotRequestsView} className={`subtle-button${!slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(false)}>Students</button>
-            <button type="button" role="tab" aria-selected={slotRequestsView} className={`subtle-button${slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(true)}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'students'} className={`subtle-button${activeWorkspaceTab === 'students' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('students')}>Students</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
         </div>
       </div>
 
-      {slotRequestsView && ['ADVISOR', 'COORDINATOR'].includes(user?.role)
-        ? <StaffSlotChangeRequests onOpenStudent={(studentId) => { setSlotRequestsView(false); setSelectedId(studentId); }}/>
-        : <>
+      {activeWorkspaceTab === 'slots' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffSlotChangeRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'requests' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffAdvisingRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'students' && <>
 
       <div className="directory-panel">
         <div className="directory-toolbar">
