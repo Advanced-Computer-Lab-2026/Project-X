@@ -17,6 +17,7 @@ import {
   decideAdvisingRequestStaff,
   getMandatoryCandidates,
   getAdvisingStudentFilters,
+  getMyExtraHoursRequests,
 } from './api.js';
 import { dateLabel } from './format.js';
 import { useAuth } from '../hooks/useAuth.js';
@@ -34,6 +35,7 @@ const REQUEST_TYPES = [
 
 export function StudentAdvisingRequests({ termId, schedule }) {
   const [requests, setRequests] = useState([]);
+  const [extraHoursRequests, setExtraHoursRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [mandatoryCourses, setMandatoryCourses] = useState([]);
@@ -57,8 +59,12 @@ export function StudentAdvisingRequests({ termId, schedule }) {
     try {
       setLoading(true);
       setError('');
-      const res = await getMyAdvisingRequests({ termId }, signal);
+      const [res, extraRes] = await Promise.all([
+        getMyAdvisingRequests({ termId }, signal),
+        getMyExtraHoursRequests({ termId }, signal).catch(() => []),
+      ]);
       setRequests(res || []);
+      setExtraHoursRequests(Array.isArray(extraRes) ? extraRes : (extraRes?.data || []));
     } catch (err) {
       if (err.name !== 'AbortError') setError(err.message || 'Failed to load requests.');
     } finally {
@@ -308,6 +314,89 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Req 88: Advising Student views Coordinator-approved extra-hours requests with itemized breakdown */}
+        {extraHoursRequests.length > 0 && (
+          <div style={{ marginTop: '28px' }}>
+            <div className="section-heading" style={{ marginBottom: '14px' }}>
+              <div>
+                <div className="eyebrow">ACADEMIC ADVISING · FR88</div>
+                <h4 style={{ margin: '4px 0 0', font: "500 16px 'Playfair Display', Georgia, serif", color: 'var(--ink)' }}>
+                  Extra credit hours requests
+                </h4>
+                <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
+                  Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
+                </p>
+              </div>
+            </div>
+
+            <div className="requests-container">
+              {extraHoursRequests.map((req) => (
+                <div className="advising-request-card" key={req.id}>
+                  <div className="request-card-header">
+                    <div>
+                      <span className="request-type-badge">Extra Credit Hours</span>
+                      <span className="request-hours-badge">+{req.requestedHours} hrs (Total: {req.totalHours}h / 34h max)</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
+                        {req.coordinatorDecision}
+                      </span>
+                      <span className="request-status-badge">
+                        Settlement: {req.settlementStatus}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Itemized pricing breakdown table (Req 88) */}
+                  <div style={{ margin: '14px 0', overflowX: 'auto' }}>
+                    <table className="extra-hours-table" style={{ width: '100%', fontSize: 10 }}>
+                      <thead>
+                        <tr>
+                          <th>Course</th>
+                          <th>Type</th>
+                          <th>Credit Hours</th>
+                          <th>Price / Hour</th>
+                          <th>Subtotal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(req.itemizedCost || req.courses || []).map((c, idx) => (
+                          <tr key={idx}>
+                            <td><b>{c.courseCode}</b> {c.courseName && `(${c.courseName})`}</td>
+                            <td>
+                              <span className={`extra-hours-badge ${c.isRepeated ? 'badge-repeated' : 'badge-new'}`}>
+                                {c.isRepeated ? 'Repeated (EGP 1,000/h)' : 'New course (EGP 800/h)'}
+                              </span>
+                            </td>
+                            <td>{c.creditHours} h</td>
+                            <td>EGP {c.pricePerHour?.toLocaleString()}</td>
+                            <td><b>EGP {c.subtotal?.toLocaleString()}</b></td>
+                          </tr>
+                        ))}
+                        <tr className="total-row" style={{ borderTop: '2px solid var(--line)' }}>
+                          <td colSpan={2}><b>Total Requested:</b></td>
+                          <td><b>{req.requestedHours} h</b></td>
+                          <td><b>Total Cost:</b></td>
+                          <td style={{ color: '#c39a58', fontSize: 12, fontWeight: 700 }}>
+                            EGP {req.totalCost?.toLocaleString()}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="request-card-footer">
+                    <div className="request-dates">
+                      <span>Submitted by Advisor: {req.advisor?.fullName || 'Assigned Advisor'}</span>
+                      {req.responseNote && <span> · Coordinator note: {req.responseNote}</span>}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

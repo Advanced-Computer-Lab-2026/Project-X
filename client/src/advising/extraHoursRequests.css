@@ -1,0 +1,61 @@
+.extra-hours-panel { margin-top: 18px; }
+.extra-hours-toolbar { display: grid; grid-template-columns: minmax(220px, 1.5fr) repeat(4, minmax(130px, 1fr)) auto; gap: 10px; align-items: end; padding: 14px 18px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 30%, var(--surface)); }
+.extra-hours-toolbar label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 8px; font-weight: 600; min-width: 0; }
+.extra-hours-toolbar input, .extra-hours-toolbar select { width: 100%; height: 34px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font: 400 9px 'DM Sans', sans-serif; box-sizing: border-box; }
+.extra-hours-toolbar select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: calc(100% - 11px) center; padding-right: 28px; cursor: pointer; }
+.extra-hours-toolbar input:focus, .extra-hours-toolbar select:focus { outline: 2px solid color-mix(in srgb, var(--teal) 25%, transparent); border-color: var(--teal); }
+
+.extra-hours-cards { display: grid; gap: 10px; padding: 18px; }
+.extra-hours-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); transition: border-color .15s ease; }
+.extra-hours-card:hover { border-color: color-mix(in srgb, var(--teal) 50%, var(--line)); }
+.extra-hours-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.extra-hours-card-top h4 { margin: 0; font-size: 13px; color: var(--ink); font-weight: 600; }
+.extra-hours-card-top p { margin: 3px 0 0; color: var(--muted); font-size: 10px; }
+
+.extra-hours-badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.extra-hours-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; font-size: 9px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); background: var(--paper); }
+.extra-hours-badge.badge-pending { border-color: color-mix(in srgb, #c39a58 40%, var(--line)); color: #c39a58; background: color-mix(in srgb, #c39a58 8%, var(--surface)); }
+.extra-hours-badge.badge-approved { border-color: color-mix(in srgb, #4f8867 40%, var(--line)); color: #4f8867; background: color-mix(in srgb, #4f8867 8%, var(--surface)); }
+.extra-hours-badge.badge-rejected { border-color: color-mix(in srgb, var(--red) 40%, var(--line)); color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--surface)); }
+.extra-hours-badge.badge-repeated { color: #b97a3f; border-color: color-mix(in srgb, #b97a3f 30%, var(--line)); }
+.extra-hours-badge.badge-new { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 30%, var(--line)); }
+
+.extra-hours-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.extra-hours-grid dt { font: 8px 'DM Mono', monospace; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.extra-hours-grid dd { margin: 0; font-size: 11px; font-weight: 600; color: var(--ink); }
+.extra-hours-cost { color: #c39a58 !important; font-family: 'DM Mono', monospace; }
+
+.extra-hours-modal-overlay { position: fixed; inset: 0; background: rgba(10, 15, 20, .8); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 999; padding: clamp(12px, 3vh, 24px); overflow-y: auto; box-sizing: border-box; }
+.extra-hours-modal { position: relative; width: 100%; max-width: 740px; max-height: calc(100vh - 48px); height: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 16px 40px rgba(0,0,0,.45); margin: auto; }
+.extra-hours-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 40%, var(--surface)); position: relative; flex-shrink: 0; }
+.extra-hours-modal-head h3 { margin: 4px 0 0; font: 500 18px 'Playfair Display', Georgia, serif; color: var(--ink); }
+.extra-hours-modal-close { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--muted); cursor: pointer; transition: all .15s ease; flex-shrink: 0; }
+.extra-hours-modal-close:hover { color: var(--ink); border-color: var(--teal); background: var(--paper); }
+.extra-hours-modal form { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.extra-hours-modal-body { padding: 20px 22px; overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain; }
+.extra-hours-modal-footer { padding: 14px 22px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 30%, var(--surface)); display: flex; justify-content: flex-end; gap: 10px; flex-shrink: 0; }
+.extra-hours-modal-footer .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; filter: grayscale(0.5); }
+
+.extra-hours-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.extra-hours-table th { text-align: left; padding: 8px 10px; font: 8px 'DM Mono', monospace; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.extra-hours-table td { padding: 10px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.extra-hours-table tr.total-row td { font-weight: 700; border-top: 2px solid var(--line); border-bottom: 0; }
+
+.extra-hours-eligibility-box { padding: 12px 14px; border-radius: 5px; border: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 60%, var(--surface)); display: flex; flex-direction: column; gap: 6px; font-size: 10px; }
+.extra-hours-eligibility-box b { color: var(--ink); display: flex; align-items: center; gap: 6px; }
+
+.extra-hours-decision-box { padding: 16px; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 30%, var(--surface)); display: flex; flex-direction: column; gap: 12px; }
+.extra-hours-decision-box textarea { width: 100%; min-height: 65px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font: 400 10px 'DM Sans', sans-serif; resize: vertical; box-sizing: border-box; }
+.extra-hours-actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+.extra-hours-toast { position: fixed; bottom: 24px; right: 24px; z-index: 1000; padding: 12px 16px; border-radius: 6px; font-size: 11px; font-weight: 500; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.extra-hours-toast.toast-success { background: #1c3526; color: #a4e5bd; border: 1px solid #356247; }
+.extra-hours-toast.toast-error { background: #3b1b1b; color: #f5b0b0; border: 1px solid #6b2e2e; }
+
+.course-combobox-wrap { position: relative; width: 100%; }
+.course-combobox-input { width: 100%; height: 36px; padding: 6px 10px; font-size: 11px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; box-sizing: border-box; }
+.course-combobox-input:focus { outline: 2px solid color-mix(in srgb, var(--teal) 30%, transparent); border-color: var(--teal); }
+.course-combobox-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; max-height: 220px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); z-index: 1000; }
+.course-combobox-item { padding: 8px 12px; font-size: 11px; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--line) 40%, transparent); display: flex; align-items: center; justify-content: space-between; transition: background .12s ease; }
+.course-combobox-item:hover { background: color-mix(in srgb, var(--paper) 70%, var(--surface)); }
+.course-combobox-item:last-child { border-bottom: none; }

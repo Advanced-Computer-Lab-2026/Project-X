@@ -8,6 +8,7 @@ import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import CourseOffering from '../models/CourseOffering.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { resolveCreditHours, SchedulingError } from '../services/schedulingRules.js';
 import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
@@ -258,6 +259,13 @@ export const getSummary = handle('load the advising summary', async (req, res) =
             updatedAt: schedule?.updatedAt ?? null,
         },
         bachelorProject: bachelorEligibility({ student, records: ctx.records, catalogue: ctx.catalogue }),
+        extraHoursRequests: await ExtraHoursRequest.find({
+            student: student._id,
+            ...(term ? { academicTerm: term._id } : {}),
+        })
+        .sort({ createdAt: -1 })
+        .populate('coordinator', 'fullName email')
+        .lean(),
     });
 });
 

@@ -2,6 +2,8 @@
 // bachelor-project eligibility, workflow-status projection and the hours summary.
 // Everything here is a pure function except getApprovedExtraHours, which Reqs 83-87 will replace.
 import { ADVISING_REASONS, WORKFLOW_STATUSES } from '../models/Student.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
 
 // GUC GPA scale: lower is better, and 3.70 or above is academic probation.
 export const PROBATION_GPA = 3.7;
@@ -46,20 +48,35 @@ export function calculateAllowance(student) {
   return { baseHours, allowedHours, probation };
 }
 
-// Approved extra hours for a student in a term calculated dynamically from AdvisingRequest records.
+// Approved extra hours for a student in a term calculated dynamically from ExtraHoursRequest and AdvisingRequest records.
+// Per Req 87, Approval alone does NOT activate extra hours; they activate upon settlement (or legacy approved AdvisingRequests).
 export async function getApprovedExtraHours(studentId, termId) {
   if (!studentId) return 0;
   try {
-    const AdvisingRequest = (await import('../models/AdvisingRequest.js')).default;
-    const query = {
-      student: studentId,
-      requestType: 'Extra Hours',
-      status: 'Approved',
-    };
-    if (termId) query.academicTerm = termId;
+    let total = 0;
+    try {
+      const extraQuery = {
+        student: studentId,
+        coordinatorDecision: 'Approved',
+        settlementStatus: { $in: ['Settled', 'Deferred'] },
+      };
+      if (termId) extraQuery.academicTerm = termId;
+      const extraHoursDocs = await ExtraHoursRequest.find(extraQuery).select('requestedHours').lean();
+      total += (extraHoursDocs || []).reduce((sum, req) => sum + (Number(req.requestedHours) || 0), 0);
+    } catch {}
 
-    const requests = await AdvisingRequest.find(query).select('approvedHours').lean();
-    return requests.reduce((sum, req) => sum + (Number(req.approvedHours) || 0), 0);
+    try {
+      const query = {
+        student: studentId,
+        requestType: 'Extra Hours',
+        status: 'Approved',
+      };
+      if (termId) query.academicTerm = termId;
+      const requests = await AdvisingRequest.find(query).select('approvedHours').lean();
+      total += (requests || []).reduce((sum, req) => sum + (Number(req.approvedHours) || 0), 0);
+    } catch {}
+
+    return total;
   } catch {
     return 0;
   }
