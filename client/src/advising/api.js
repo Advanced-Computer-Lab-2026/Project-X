@@ -32,6 +32,15 @@ export const getAdvisingSlotChangeRequestById = (requestId, signal) => request(`
 export const getSlotChangeAlternatives = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/alternatives`, { signal });
 // FR48: approve or reject an advising-student slot-change request with an optional response note.
 export const decideSlotChangeRequest = (requestId, decisionData) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+
+// Req 83-88: Extra credit hours requests
+export const createExtraHoursRequest = (data) => request('/extra-hours-requests', { method: 'POST', body: data });
+export const getExtraHoursRequests = (filters = {}, signal) => request('/extra-hours-requests', { params: filters, signal });
+export const getExtraHoursRequestById = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
+export const decideExtraHoursRequest = (requestId, decisionData) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+export const getMyExtraHoursRequests = (params = {}, signal) => request('/me/extra-hours-requests', { params, signal });
+export const getMyExtraHoursRequestById = (requestId, signal) => request(`/me/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
+
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',

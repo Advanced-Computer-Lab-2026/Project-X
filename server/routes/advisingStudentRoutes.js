@@ -28,6 +28,14 @@ import {
     decideAdvisingRequestStaff,
 } from '../controllers/advisingRequestController.js';
 import {
+    createExtraHoursRequest,
+    getExtraHoursRequests,
+    getExtraHoursRequestById,
+    decideExtraHoursRequest,
+    getMyExtraHoursRequests,
+    getMyExtraHoursRequestById,
+} from '../controllers/extraHoursController.js';
+import {
     getAdvisingSchedule,
     getCourseSlotOptions,
     assignCourseSlots,
@@ -59,8 +67,17 @@ router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly,
 router.get('/me/advising-requests', advisingStudentOnly, ownRecord(getMyAdvisingRequests));
 router.post('/me/advising-requests', advisingStudentOnly, ownRecord(createMyAdvisingRequest));
 router.post('/me/advising-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMyAdvisingRequest));
+// Req 88: Advising student views Coordinator-approved extra-hours requests
+router.get('/me/extra-hours-requests', advisingStudentOnly, getMyExtraHoursRequests);
+router.get('/me/extra-hours-requests/:requestId', advisingStudentOnly, getMyExtraHoursRequestById);
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
+// Req 83-87: Extra credit hours staff endpoints
+router.post('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), createExtraHoursRequest);
+router.get('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequests);
+router.get('/extra-hours-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequestById);
+router.post('/extra-hours-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideExtraHoursRequest);
+
 router.get('/advising-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestsStaff);
 router.get('/advising-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestByIdStaff);
 router.post('/advising-requests/:requestId/decision', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), decideAdvisingRequestStaff);

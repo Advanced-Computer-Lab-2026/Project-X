@@ -21,4 +21,9 @@ You can use the following seed accounts to test the different roles in the appli
 ### 4. Advising Student
 * **Email:** `mira.salim@student.guc.edu.eg`
 * **Role:** Advising Student (Major: CS, Semester: 6, Standing: Probation)
+* **Extra Hours Test Student (Good Standing, Semester 6, 30h Allowance):**
+  * **Email:** `youssef.test@student.guc.edu.eg`
+  * **Assigned Advisor:** `noura.hassan@guc.edu.eg` (Dr. Noura Hassan)
+  * **Role:** Advising Student (Major: CS, Semester: 6, Standing: Good Academic Standing)
+  * **Previous Record:** Failed `CSEN 301` (tests repeated course at EGP 1,000/hr)
 *(Alternative Students: `l.nabil@student.guc.edu.eg`, `omar.tarek@student.guc.edu.eg`, `k.samirt@student.guc.edu.eg`, `adam.hany@student.guc.edu.eg`)*
