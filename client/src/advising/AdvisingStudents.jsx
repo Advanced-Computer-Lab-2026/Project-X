@@ -14,7 +14,7 @@ import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
-function AdvisingStudents({ onBack }) {
+function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
@@ -26,7 +26,7 @@ function AdvisingStudents({ onBack }) {
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('students');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState(initialWorkspaceTab);
   // The schedule status and blocking step belong to one academic term (schedules are per term).
   const [terms, setTerms] = useState(null);
   const [termId, setTermId] = useState('');

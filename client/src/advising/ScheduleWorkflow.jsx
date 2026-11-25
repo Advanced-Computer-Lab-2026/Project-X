@@ -1,3 +1,4 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, CheckCircle2, Eye, History, LoaderCircle, RotateCcw, Send, TriangleAlert, X } from 'lucide-react';
 import { getAdvisingSchedule, markScheduleReady, processAdvisingSchedule, reopenAdvisingSchedule } from './api.js';
@@ -45,11 +46,7 @@ function ConfirmDialog({ action, busy, error, onConfirm, onCancel }) {
     (dialog.querySelector('textarea') || focusable()[0])?.focus();
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') { event.preventDefault(); onCancel(); return; }
-      const items = focusable();
-      if (event.key !== 'Tab' || items.length === 0) return;
-      const first = items[0], last = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => { document.removeEventListener('keydown', handleKeyDown); if (previous?.isConnected) previous.focus(); };
@@ -57,8 +54,8 @@ function ConfirmDialog({ action, busy, error, onConfirm, onCancel }) {
 
   const blocked = busy || (action.needsReason && (!trimmed || trimmed.length > REASON_MAX));
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="schedule-workflow-title" ref={ref} style={{ maxWidth: 480, width: '92%', minHeight: 0 }}>
+    <WorkspacePage title={action.title} onBack={() => !busy && onCancel()}>
+      <div className="page-form" aria-labelledby="schedule-workflow-title" ref={ref} style={{ maxWidth: 480, width: '92%', minHeight: 0 }}>
         <button type="button" className="modal-close" onClick={onCancel} aria-label="Close" disabled={busy}><X size={15}/></button>
         <div className={`modal-icon${action.warning ? ' warning' : ''}`}>{action.icon}</div>
         <h2 id="schedule-workflow-title">{action.title}</h2>
@@ -80,7 +77,7 @@ function ConfirmDialog({ action, busy, error, onConfirm, onCancel }) {
           </button>
         </div>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }
 

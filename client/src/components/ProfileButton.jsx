@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import WorkspacePage from './ui/WorkspacePage.jsx';
+import LogoutButton from './LogoutButton.jsx';
 import { UserRound, X } from 'lucide-react';
 import { api } from '../api.js';
 import { readTargetAcademicTermId, saveTargetAcademicTermId } from '../academicTermSelection.js';
@@ -88,8 +89,8 @@ function ProfileDialog({ onClose }) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
-  return createPortal(<div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section ref={dialogRef} className="modal identity-profile" role="dialog" aria-modal="true" aria-labelledby="my-profile-title" onKeyDown={handleKeyDown}>
+  return <WorkspacePage title="My profile" onBack={onClose}><div>
+    <section ref={dialogRef} className="identity-profile page-form" aria-labelledby="my-profile-title" >
       <button ref={closeRef} type="button" className="modal-close" aria-label="Close my profile" onClick={onClose}><X size={17}/></button>
       <div className="modal-icon"><UserRound size={18}/></div>
       <div className="eyebrow">YOUR ACCOUNT</div><h2 id="my-profile-title">My profile</h2>
@@ -133,13 +134,28 @@ function ProfileDialog({ onClose }) {
         {profile.role !== 'ADMINISTRATOR' && <p className="modal-note">These details are read-only. Contact an Administrator if your account information needs correction.</p>}
       </>}
     </section>
-  </div>, document.body);
+  </div></WorkspacePage>;
 }
 
-export default function ProfileButton() {
+export default function ProfileButton({ user }) {
   const [open, setOpen] = useState(false);
-  return <>
-    <button className="subtle-button identity-profile-trigger" type="button" aria-label="My profile" title="My profile" onClick={() => setOpen(true)}><UserRound size={15}/><span>My profile</span></button>
+  const [menu, setMenu] = useState(false);
+  const anchor = useRef(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = event => { if (!anchor.current?.contains(event.target)) setMenu(false); };
+    const key = event => { if (event.key === 'Escape') { setMenu(false); anchor.current?.querySelector('button')?.focus(); } };
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', key); };
+  }, [menu]);
+  const initials = (user?.fullName || 'My profile').split(' ').filter(Boolean).slice(0,2).map(part => part[0]).join('');
+  return <div className="account-menu" ref={anchor}>
+    <button className="user-avatar account-avatar" type="button" aria-label="Account menu" title="Account menu" aria-expanded={menu} onClick={() => setMenu(value => !value)}>{initials}</button>
+    {menu && <div className="account-popover">
+      <b>{user?.fullName}</b><small>{roleLabels[user?.role]}</small>
+      <button className="text-button" type="button" onClick={() => { setMenu(false); setOpen(true); }}>My profile</button>
+      <LogoutButton/>
+    </div>}
     {open && <ProfileDialog onClose={() => setOpen(false)}/>}
-  </>;
+  </div>;
 }

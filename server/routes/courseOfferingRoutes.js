@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getOfferings,
+  prepareGermanOfferings,
   getOfferingById,
   createOffering,
   updateOfferingSlots,
@@ -23,6 +24,7 @@ router.post('/term/:termId/unpublish', unpublishTermOfferings);
 
 // FR-24: Duplicate offerings from a previous Winter/Spring/Summer term into a target term
 router.post('/duplicate', duplicateTermOfferings);
+router.post('/german/prepare', prepareGermanOfferings);
 
 // FR-26: View & Filter Offerings
 router.get('/', getOfferings);

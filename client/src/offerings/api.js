@@ -50,6 +50,7 @@ export const getOfferingById = (id, signal) =>
 // FR-22 / FR-23: Create new offering
 export const createCourseOffering = (payload, signal) =>
   request(`${API_URL}/api/offerings`, { method: 'POST', body: payload, signal });
+export const prepareGermanOfferings = (payload) => request(`${API_URL}/api/offerings/german/prepare`, { method: 'POST', body: payload });
 
 // FR-25: Define or update schedule slots and capacities
 export const updateOfferingSlots = (id, { scheduleSlots, capacity }, signal) =>

@@ -1,3 +1,4 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, ChevronRight, Clock, ExternalLink, LoaderCircle, RefreshCw, Search, Send, ShieldCheck, TriangleAlert, User, X } from 'lucide-react';
 import {
@@ -182,11 +183,11 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
   };
 
   return (
-    <div className="slot-request-modal-overlay" onClick={onClose} role="presentation">
+    <WorkspacePage title="Academic services" onBack={onClose}>
       <div
         className="slot-request-modal-container"
-        role="dialog"
-        aria-modal="true"
+        role="region"
+
         aria-labelledby="slot-request-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
@@ -559,7 +560,7 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
           </div>
         )}
       </div>
-    </div>
+    </WorkspacePage>
   );
 }
 

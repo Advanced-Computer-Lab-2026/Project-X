@@ -10,7 +10,7 @@ const { renderToStaticMarkup } = clientRequire('react-dom/server');
 test('registered course selection opens assigned components and shows credit totals', async () => {
   const result = await esbuild.build({ entryPoints: [path.resolve(__dirname, '../client/src/scheduling/RegisteredCourses.jsx')], bundle: true, write: false, platform: 'node', format: 'cjs', external: ['react'] });
   let selected = '';
-  const hookReact = { ...React, useEffect: () => {}, useRef: () => ({ current: new Map() }), useState: () => [selected, value => { selected = value; }] };
+  const hookReact = { ...React, useEffect: () => {}, useRef: () => ({ current: new Map() }), useState: initial => typeof initial === 'number' ? [initial, () => {}] : [selected, value => { selected = value; }] };
   const module = { exports: {} };
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(name => name === 'react' ? hookReact : clientRequire(name), module, module.exports);
   const courses = [{ courseCode: 'CSEN701', courseName: 'Embedded Systems', creditHours: 4, slots: ['Lecture', 'Tutorial', 'Lab'].map(type => ({ type, group: '2', day: 'Sunday', startTime: '08:15', endTime: '09:45', location: `${type} room` })) }, { courseCode: 'CSEN704', courseName: 'Advanced Lab', creditHours: 4, slots: [] }];

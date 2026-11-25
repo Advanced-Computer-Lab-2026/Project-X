@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import { Bell, X } from 'lucide-react';
 import { request } from '../api.js';
 import './notifications.css';
@@ -68,8 +68,8 @@ function NotificationsDialog({ onClose }) {
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
-  return createPortal(<div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section className="modal notifications-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="notifications-title" onKeyDown={handleKey}>
+  return <WorkspacePage title="Notifications" onBack={onClose}><div>
+    <section className="page-form notifications-page" ref={dialog}  aria-labelledby="notifications-title" >
       <button ref={closeButton} className="modal-close" type="button" aria-label="Close notifications" onClick={onClose}><X size={17}/></button>
       <h2 id="notifications-title">Notifications</h2>
       <p>Your latest updates and requests.</p>
@@ -86,7 +86,7 @@ function NotificationsDialog({ onClose }) {
         <div className="notification-pagination"><button className="subtle-button" disabled={page === 1 || saving !== null} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page}</span><button className="subtle-button" disabled={!result?.hasMore || saving !== null} onClick={() => setPage((value) => value + 1)}>Next</button><button className="text-button" disabled={saving !== null} onClick={() => setAttempt((value) => value + 1)}>Refresh</button></div>
       </>}
     </section>
-  </div>, document.body);
+  </div></WorkspacePage>;
 }
 
 export default function NotificationsButton() {
