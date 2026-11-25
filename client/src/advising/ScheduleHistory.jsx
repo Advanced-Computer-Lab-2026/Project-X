@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, History, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, History, LoaderCircle, Search, TriangleAlert } from 'lucide-react';
 import { request } from '../api.js';
 import { dateLabel, timeLabel } from './format.js';
+import './scheduleHistory.css';
 
 const PAGE_SIZE = 25;
 
@@ -14,7 +15,12 @@ export default function ScheduleHistory({ studentId, onBack }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState('');
+  const [action, setAction] = useState('All');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const selected = Boolean(studentId);
+  const hasFilters = Boolean(search.trim() || action !== 'All' || startDate || endDate);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -23,11 +29,24 @@ export default function ScheduleHistory({ studentId, onBack }) {
     const path = selected
       ? `/advising-schedule-history/students/${encodeURIComponent(studentId)}`
       : '/advising-schedule-history';
-    request(`${path}?page=${page}&pageSize=${PAGE_SIZE}`, { signal: controller.signal })
+    const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    if (search.trim()) params.set('search', search.trim());
+    if (action !== 'All') params.set('action', action);
+    if (startDate) params.set('startDate', startDate);
+    if (endDate) params.set('endDate', endDate);
+    request(`${path}?${params}`, { signal: controller.signal })
       .then(setData)
       .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
     return () => controller.abort();
-  }, [studentId, selected, page, attempt]);
+  }, [studentId, selected, page, attempt, search, action, startDate, endDate]);
+
+  const clearFilters = () => {
+    setPage(1);
+    setSearch('');
+    setAction('All');
+    setStartDate('');
+    setEndDate('');
+  };
 
   const title = selected ? 'Schedule processing history' : 'Schedule activity history';
   return (
@@ -42,6 +61,36 @@ export default function ScheduleHistory({ studentId, onBack }) {
         {data && <span className="member-count">{data.total} HISTORY ENTRIES</span>}
       </div>
 
+      <div className="directory-panel schedule-history-filter-panel">
+        <div className="directory-toolbar schedule-history-toolbar">
+          <label className="search-input schedule-history-search">
+            <Search size={16}/>
+            <input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }}
+              placeholder="Search student ID, staff name or GUC email" aria-label="Search schedule history" maxLength={100}/>
+          </label>
+          <div className="schedule-history-controls">
+            <label className="schedule-history-control">
+              <span>Action</span>
+              <span className="filter-select-wrap"><select className="filter-select" value={action}
+                onChange={(event) => { setPage(1); setAction(event.target.value); }} aria-label="Filter by action">
+                <option value="All">All actions</option><option value="Processed">Processed</option><option value="Reopened">Reopened</option>
+              </select></span>
+            </label>
+            <label className="schedule-history-control">
+              <span>From date</span>
+              <input className="schedule-history-date" type="date" value={startDate}
+                onChange={(event) => { setPage(1); setStartDate(event.target.value); }} aria-label="From date"/>
+            </label>
+            <label className="schedule-history-control">
+              <span>To date</span>
+              <input className="schedule-history-date" type="date" value={endDate}
+                onChange={(event) => { setPage(1); setEndDate(event.target.value); }} aria-label="To date"/>
+            </label>
+            {hasFilters && <button className="text-button schedule-history-clear" onClick={clearFilters}>Clear filters</button>}
+          </div>
+        </div>
+      </div>
+
       {error ? (
         <div className="directory-panel">
           <StatePanel role="alert" icon={<TriangleAlert size={22}/>} title={error.message || 'Could not load schedule history.'} text={error.hint || 'Check your connection and try again.'} action={<button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>}/>
@@ -52,7 +101,9 @@ export default function ScheduleHistory({ studentId, onBack }) {
         </div>
       ) : data.entries.length === 0 ? (
         <div className="directory-panel">
-          <StatePanel icon={<History size={22}/>} title="No schedule history yet" text="Processing and reopening actions will appear here when they are recorded."/>
+          <StatePanel icon={<History size={22}/>} title={hasFilters ? 'No matching schedule activity' : 'No schedule history yet'}
+            text={hasFilters ? 'Try a different search or date range, or clear the filters.' : 'Processing and reopening actions will appear here when they are recorded.'}
+            action={hasFilters ? <button className="text-button" onClick={clearFilters}>Clear filters</button> : null}/>
         </div>
       ) : (
         <div className="directory-panel">

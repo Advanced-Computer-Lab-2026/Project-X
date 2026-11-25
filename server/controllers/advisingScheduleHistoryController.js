@@ -3,6 +3,7 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import { resolveWorkflowHistoryVersions } from '../services/scheduleVersion.js';
+import { matchesScheduleHistoryEntry, parseScheduleHistoryFilters, scheduleHistoryMatch } from '../services/scheduleHistoryFilters.js';
 
 const ACTIONS = new Set(['Processed', 'Reopened']);
 const DEFAULT_PAGE_SIZE = 25;
@@ -53,6 +54,9 @@ function validateStudentIdentifier(value) {
 export async function getStudentScheduleHistory(req, res, next) {
   const page = pagination(req.query);
   if (!page) return fail(res, 400, 'INVALID_PAGINATION', 'The history page is invalid.', 'Use a positive page and a page size from 1 to 100.');
+  const parsedFilters = parseScheduleHistoryFilters(req.query);
+  if (parsedFilters.error) return fail(res, 400, 'INVALID_HISTORY_FILTER', parsedFilters.error, 'Use an action from the list, valid YYYY-MM-DD dates, and a search of at most 100 characters.');
+  const { filters } = parsedFilters;
   const filter = validateStudentIdentifier(req.params.studentId);
   if (filter === false || !filter) return fail(res, 400, 'INVALID_STUDENT_ID', 'The advising student identifier is invalid.', 'Open an advising student from the directory and try again.');
 
@@ -79,7 +83,8 @@ export async function getStudentScheduleHistory(req, res, next) {
         at: entry.at || null,
         reason: entry.action === 'Reopened' ? (entry.reason || '') : null,
       }] : []);
-    }).sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0) || a.scheduleId.localeCompare(b.scheduleId));
+    }).filter((entry) => matchesScheduleHistoryEntry(entry, student.studentId, filters))
+      .sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0) || a.scheduleId.localeCompare(b.scheduleId));
 
     return res.json({ entries: entries.slice(page.skip, page.skip + page.pageSize), page: page.page,
       pageSize: page.pageSize, total: entries.length, hasMore: page.skip + page.pageSize < entries.length });
@@ -89,6 +94,9 @@ export async function getStudentScheduleHistory(req, res, next) {
 export async function getGlobalScheduleHistory(req, res, next) {
   const page = pagination(req.query);
   if (!page) return fail(res, 400, 'INVALID_PAGINATION', 'The history page is invalid.', 'Use a positive page and a page size from 1 to 100.');
+  const parsedFilters = parseScheduleHistoryFilters(req.query);
+  if (parsedFilters.error) return fail(res, 400, 'INVALID_HISTORY_FILTER', parsedFilters.error, 'Use an action from the list, valid YYYY-MM-DD dates, and a search of at most 100 characters.');
+  const { filters } = parsedFilters;
 
   try {
     const pipeline = [
@@ -97,7 +105,7 @@ export async function getGlobalScheduleHistory(req, res, next) {
       { $match: { 'studentRecord.type': 'Advising' } },
       { $set: { fullHistory: '$workflowHistory' } },
       { $unwind: { path: '$workflowHistory', includeArrayIndex: 'historyIndex' } },
-      { $match: { 'workflowHistory.action': { $in: [...ACTIONS] } } },
+      { $match: scheduleHistoryMatch(filters) },
       { $sort: { 'workflowHistory.at': -1, _id: 1, historyIndex: -1 } },
       { $facet: {
         entries: [

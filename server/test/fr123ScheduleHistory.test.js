@@ -300,6 +300,66 @@ test('global endpoint paginates, limits the pipeline to advising students, and r
   assert.ok(pipeline.some((stage) => stage.$facet?.entries?.some((item) => item.$skip === 25)));
 });
 
+test('selected-student history combines FR-124/125 filters before pagination and searches saved staff snapshots', async () => {
+  const rows = [{ _id: oid(10), academicTerm: { name: 'Winter 2026' }, workflowHistory: [
+    { _id: oid(31), action: 'Processed', at: new Date('2026-04-24T20:59:59.999Z'), byName: 'Old Staff Name', byEmail: 'old.staff@guc.edu.eg', byRole: 'COORDINATOR' },
+    { _id: oid(32), action: 'Reopened', at: new Date('2026-04-24T19:00:00.000Z'), byName: 'Other Staff', byEmail: 'other@guc.edu.eg', byRole: 'ADMINISTRATOR' },
+    { _id: oid(33), action: 'Processed', at: new Date('2026-04-24T21:00:00.000Z'), byName: 'Old Staff Name', byEmail: 'old.staff@guc.edu.eg', byRole: 'COORDINATOR' },
+  ] }];
+  mock.method(Student, 'findOne', (filter) => {
+    assert.deepEqual(filter, { studentId: '64-12345', type: 'Advising' });
+    return query(studentRecord);
+  });
+  mock.method(StudentSchedule, 'find', (filter) => {
+    assert.equal(String(filter.student), String(STUDENT_ID));
+    return query(rows);
+  });
+  const response = res();
+  await getStudentScheduleHistory({ params: { studentId: '64-12345' }, query: {
+    page: '1', pageSize: '1', action: 'Processed', startDate: '2026-04-24', endDate: '2026-04-24', search: ' OLD.STAFF@GUC.EDU.EG ',
+  } }, response, (error) => { throw error; });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.total, 1);
+  assert.equal(response.body.entries.length, 1);
+  assert.equal(response.body.entries[0].staffFullName, 'Old Staff Name');
+  assert.equal(response.body.entries[0].staffEmail, 'old.staff@guc.edu.eg');
+  assert.equal(response.body.entries[0].at.toISOString(), '2026-04-24T20:59:59.999Z');
+});
+
+test('global history applies combined action, Cairo dates, and snapshot search before its pagination facet', async () => {
+  let pipeline;
+  mock.method(StudentSchedule, 'aggregate', async (value) => {
+    pipeline = value;
+    return [{ entries: [], total: [] }];
+  });
+  const response = res();
+  await getGlobalScheduleHistory({ query: {
+    page: '2', pageSize: '10', action: 'Reopened', startDate: '2026-04-24', endDate: '2026-04-24', search: '  64-00123  ',
+  } }, response, (error) => { throw error; });
+  assert.equal(response.statusCode, 200);
+  const eventMatchIndex = pipeline.findIndex((stage) => stage.$match?.['workflowHistory.action'] === 'Reopened');
+  const facetIndex = pipeline.findIndex((stage) => stage.$facet);
+  assert.ok(eventMatchIndex > pipeline.findIndex((stage) => stage.$unwind?.path === '$workflowHistory'));
+  assert.ok(eventMatchIndex < facetIndex, 'all filters must be applied before the pagination/count facet');
+  const match = pipeline[eventMatchIndex].$match;
+  assert.deepEqual(match['workflowHistory.at'], {
+    $gte: new Date('2026-04-23T22:00:00.000Z'), $lt: new Date('2026-04-24T21:00:00.000Z'),
+  });
+  assert.equal(match.$or[0]['studentRecord.studentId'].$regex, '64-00123');
+  assert.equal(pipeline[facetIndex].$facet.entries[0].$skip, 10);
+  assert.equal(response.body.total, 0);
+  assert.equal(response.body.hasMore, false);
+});
+
+test('invalid schedule history date filters return a helpful 400 before reading history', async () => {
+  mock.method(StudentSchedule, 'aggregate', () => { throw new Error('History must not be read for an invalid filter'); });
+  const response = res();
+  await getGlobalScheduleHistory({ query: { startDate: '2026-05-02', endDate: '2026-05-01' } }, response, (error) => { throw error; });
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.body.error.code, 'INVALID_HISTORY_FILTER');
+  assert.match(response.body.error.message, /on or before/);
+});
+
 const USER_ID = oid(40).toString();
 const tokenFor = (role) => jwt.sign({ id: USER_ID, role, authVersion: 0 }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
