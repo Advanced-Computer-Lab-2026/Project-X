@@ -109,6 +109,7 @@ function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvi
     state.events.push(...created);
     return created;
   });
+  mock.method(ActivityEvent, 'findOne', (filter) => query(state.events.find((event) => event.idempotencyKey === filter.idempotencyKey) || null));
   mock.method(ActivityEvent, 'updateOne', async (filter, update, options) => {
     assert.ok(options.session);
     const event = state.events.find((item) => String(item._id) === String(filter._id));
@@ -116,6 +117,10 @@ function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvi
     return { matchedCount: event ? 1 : 0 };
   });
   mock.method(Student, 'findOne', (filter) => {
+    if (filter.active) {
+      assert.deepEqual(filter, { _id: STUDENT, type: 'Advising', active: true, accountStatus: 'ACTIVE' });
+      return query({ _id: STUDENT, type: 'Advising', active: true, accountStatus: 'ACTIVE' });
+    }
     assert.deepEqual(filter, { _id: STUDENT, type: 'Advising' });
     return query({ _id: STUDENT, advisor: currentAdvisor });
   });
@@ -599,6 +604,12 @@ test('FR48 rejects an advising-student slot-change request with an optional resp
     save: async function() { savedStatus = this.status; savedNote = this.responseNote; return this; },
   };
   mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', async (filter, update, options) => {
+    assert.equal(filter.status, 'Pending'); assert.ok(options.session);
+    savedStatus = update.$set.status; savedNote = update.$set.responseNote;
+    Object.assign(mockDoc, update.$set);
+    return { ...mockDoc, ...update.$set, student: STUDENT };
+  });
   const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
     method: 'POST',
     body: { action: 'reject', responseNote: 'No matching times available.' },
@@ -607,11 +618,19 @@ test('FR48 rejects an advising-student slot-change request with an optional resp
   assert.equal(result.body.success, true);
   assert.equal(savedStatus, 'Rejected');
   assert.equal(savedNote, 'No matching times available.');
-  assert.equal(notificationState.events.length, 0);
-  assert.equal(notificationState.notices.length, 0);
+  assert.equal(notificationState.events.length, 1);
+  assert.equal(notificationState.events[0].action, 'ADVISING_SLOT_CHANGE_REJECTED');
+  assert.equal(notificationState.events[0].notificationStatus, 'SENT');
+  assert.equal(notificationState.notices.length, 1);
+  assert.equal(notificationState.notices[0].notice.recipientModel, 'Student');
+  assert.equal(String(notificationState.notices[0].notice.recipientId), STUDENT);
+  assert.equal(String(notificationState.notices[0].notice.relatedEntityId), REQUEST);
+  assert.equal(String(notificationState.notices[0].notice.sourceEventId), String(notificationState.events[0]._id));
+  assert.doesNotMatch(notificationState.notices[0].notice.message, /matching times available/i);
 });
 
 test('FR48 approves a slot-change request, updating schedule slot snapshot and offering enrolledCounts', async () => {
+  const notificationState = mockSlotChangeNotificationWrites();
   const NEW_SLOT = id(20);
   const assignedSlotObj = {
     ...slot,
@@ -645,6 +664,12 @@ test('FR48 approves a slot-change request, updating schedule slot snapshot and o
   };
 
   mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockReqDoc));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', async (filter, update, options) => {
+    assert.equal(filter.status, 'Pending'); assert.ok(options.session);
+    requestApproved = update.$set.status === 'Approved';
+    Object.assign(mockReqDoc, update.$set);
+    return { ...mockReqDoc, ...update.$set, student: STUDENT };
+  });
   mock.method(StudentSchedule, 'findById', () => query(mockSchedule));
   mock.method(CourseOffering, 'findById', () => query(mockOffering));
 
@@ -655,13 +680,59 @@ test('FR48 approves a slot-change request, updating schedule slot snapshot and o
   assert.equal(result.status, 200);
   assert.equal(result.body.success, true);
   assert.equal(requestApproved, true);
+  assert.equal(notificationState.events.length, 1);
+  assert.equal(notificationState.events[0].action, 'ADVISING_SLOT_CHANGE_APPROVED');
+  assert.equal(notificationState.notices.length, 1);
+  assert.equal(notificationState.notices[0].notice.type, 'ADVISING_SLOT_CHANGE_APPROVED');
+  assert.equal(String(notificationState.notices[0].notice.recipientId), STUDENT);
+  assert.equal(String(notificationState.notices[0].notice.relatedEntityId), REQUEST);
+  assert.equal(String(notificationState.notices[0].notice.sourceEventId), String(notificationState.events[0]._id));
   assert.equal(oldSlotDoc.enrolledCount, 9);
   assert.equal(newSlotDoc.enrolledCount, 16);
   assert.equal(String(assignedSlotObj.slotId), NEW_SLOT);
   assert.equal(assignedSlotObj.group, '3');
 });
 
+test('FR48 notification failure rolls back a slot-change decision and its event', async () => {
+  const state = mockSlotChangeNotificationWrites({ failNotification: true });
+  const mockDoc = { _id: REQUEST, student: { _id: STUDENT, advisor: { _id: ADVISOR } }, status: 'Pending', courseCode: 'CSEN701', componentType: 'Lecture' };
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', async (_filter, update, options) => {
+    assert.ok(options.session);
+    state.requestStatus = update.$set.status;
+    Object.assign(mockDoc, update.$set);
+    return { ...mockDoc, student: STUDENT };
+  });
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST', body: { action: 'reject' },
+  });
+  assert.equal(result.status, 500);
+  assert.equal(state.requestStatus, 'Pending');
+  assert.equal(state.events.length, 0);
+  assert.equal(state.notices.length, 0);
+});
+
+test('FR48 concurrent identical decisions commit one student notification', async () => {
+  const state = mockSlotChangeNotificationWrites();
+  const mockDoc = { _id: REQUEST, student: { _id: STUDENT, advisor: { _id: ADVISOR } }, status: 'Pending', courseCode: 'CSEN701', componentType: 'Lecture' };
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  mock.method(AdvisingSlotChangeRequest, 'findOneAndUpdate', async (_filter, update, options) => {
+    assert.ok(options.session);
+    if (state.requestStatus !== 'Pending') return null;
+    state.requestStatus = update.$set.status;
+    Object.assign(mockDoc, update.$set);
+    return { ...mockDoc, student: STUDENT };
+  });
+  const results = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST', body: { action: 'reject' }, parallel: 2,
+  });
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  assert.equal(state.events.length, 1);
+  assert.equal(state.notices.length, 1);
+});
+
 test('FR48 approval rejects full slot or clashing slot with 409', async () => {
+  mockSlotChangeNotificationWrites();
   const FULL_SLOT = id(21), CLASH_SLOT = id(22);
   const assignedSlotObj = { ...slot, set: function(obj) { Object.assign(this, obj); } };
   const mathSlot = { slotId: id(30), type: 'Lecture', meetingNumber: 1, group: '1', day: 'Tuesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.101' };

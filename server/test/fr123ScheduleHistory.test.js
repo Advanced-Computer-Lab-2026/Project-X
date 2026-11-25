@@ -19,6 +19,8 @@ import { markReadyForReview, processSchedule, reopenSchedule } from '../services
 import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const ORIGINAL_ENV = { secret: process.env.JWT_SECRET, expiry: process.env.JWT_EXPIRES_IN };
 process.env.JWT_SECRET = randomBytes(32).toString('hex');
@@ -59,8 +61,10 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     await schedule.validate();
     return schedule;
   };
-  const student = { _id: STUDENT_ID, type: 'Advising', semester: 5, gpa: 2.5,
+  const student = { _id: STUDENT_ID, type: 'Advising', active: true, accountStatus: 'ACTIVE', semester: 5, gpa: 2.5,
     standing: 'Good Academic Standing', major: 'CS', faculty: 'MET', workflowStatus: status };
+  const events = [], notices = [];
+  const extraHoursQueries = [], legacyExtraHoursQueries = [];
   let lock = Promise.resolve();
   mock.method(mongoose, 'startSession', async () => {
     const session = {
@@ -70,8 +74,12 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
         lock = new Promise((resolve) => { unlock = resolve; });
         await previous;
         const snapshot = schedule.toObject();
+        const eventCount = events.length, noticeCount = notices.length;
         try { return await work(session); }
-        catch (error) { schedule.overwrite(snapshot); throw error; }
+        catch (error) {
+          schedule.overwrite(snapshot); events.length = eventCount; notices.length = noticeCount;
+          throw error;
+        }
         finally { unlock(); }
       },
       async endSession() {},
@@ -84,20 +92,37 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     assert.equal(filter.status, 'Pending');
     return query(pendingSlotChangeCount);
   });
-  mock.method(ExtraHoursRequest, 'find', () => query([]));
-  mock.method(AdvisingRequest, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', (filter) => { extraHoursQueries.push(filter); return query([]); });
+  mock.method(AdvisingRequest, 'find', (filter) => { legacyExtraHoursQueries.push(filter); return query([]); });
   mock.method(Student, 'findById', () => query(student));
+  mock.method(Student, 'findOne', filter => query(String(filter._id) === String(STUDENT_ID)
+    && filter.type === 'Advising' && student.active && student.accountStatus === 'ACTIVE' ? student : null));
   mock.method(Student, 'updateOne', async (_filter, update, options) => {
     assert.ok(options.session);
     if (failStudentUpdate) throw new Error('Injected persistence failure');
     Object.assign(student, update.$set);
     return { acknowledged: true };
   });
+  mock.method(ActivityEvent, 'findOne', filter => query(events.find(event => event.idempotencyKey === filter.idempotencyKey) || null));
+  mock.method(ActivityEvent, 'create', async docs => {
+    const created = docs.map(doc => ({ ...doc, _id: new mongoose.Types.ObjectId() })); events.push(...created); return created;
+  });
+  mock.method(ActivityEvent, 'updateOne', (filter, update) => {
+    const event = events.find(item => String(item._id) === String(filter._id));
+    if (event) Object.assign(event, update.$set);
+    return Promise.resolve({ matchedCount: event ? 1 : 0 });
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (filter, update) => {
+    let notice = notices.find(item => String(item.sourceEventId) === String(filter.sourceEventId)
+      && String(item.recipientId) === String(filter.recipientId) && item.recipientModel === filter.recipientModel);
+    if (!notice) { notice = { ...update.$setOnInsert, _id: new mongoose.Types.ObjectId() }; notices.push(notice); }
+    return notice;
+  });
   mock.method(AcademicTerm, 'findById', () => query({ _id: TERM_ID, name: 'Winter 2026', season: 'Winter' }));
   mock.method(CourseRecord, 'find', () => query([]));
   mock.method(Course, 'find', () => query([{ _id: oid(7), code: 'CSEN501', name: 'Databases', creditHours: 4, prerequisites: [], type: 'core', major: 'CS', offeringSeason: 'Winter', curriculumPlacements: [{ semester: 5, scope: 'Common' }] }]));
   mock.method(CourseOffering, 'find', () => query([{ _id: OFFERING_ID, course: oid(7), academicTerm: TERM_ID, status: 'Open', capacity: 60, enrolledCount: 1, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: timetable }]));
-  return { schedule, student };
+  return { schedule, student, events, notices, extraHoursQueries, legacyExtraHoursQueries };
 }
 
 test('legacy workflow versions derive only from unambiguous process/reopen order', () => {
@@ -147,7 +172,7 @@ test('processing a Mongoose-hydrated legacy schedule advances from its derived v
 });
 
 test('FR-123 process → reopen → process records versions 1 → 1 → 2', async () => {
-  const { schedule } = historyFixture();
+  const { schedule, events, notices, extraHoursQueries, legacyExtraHoursQueries } = historyFixture();
   await markReadyForReview(schedule._id, STAFF);
   await processSchedule(schedule._id, STAFF);
   await reopenSchedule(schedule._id, STAFF, 'Approved timetable change');
@@ -158,6 +183,18 @@ test('FR-123 process → reopen → process records versions 1 → 1 → 2', asy
     ['Ready for Student Review', 2], ['Processed', 2],
   ]);
   assert.equal(schedule.scheduleVersion, 2);
+  assert.equal(extraHoursQueries.length, 4);
+  assert.equal(legacyExtraHoursQueries.length, 4);
+  assert.ok(extraHoursQueries.every((filter) => String(filter.student) === String(STUDENT_ID)
+    && String(filter.academicTerm) === String(TERM_ID)));
+  assert.ok(legacyExtraHoursQueries.every((filter) => String(filter.student) === String(STUDENT_ID)
+    && String(filter.academicTerm) === String(TERM_ID)));
+  assert.deepEqual(events.map(event => event.action), [
+    'ADVISING_SCHEDULE_READY_FOR_REVIEW', 'ADVISING_SCHEDULE_PROCESSED',
+    'ADVISING_SCHEDULE_REOPENED', 'ADVISING_SCHEDULE_READY_FOR_REVIEW',
+    'ADVISING_SCHEDULE_PROCESSED',
+  ]);
+  assert.equal(notices.length, 5);
 });
 
 test('FR-123 failed persistence rolls back status, version, and newly appended history', async () => {

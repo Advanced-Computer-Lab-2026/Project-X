@@ -74,10 +74,35 @@ unique index deduplicates retries. A transaction or notification persistence
 failure does not leave the request action committed without its event/notice;
 MongoDB transaction support is required for these actions.
 
-FR117–121 event generation belongs to the owning scheduling, advising, finance,
-graduation and reminder modules. This change supplies FR5 infrastructure only;
-email delivery and real-time push are separate. An empty inbox is valid until an
-owning module creates notifications.
+FR-117 Stage 1 adds student-only in-app notices at successful workflow
+transitions: active Normal Students with a processed schedule in a requested
+destination group and matching courses are notified when a swap opens, and both
+students affected by a completed swap are notified; an
+Advising Student is notified when their schedule becomes Ready for Student
+Review, is Processed, or is Reopened; and the student is notified when their
+slot-change request is approved or rejected. These notices use the existing
+student inbox (`recipientModel: Student`) and do not send email. The owner of
+each workflow selects its recipients from the persisted request/schedule and
+current student records. Inactive or missing student accounts are skipped.
+
+Each notice is anchored to a persisted `ActivityEvent` with a stable
+transition-specific idempotency key. The workflow transition, event, and
+notification are written in the same MongoDB transaction; a failed notice write
+therefore prevents the workflow transition from committing. The existing
+recipient-scoped `sourceEventId` unique index prevents duplicate notices while
+allowing a completed swap event to notify both participants. Student-facing
+messages contain only the action and, for slot-change decisions, the course
+code; optional preference/response notes are not copied into notifications.
+
+This Stage 1 covers only group swaps, advising schedule review/processing/
+reopening, and slot-change decisions. Extra-hours, financial, graduation-plan,
+and exit-exam notifications remain dependent on their owning workflows.
+
+Remaining FR-117 event generation belongs to the owning finance and graduation
+modules, including extra-hours decisions, payment/deferred-charge/refund events,
+graduation-plan decisions, and exit-exam decisions. Email delivery and real-time
+push are separate. An empty inbox is valid until an owning module creates
+notifications.
 
 ## Verification
 

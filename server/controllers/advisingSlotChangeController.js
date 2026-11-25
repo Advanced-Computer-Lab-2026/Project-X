@@ -8,6 +8,7 @@ import User from '../models/User.js';
 import { ACCOUNT_STATUS, ROLES } from '../constants/identity.js';
 import { ActivityEvent } from '../src/models/ActivityEvent.js';
 import { createNotification } from '../services/notificationService.js';
+import { notifyStudentWorkflowTransition } from '../services/studentWorkflowNotifications.js';
 import { SchedulingError, requireRule, assertNoClashes, isDeadlinePassed } from '../services/schedulingRules.js';
 
 const MAX_PREFERENCE_LENGTH = 500;
@@ -394,29 +395,6 @@ const clashMessage = (candidate, others) => {
   return '';
 };
 
-async function inTransaction(work) {
-  if (mongoose.connection?.readyState !== 1 || typeof mongoose.startSession !== 'function') return work(null);
-  let session = null;
-  try {
-    session = await mongoose.startSession();
-    let result;
-    if (session && typeof session.withTransaction === 'function') {
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result;
-    }
-    return work(null);
-  } catch (err) {
-    if (err.message && (err.message.includes('replica set') || err.message.includes('Transaction numbers') || err.message.includes('sessions are not supported'))) {
-      return work(null);
-    }
-    throw err;
-  } finally {
-    if (session) await session.endSession().catch(() => {});
-  }
-}
-
 // FR47: compare the student's current slot with available alternatives, remaining seats and timetable clashes.
 export const getSlotChangeAlternatives = handle('load slot alternatives', async (req, res) => {
   const { requestId } = req.params;
@@ -565,11 +543,22 @@ export const decideSlotChangeRequest = handle('decide slot-change request', asyn
   }
 
   if (action === 'reject') {
-    request.status = 'Rejected';
-    request.responseNote = (responseNote || '').trim();
-    request.respondedBy = req.auth.id;
-    request.respondedAt = new Date();
-    await request.save();
+    await withSlotChangeNotificationTransaction(async (session) => {
+      const pending = await AdvisingSlotChangeRequest.findOneAndUpdate(
+        { _id: requestId, status: 'Pending' },
+        { $set: { status: 'Rejected', responseNote: (responseNote || '').trim(), respondedBy: req.auth.id, respondedAt: new Date() } },
+        { new: true, session, runValidators: true },
+      );
+      requireRule(pending, 'This request has already been resolved or withdrawn.', 409,
+        'Refresh the list to see its latest status.');
+      await notifyStudentWorkflowTransition({
+        studentId: pending.student, studentType: 'Advising', actorId: req.auth.id, actorRole: req.auth.role,
+        eventAction: 'ADVISING_SLOT_CHANGE_REJECTED', eventKey: `slot-change:${pending._id}:rejected`,
+        notificationType: 'ADVISING_SLOT_CHANGE_REJECTED', title: 'Slot-change request declined',
+        message: `Your slot-change request for ${pending.courseCode} was declined.`, relatedEntityId: pending._id,
+        details: { requestId: String(pending._id), courseCode: pending.courseCode, componentType: pending.componentType }, session,
+      });
+    });
     const updated = await populateRequest(AdvisingSlotChangeRequest.findById(requestId));
     return res.json({ success: true, data: { request: serializeRequest(updated) } });
   }
@@ -578,7 +567,7 @@ export const decideSlotChangeRequest = handle('decide slot-change request', asyn
   requireRule(objectId(replacementSlotId), 'Choose a replacement slot.', 400,
     'Select an alternative slot to replace the currently assigned meeting.');
 
-  const updatedRequest = await inTransaction(async (session) => {
+  const updatedRequest = await withSlotChangeNotificationTransaction(async (session) => {
     const reqDoc = await AdvisingSlotChangeRequest.findById(requestId).session(session);
     requireRule(reqDoc && reqDoc.status === 'Pending', 'This request has already been resolved or withdrawn.', 409,
       'Refresh the list to see its latest status.');
@@ -663,14 +652,24 @@ export const decideSlotChangeRequest = handle('decide slot-change request', asyn
     await schedule.save({ session });
 
     // Update request record
-    reqDoc.status = 'Approved';
-    reqDoc.replacementSlot = slotView(replacementSnapshot);
-    reqDoc.responseNote = (responseNote || '').trim();
-    reqDoc.respondedBy = req.auth.id;
-    reqDoc.respondedAt = new Date();
-    await reqDoc.save({ session });
-
-    return reqDoc;
+    const approved = await AdvisingSlotChangeRequest.findOneAndUpdate(
+      { _id: requestId, status: 'Pending' },
+      { $set: {
+        status: 'Approved', replacementSlot: slotView(replacementSnapshot),
+        responseNote: (responseNote || '').trim(), respondedBy: req.auth.id, respondedAt: new Date(),
+      } },
+      { new: true, session, runValidators: true },
+    );
+    requireRule(approved, 'This request has already been resolved or withdrawn.', 409,
+      'Refresh the list to see its latest status.');
+    await notifyStudentWorkflowTransition({
+      studentId: approved.student, studentType: 'Advising', actorId: req.auth.id, actorRole: req.auth.role,
+      eventAction: 'ADVISING_SLOT_CHANGE_APPROVED', eventKey: `slot-change:${approved._id}:approved`,
+      notificationType: 'ADVISING_SLOT_CHANGE_APPROVED', title: 'Slot-change request approved',
+      message: `Your slot-change request for ${approved.courseCode} was approved.`, relatedEntityId: approved._id,
+      details: { requestId: String(approved._id), courseCode: approved.courseCode, componentType: approved.componentType }, session,
+    });
+    return approved;
   });
 
   const populated = await populateRequest(AdvisingSlotChangeRequest.findById(updatedRequest._id));

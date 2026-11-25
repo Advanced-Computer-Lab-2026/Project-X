@@ -8,6 +8,7 @@ import { SchedulingError, requireRule, assertCompleteCourses } from './schedulin
 import { inTransaction } from './advisingSlots.js';
 import { validateScheduleDetailed } from './advisingValidation.js';
 import { nextScheduleVersion, reopenedScheduleVersion } from './scheduleVersion.js';
+import { notifyStudentWorkflowTransition } from './studentWorkflowNotifications.js';
 
 export const REOPEN_REASON_MAX = 500;
 
@@ -53,10 +54,18 @@ export function markReadyForReview(scheduleId, staff) {
             schedule.status === 'Processed' ? 'This schedule is already processed.' : 'This schedule is already Ready for Student Review.', 409,
             schedule.status === 'Processed' ? 'Reopen it first if it needs changes.' : 'Process it once the student review is done.');
         await assertValid(schedule, 'marked ready');
+        const scheduleVersion = nextScheduleVersion(schedule);
         schedule.set({ status: 'Ready for Student Review', complete: true, validationIssues: [] });
-        schedule.workflowHistory.push({ action: 'Ready for Student Review', scheduleVersion: nextScheduleVersion(schedule), ...actor(staff) });
+        schedule.workflowHistory.push({ action: 'Ready for Student Review', scheduleVersion, ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Ready for Student Review', 'Process the schedule after the student review', session);
+        await notifyStudentWorkflowTransition({
+            studentId: schedule.student, studentType: 'Advising', actorId: staff.id, actorRole: staff.role,
+            eventAction: 'ADVISING_SCHEDULE_READY_FOR_REVIEW', eventKey: `schedule:${schedule._id}:ready:${scheduleVersion}`,
+            notificationType: 'ADVISING_SCHEDULE_READY_FOR_REVIEW', title: 'Your schedule is ready to review',
+            message: 'Your advising schedule is ready for your review.', relatedEntityId: schedule._id,
+            details: { scheduleId: String(schedule._id), scheduleVersion }, session,
+        });
         return schedule;
     });
 }
@@ -83,6 +92,13 @@ export function processSchedule(scheduleId, staff) {
         schedule.workflowHistory.push({ action: 'Processed', scheduleVersion, ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Processed', '', session);
+        await notifyStudentWorkflowTransition({
+            studentId: schedule.student, studentType: 'Advising', actorId: staff.id, actorRole: staff.role,
+            eventAction: 'ADVISING_SCHEDULE_PROCESSED', eventKey: `schedule:${schedule._id}:processed:${scheduleVersion}`,
+            notificationType: 'ADVISING_SCHEDULE_PROCESSED', title: 'Your advising schedule was processed',
+            message: 'Your advising schedule has been processed.', relatedEntityId: schedule._id,
+            details: { scheduleId: String(schedule._id), scheduleVersion }, session,
+        });
         return schedule;
     });
 }
@@ -102,6 +118,13 @@ export async function reopenSchedule(scheduleId, staff, rawReason) {
         schedule.workflowHistory.push({ action: 'Reopened', reason, scheduleVersion, ...actor(staff) });
         await schedule.save({ session });
         await setStudentWorkflow(schedule, 'Reopened', 'Complete and validate the reopened draft, then mark it ready for student review', session);
+        await notifyStudentWorkflowTransition({
+            studentId: schedule.student, studentType: 'Advising', actorId: staff.id, actorRole: staff.role,
+            eventAction: 'ADVISING_SCHEDULE_REOPENED', eventKey: `schedule:${schedule._id}:reopened:${scheduleVersion}`,
+            notificationType: 'ADVISING_SCHEDULE_REOPENED', title: 'Your advising schedule was reopened',
+            message: 'Your advising schedule was reopened for changes.', relatedEntityId: schedule._id,
+            details: { scheduleId: String(schedule._id), scheduleVersion }, session,
+        });
         return schedule;
     });
 }

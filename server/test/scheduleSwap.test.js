@@ -10,6 +10,8 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import * as swaps from '../controllers/scheduleSwapController.js';
 import { selectCourseSlots } from '../services/schedulingRules.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const id = n => n.toString(16).padStart(24, '0');
 const TERM = id(1), OTHER_TERM = id(2), OWNER = id(3), VIEWER = id(4), OUTSIDER = id(5), REQUEST = id(6);
@@ -58,6 +60,7 @@ function fixture({ expired = false } = {}) {
     _id: REQUEST, requester: OWNER, academicTerm: TERM, requesterSchedule: source._id,
     currentGroup: groupDetails(groups[0]), desiredGroups: [groupDetails(groups[1])], currentSchedule: source.courses,
   });
+  const events = [], notices = [];
   const session = { withTransaction: mock.fn(async work => work()), endSession: mock.fn(async () => {}) };
 
   mock.method(AcademicTerm, 'findById', termId => query({ ...term, _id: termId }));
@@ -68,8 +71,12 @@ function fixture({ expired = false } = {}) {
   mock.method(StudentSchedule, 'findOne', filter => query(records.find(record => String(record.student) === String(filter.student)
     && String(record.academicTerm) === String(filter.academicTerm) && (!filter._id || String(record._id) === String(filter._id))
     && (!filter.status || record.status === filter.status))));
-  mock.method(StudentSchedule, 'find', filter => query(records.filter(record => filter.student.$in.includes(String(record.student))
-    && String(record.academicTerm) === String(filter.academicTerm) && record.status === filter.status && record.complete && !record.validationIssues.length)));
+  mock.method(StudentSchedule, 'find', filter => query(filter.template?.$in
+    ? records.filter(record => filter.template.$in.map(String).includes(String(record.template))
+      && String(record.academicTerm) === String(filter.academicTerm) && String(record.student) !== String(OWNER)
+      && record.status === filter.status && record.complete && !record.validationIssues.length)
+    : records.filter(record => filter.student.$in.includes(String(record.student))
+      && String(record.academicTerm) === String(filter.academicTerm) && record.status === filter.status && record.complete && !record.validationIssues.length)));
   mock.method(ScheduleTemplate, 'findById', templateId => query(groups.find(group => group._id === String(templateId))));
   mock.method(ScheduleTemplate, 'find', () => query(groups));
   mock.method(ScheduleTemplateOffering, 'find', () => query(selections));
@@ -96,14 +103,29 @@ function fixture({ expired = false } = {}) {
   mock.method(ScheduleSwapRequest, 'updateOne', applyChange);
   mock.method(ScheduleSwapRequest, 'updateMany', applyChange);
   mock.method(ScheduleSwapRequest, 'findOneAndUpdate', applyChange);
+  mock.method(ActivityEvent, 'findOne', filter => query(events.find(event => event.idempotencyKey === filter.idempotencyKey) || null));
+  mock.method(ActivityEvent, 'create', async docs => {
+    const created = docs.map(doc => ({ ...doc, _id: new mongoose.Types.ObjectId() })); events.push(...created); return created;
+  });
+  mock.method(ActivityEvent, 'updateOne', (filter, update) => {
+    const event = events.find(item => String(item._id) === String(filter._id));
+    if (event) Object.assign(event, update.$set);
+    return Promise.resolve({ matchedCount: event ? 1 : 0 });
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (filter, update) => {
+    let notice = notices.find(item => String(item.sourceEventId) === String(filter.sourceEventId)
+      && String(item.recipientId) === String(filter.recipientId) && item.recipientModel === filter.recipientModel);
+    if (!notice) { notice = { ...update.$setOnInsert, _id: new mongoose.Types.ObjectId() }; notices.push(notice); }
+    return notice;
+  });
   const save = mock.method(StudentSchedule.prototype, 'save', async function () { return this; });
-  return { source, destination, offering, savedRequest, session, save };
+  return { source, destination, offering, savedRequest, session, save, events, notices };
 }
 
 afterEach(() => mock.restoreAll());
 
-test('FR35 snapshots the processed schedule and accepts multiple eligible groups', async () => {
-  const { source, session } = fixture();
+test('FR35 snapshots the request and notifies only eligible students in selected destination groups', async () => {
+  const { source, session, events, notices } = fixture();
   const body = { termId: TERM, desiredTemplateIds: groups.slice(1).map(group => group._id), currentSchedule: [], currentGroup: groups[2] };
   const result = await call(swaps.createSwapRequest, { body });
   assert.equal(result.status, 201);
@@ -113,6 +135,13 @@ test('FR35 snapshots the processed schedule and accepts multiple eligible groups
   assert.deepEqual(request.desiredGroups.map(group => group.groupNumber), ['2', '3']);
   assert.deepEqual(request.currentSchedule.schedule.map(slot => slot.type), ['Lecture', 'Tutorial', 'Lab']);
   assert.equal(ScheduleSwapRequest.create.mock.calls[0].arguments[1].session, session);
+  assert.equal(events.length, 2);
+  assert.ok(events.every(event => event.action === 'WHOLE_SCHEDULE_SWAP_OPENED'));
+  assert.deepEqual(new Set(notices.map(notice => String(notice.recipientId))), new Set([VIEWER, OUTSIDER]));
+  assert.ok(notices.every(notice => String(notice.recipientId) !== OWNER
+    && String(events.find(event => String(event._id) === String(notice.sourceEventId))?.targetId) === String(notice.recipientId)));
+  assert.equal(notices.length, 2);
+  assert.ok(notices.every(notice => notice.recipientModel === 'Student'));
 
   const send = desiredTemplateIds => call(swaps.createSwapRequest, { body: { termId: TERM, desiredTemplateIds } });
   assert.equal((await send([])).status, 400);
@@ -160,8 +189,8 @@ test('FR36 shows the full timetable only to an eligible student and omits reques
   assert.deepEqual((await list(VIEWER)).body.data.requests, []);
 });
 
-test('FR37 exchanges both assignments in one transaction and permits one completion', async () => {
-  const { source, destination, savedRequest, offering, session, save } = fixture();
+test('FR37 exchanges both assignments and notifies only the two affected students', async () => {
+  const { source, destination, savedRequest, offering, session, save, events, notices } = fixture();
   const originalSlots = [source, destination].map(record => record.courses[0].slots.map(slot => String(slot.slotId)));
   const complete = (actor, termId = TERM) => call(swaps.completeSwapRequest, { actor, body: { termId } });
   assert.equal((await complete(OUTSIDER)).status, 409);
@@ -170,6 +199,11 @@ test('FR37 exchanges both assignments in one transaction and permits one complet
   assert.equal(save.mock.callCount(), 0);
 
   assert.equal((await complete(VIEWER)).status, 200);
+  assert.equal(events.length, 2);
+  assert.ok(events.every(event => event.action === 'WHOLE_SCHEDULE_SWAP_COMPLETED'));
+  assert.deepEqual(new Set(notices.map(notice => String(notice.recipientId))), new Set([OWNER, VIEWER]));
+  assert.ok(notices.every(notice => String(events.find(event => String(event._id) === String(notice.sourceEventId))?.targetId) === String(notice.recipientId)));
+  assert.equal(notices.length, 2);
   assert.deepEqual([source, destination].map(record => record.groupNumber), ['2', '1']);
   assert.deepEqual([source, destination].map(record => record.courses[0].slots.map(slot => String(slot.slotId))), originalSlots.toReversed());
   assert.deepEqual([source, destination].map(record => record.courses[0].courseCode), ['CSEN301', 'CSEN301']);
@@ -182,10 +216,11 @@ test('FR37 exchanges both assignments in one transaction and permits one complet
   assert.equal(ScheduleSwapRequest.findOneAndUpdate.mock.calls[0].arguments[2].session, session);
   assert.equal((await complete(VIEWER)).status, 409);
   assert.equal(save.mock.callCount(), 2);
+  assert.equal(notices.length, 2, 'a repeated completion does not duplicate notices');
 });
 
 test('FR37 rejects stale sections or mismatched subjects before writing either assignment', async () => {
-  const { source, offering, save } = fixture();
+  const { source, offering, save, events, notices } = fixture();
   const complete = () => call(swaps.completeSwapRequest, { actor: VIEWER, body: { termId: TERM } });
   source.courses[0].courseCode = 'OTHER301';
   assert.match((await complete()).body.error.message, /registered courses/);
@@ -194,6 +229,8 @@ test('FR37 rejects stale sections or mismatched subjects before writing either a
   assert.match((await complete()).body.error.message, /section.*no longer exists/);
   assert.equal(save.mock.callCount(), 0);
   assert.equal(ScheduleSwapRequest.findOneAndUpdate.mock.callCount(), 0);
+  assert.equal(events.length, 0);
+  assert.equal(notices.length, 0);
 });
 
 test('FR38 shows completed history to both participants and excludes other students and terms', async () => {
