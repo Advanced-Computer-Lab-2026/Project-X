@@ -190,9 +190,11 @@ body.workspace-page-open #root .app { min-height:72px; }
 .workspace-page :is(.advising-modal-header,.extra-hours-modal-head,.slot-request-modal-header) { padding:0 0 16px; }
 .page-form.notifications-page { max-height:none;overflow:visible; }
 @media(min-width:1100px) {
-  .app .nav-drawer.pinned { top:72px;transform:none;box-shadow:none;z-index:80;max-width:none; }
+  .app .nav-drawer.pinned { top:0;transform:none;box-shadow:none;z-index:90;max-width:none; }
   .app.navigation-pinned>main,.app.navigation-pinned>.portal-content { width:calc(100% - 256px);margin-left:256px; }
   .app.navigation-pinned>.workspace-breadcrumb { width:calc(100% - 256px);margin-left:256px; }
+  .app.navigation-pinned .workspace-header .brand { display:none; }
+  .app.navigation-pinned .workspace-header .brand-group { gap:0; }
   .app .nav-drawer.pinned .nav-drawer-head>button:last-child { display:none; }
   .app.navigation-pinned .nav-drawer-backdrop { display:none; }
   body.navigation-pinned .workspace-page { width:calc(100% - 256px);margin-left:256px; }
