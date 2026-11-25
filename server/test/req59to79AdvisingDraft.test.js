@@ -21,6 +21,8 @@ import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 
 afterEach(() => mock.restoreAll());
@@ -132,6 +134,8 @@ const baseDb = (over = {}) => ({
   catalogue: CATALOGUE(),
   offerings: OFFERINGS(),
   schedule: null,
+  extraHoursRequests: [],
+  advisingRequests: [],
   calls: [],
   ...over,
 });
@@ -169,6 +173,25 @@ function installMocks(db, role) {
 
   mock.method(AcademicTerm, 'findById', (id) => query(String(id) === String(db.term._id) ? db.term : null));
   mock.method(AdvisingSlotChangeRequest, 'find', () => query(db.slotChangeRequests || []));
+  mock.method(ExtraHoursRequest, 'find', (filter) => {
+    log('ExtraHoursRequest.find', { filter });
+    const settlements = filter.settlementStatus?.$in || [];
+    return query((db.extraHoursRequests || []).filter((item) => (
+      String(item.student) === String(filter.student)
+      && String(item.academicTerm) === String(filter.academicTerm)
+      && item.coordinatorDecision === filter.coordinatorDecision
+      && settlements.includes(item.settlementStatus)
+    )));
+  });
+  mock.method(AdvisingRequest, 'find', (filter) => {
+    log('AdvisingRequest.find', { filter });
+    return query((db.advisingRequests || []).filter((item) => (
+      String(item.student) === String(filter.student)
+      && String(item.academicTerm) === String(filter.academicTerm)
+      && item.requestType === filter.requestType
+      && item.status === filter.status
+    )));
+  });
   mock.method(CourseRecord, 'find', () => query(db.records));
   mock.method(Course, 'find', () => {
     if (db.failCatalogue) throw new Error('connect ECONNREFUSED db-internal-host:27017');
@@ -433,6 +456,39 @@ test('Req 59: summary returns reasons, allowance, schedule status and bachelor e
     assert.equal(data.scheduleStatus.blockingStep, 'Create the advising draft schedule');
     assert.equal(typeof data.bachelorProject.eligible, 'boolean');
     assert.equal(typeof data.bachelorProject.reason, 'string');
+  });
+});
+
+test('Req 59: summary reads settled FR83 hours and legacy approved requests for the selected student and term', async () => {
+  const db = baseDb({
+    student: makeStudent({ gpa: 2.5 }),
+    extraHoursRequests: [
+      { student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Settled', requestedHours: 2 },
+      { student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Pending', requestedHours: 50 },
+    ],
+    advisingRequests: [
+      { student: STUDENT_ID, academicTerm: TERM_ID, requestType: 'Extra Hours', status: 'Approved', approvedHours: 3 },
+      { student: STUDENT_ID, academicTerm: TERM_ID, requestType: 'Extra Hours', status: 'Pending', approvedHours: 50 },
+    ],
+  });
+
+  await withServer('ADVISOR', db, async (call) => {
+    const res = await call('GET', `/summary?${T}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.approvedExtraHours, 5);
+    assert.equal(res.body.data.remainingHours, 35);
+    assert.deepEqual(db.calls.find((entry) => entry.name === 'ExtraHoursRequest.find').filter, {
+      student: STUDENT_ID,
+      coordinatorDecision: 'Approved',
+      settlementStatus: { $in: ['Settled', 'Deferred'] },
+      academicTerm: TERM_ID,
+    });
+    assert.deepEqual(db.calls.find((entry) => entry.name === 'AdvisingRequest.find').filter, {
+      student: STUDENT_ID,
+      requestType: 'Extra Hours',
+      status: 'Approved',
+      academicTerm: TERM_ID,
+    });
   });
 });
 
@@ -784,7 +840,7 @@ test('Req 72: removing a non-mandatory course returns 200, releases the seat, an
   });
   assert.equal(getOffering(db, 'CSEN501').enrolledCount, 0);
   const pull = db.calls.find(c => c.name === 'StudentSchedule.findOneAndUpdate' && c.update.$pull);
-  assert.deepEqual(pull.update.$pull.courses, { courseCode: 'CSEN501', mandatory: { $ne: true } });
+  assert.deepEqual(pull.update.$pull.courses, { courseCode: 'CSEN501', mandatory: { $ne: true }, extraHoursRequest: null });
 });
 
 test('Req 72: slots are released before the course leaves the draft and the offering seat is given back', async () => {

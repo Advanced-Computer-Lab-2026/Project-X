@@ -8,6 +8,8 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import User from '../models/User.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import historyRoutes from '../routes/advisingScheduleHistoryRoutes.js';
@@ -82,6 +84,8 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     assert.equal(filter.status, 'Pending');
     return query(pendingSlotChangeCount);
   });
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
+  mock.method(AdvisingRequest, 'find', () => query([]));
   mock.method(Student, 'findById', () => query(student));
   mock.method(Student, 'updateOne', async (_filter, update, options) => {
     assert.ok(options.session);

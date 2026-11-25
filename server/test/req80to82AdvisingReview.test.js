@@ -10,6 +10,8 @@ import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { markReadyForReview, processSchedule, reopenSchedule } from '../services/advisingWorkflow.js';
 
 afterEach(() => mock.restoreAll());
@@ -54,6 +56,8 @@ function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStat
   mock.method(AcademicTerm, 'findById', () => query({ _id: TERM_ID, name: 'Winter 2026', season: 'Winter' }));
   const requestQueries = [];
   mock.method(AdvisingSlotChangeRequest, 'countDocuments', (filter) => { requestQueries.push(filter); return query(pendingRequests); });
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
+  mock.method(AdvisingRequest, 'find', () => query([]));
   mock.method(CourseRecord, 'find', () => query([]));
   mock.method(Course, 'find', () => query([{ _id: oid(7), code: 'CSEN501', name: 'Databases', creditHours: 4, prerequisites: [], type: 'core', major: 'CS', offeringSeason: 'Winter', curriculumPlacements: [{ semester: 5, scope: 'Common' }] }]));
   mock.method(CourseOffering, 'find', () => query([{ _id: OFFERING_ID, course: oid(7), academicTerm: TERM_ID, status: offeringStatus, capacity: 60, enrolledCount: 1, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: timetable }]));

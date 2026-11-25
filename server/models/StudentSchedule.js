@@ -21,6 +21,9 @@ const studentScheduleSchema = new mongoose.Schema(
       creditHours: { type: Number, default: null },
       // Set by the advising draft flow (Req 63): failed/unattended courses selected as mandatory.
       mandatory: { type: Boolean, default: false },
+      // Reqs 90-95: set when the course was added by a paid/deferred extra-hours request. LOCKS the course: it can only
+      // leave through a refund or cancellation (Req 102), never through the normal remove-course flow.
+      extraHoursRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'ExtraHoursRequest', default: null },
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],

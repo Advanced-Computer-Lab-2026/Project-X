@@ -61,6 +61,7 @@ async function scheduleView(student, term, schedule) {
             return {
                 offeringId: course.offeringId, courseCode: course.courseCode, courseName: course.courseName,
                 creditHours: course.creditHours, mandatory: course.mandatory,
+                extraHoursLocked: Boolean(course.extraHoursRequest), extraHoursRequest: course.extraHoursRequest ?? null,
                 slots: course.slots,
                 missingComponents: required.filter((item) => !filled.has(item.key)).map((item) => item.label),
             };

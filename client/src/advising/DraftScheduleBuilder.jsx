@@ -9,6 +9,7 @@ import {
   getEligibleCourses, removeDraftCourse, saveDraft,
 } from './api.js';
 import { dateLabel, timeLabel } from './format.js';
+import './extraHoursRequests.css';
 
 // Reqs 62, 63, 70-74, 79: plan the courses of an advising student's draft schedule.
 // Slots of the planned courses (Reqs 75-78) are handled by <ScheduleSlots/>, rendered once a draft exists.
@@ -217,6 +218,8 @@ function EligibleCourses({ eligible, error, onRetry, editable, busy, busyCode, o
   );
 }
 
+const LOCKED_HINT = 'Paid for or deferred through an extra-hours request — can only be removed by a refund or cancellation.';
+
 function DraftCourses({ draft, editable, busy, onRemove }) {
   const courses = draft.courses || [];
   return (
@@ -239,9 +242,10 @@ function DraftCourses({ draft, editable, busy, onRemove }) {
                 <tr key={course.courseCode} style={{ cursor: 'default' }}>
                   <td><span className="date-label">{course.courseCode}</span><br/><b>{course.courseName}</b></td>
                   <td>{course.creditHours}</td>
-                  <td>{course.mandatory ? <span className="account-label inactive"><i/>Mandatory</span> : <span className="workflow-label"><i/>Added by advisor</span>}</td>
+                  <td>{course.mandatory ? <span className="account-label inactive"><i/>Mandatory</span> : <span className="workflow-label"><i/>Added by advisor</span>}
+                    {course.extraHoursLocked && <span className="eh-lock" title={LOCKED_HINT}><Lock size={10}/> Extra hours</span>}</td>
                   <td>
-                    {course.mandatory ? <span className="table-muted">Mandatory: removal needs an approved removal request</span>
+                    {course.extraHoursLocked ? <span className="table-muted" title={LOCKED_HINT}>Locked: {LOCKED_HINT}</span> : course.mandatory ? <span className="table-muted">Mandatory: removal needs an approved removal request</span>
                       : editable && <button className="danger-button" disabled={busy} aria-label={`Remove ${course.courseCode}`} onClick={() => onRemove(course)}><Trash2 size={13}/> Remove</button>}
                   </td>
                 </tr>
