@@ -182,6 +182,10 @@ function RegistryApp({ user }) {
       </div>
     </aside>
 
+    {section !== 'Overview' && !selected && <nav className="workspace-breadcrumb" aria-label="Page navigation">
+      <button className="back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
+      <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>
+    </nav>}
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home">{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       <span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span>
     </CampusBanner>}

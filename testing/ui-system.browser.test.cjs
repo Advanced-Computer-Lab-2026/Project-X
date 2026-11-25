@@ -16,7 +16,7 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
   try {
     for (const role of ['NORMAL_STUDENT','ADVISING_STUDENT','ADMINISTRATOR','COORDINATOR','ADVISOR']) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-      const user = { id: 'user', _id: 'user', role, fullName: 'Campus Test', email: 'test@student.guc.edu.eg', studentId: '99-10001', type: role === 'NORMAL_STUDENT' ? 'Normal' : 'Advising', active: true, major: 'CS', semester: 3, standing: 'Good Academic Standing', preferences: [], courseRecord: { completed: courses, current: courses.slice(0,3), remaining: courses } };
+      const user = { id: 'user', _id: 'user', role, fullName: 'Campus Test', email: 'test@student.guc.edu.eg', studentId: '99-10001', type: role === 'NORMAL_STUDENT' ? 'Normal' : 'Advising', active: true, major: 'CS', semester: 3, standing: 'Good Academic Standing', completedHours: 36, preferences: [], courseRecord: { completed: courses, current: courses.slice(0,3), remaining: courses } };
       const schedule = { student: user, academicTerm: { termId: 'term', name: term.name }, group: { name: '3' }, status: 'Processed', complete: true, schedule: slots, registeredCourses: courses.slice(0,3), totalCreditHours: 9, validationIssues: [] };
       const errors = [];
       await context.addInitScript(() => localStorage.setItem('token', 'ui-fixture-only'));
@@ -35,6 +35,7 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
         else if (p === '/students/me/advisor') data = { advisor: null };
         else if (p === '/advising-students/me') data = { student: user };
         else if (p === '/advising-students/me/wallet') data = { balance: 0, transactions: [] };
+        else if (p === '/advising-students/me/transcript') data = { years: [], records: [] };
         else if (p === '/offerings') data = offerings;
         else if (p === '/academic-meta/courses') data = courses;
         else if (p === '/academic-meta/terms') data = [term];
@@ -50,6 +51,25 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
       await page.goto(process.env.PROJECT_X_BASE_URL || 'http://localhost:5175/');
       try { await page.locator('.campus-banner h1').waitFor(); }
       catch (error) { console.log({ role, errors, body: (await page.locator('body').innerText()).slice(0,1800) }); throw error; }
+      if (role.endsWith('_STUDENT')) {
+        await page.locator('.academic-facts').getByText('99-10001', { exact: true }).waitFor();
+        assert.equal(await page.locator('.dashboard-deadlines li').count(), 1);
+        assert.equal(await page.getByLabel('Academic term', { exact: true }).inputValue(), '');
+        const academicHeading = await page.locator('.dashboard-academic h2').boundingBox();
+        const termHeading = await page.locator('.dashboard-term h2').boundingBox();
+        assert.ok(Math.abs(academicHeading.y - termHeading.y) < 2);
+        const shortcuts = await page.getByRole('navigation', { name: 'Student shortcuts', exact: true }).boundingBox();
+        assert.ok(termHeading.x < academicHeading.x);
+        assert.ok(Math.abs(shortcuts.x - termHeading.x) < 2);
+        await page.getByLabel('Academic term', { exact: true }).selectOption('term');
+        await page.locator('.dashboard-registration').getByText('Processed', { exact: true }).waitFor();
+        await page.getByLabel('Academic term', { exact: true }).selectOption('');
+        for (const shortcut of ['My schedule', 'Academic history', role === 'ADVISING_STUDENT' ? 'Scheduling preferences' : 'Transcript']) {
+          await page.getByRole('navigation', { name: 'Student shortcuts', exact: true }).getByRole('button', { name: shortcut, exact: true }).click();
+          await page.getByRole('button', { name: 'Back to dashboard', exact: true }).click();
+          await page.locator('.academic-facts').getByText('99-10001', { exact: true }).waitFor();
+        }
+      }
       if (out) await page.screenshot({ path: path.join(out, `ui-${role}-dashboard-desktop.png`), fullPage: true });
       assert.equal(await page.locator('.header-actions .identity-profile-trigger').count(), 0);
       await page.getByRole('button', { name: 'Toggle navigation menu', exact: true }).click();
