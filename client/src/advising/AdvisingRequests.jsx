@@ -20,6 +20,8 @@ import {
   getMyExtraHoursRequests,
 } from './api.js';
 import { dateLabel } from './format.js';
+import { ExtraHoursSettlementModal, ExtraHoursReceiptModal } from './ExtraHoursSettlement.jsx';
+import { ExtraHoursHistoryModal, DisplayStatusPill } from './ExtraHoursHistory.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import './slotChangeRequests.css';
 import './advisingRequests.css';
@@ -42,6 +44,10 @@ export function StudentAdvisingRequests({ termId, schedule }) {
   const [activeModal, setActiveModal] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState(null);
+  // Req 90-95: which extra-hours dialog is open (settle / receipt / history).
+  const [settleRequest, setSettleRequest] = useState(null);
+  const [receiptId, setReceiptId] = useState(null);
+  const [historyId, setHistoryId] = useState(null);
 
   // Form states
   const [selectedCourse, setSelectedCourse] = useState('');
@@ -340,7 +346,8 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                       <span className="request-type-badge">Extra Credit Hours</span>
                       <span className="request-hours-badge">+{req.requestedHours} hrs (Total: {req.totalHours}h / 34h max)</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <DisplayStatusPill status={req.displayStatus} />
                       <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
                         {req.coordinatorDecision}
                       </span>
@@ -393,6 +400,17 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                       <span>Submitted by Advisor: {req.advisor?.fullName || 'Assigned Advisor'}</span>
                       {req.responseNote && <span> · Coordinator note: {req.responseNote}</span>}
                     </div>
+                    {/* Req 90-95: settle, view the receipt / deferred confirmation, and history */}
+                    <div className="extra-hours-card-actions">
+                      {req.coordinatorDecision === 'Approved' && ['Awaiting Payment Choice', 'Failed', 'Cancelled'].includes(req.displayStatus) && (
+                        <button type="button" className="btn-primary" onClick={() => setSettleRequest(req)}>
+                          {req.displayStatus === 'Awaiting Payment Choice' ? 'Settle' : 'Settle again'}
+                        </button>
+                      )}
+                      {req.displayStatus === 'Paid' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View receipt</button>}
+                      {req.displayStatus === 'Deferred to Next Installment' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View deferred-payment confirmation</button>}
+                      <button type="button" className="subtle-button" onClick={() => setHistoryId(req.id)}>History</button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -400,6 +418,17 @@ export function StudentAdvisingRequests({ termId, schedule }) {
           </div>
         )}
       </div>
+
+      {settleRequest && (
+        <ExtraHoursSettlementModal
+          request={settleRequest}
+          onClose={() => setSettleRequest(null)}
+          onChanged={() => loadRequests()}
+          onViewReceipt={(id) => setReceiptId(id)}
+        />
+      )}
+      {receiptId && <ExtraHoursReceiptModal requestId={receiptId} onClose={() => setReceiptId(null)} />}
+      {historyId && <ExtraHoursHistoryModal requestId={historyId} onClose={() => setHistoryId(null)} />}
 
       {/* Request Modal */}
       {activeModal && (

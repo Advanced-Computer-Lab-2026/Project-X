@@ -6,6 +6,7 @@ import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
 import { isProbation, calculateAllowance, normalizeCode } from '../services/advisingAllowance.js';
 import { SchedulingError, requireRule } from '../services/schedulingRules.js';
+import { getExtraHoursDisplayStatus, historyEntry } from '../services/extraHoursStatus.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -206,6 +207,7 @@ export async function createExtraHoursRequest(req, res, next) {
       coordinatorDecision: 'Pending',
       settlementOption: 'None',
       settlementStatus: 'Unsettled',
+      statusHistory: [historyEntry('Submitted', { actorId: req.user.id, actorRole: req.user.role })],
     });
 
     await Student.findByIdAndUpdate(student._id, { pendingRequestType: 'Extra Hours' });
@@ -361,6 +363,7 @@ export async function decideExtraHoursRequest(req, res, next) {
     request.responseNote = responseNote ? String(responseNote).trim() : '';
     request.coordinator = req.user.id;
     request.decidedAt = new Date();
+    request.statusHistory = [...(request.statusHistory || []), historyEntry(decision, { actorId: req.user.id, actorRole: req.user.role, note: request.responseNote, at: request.decidedAt })];
 
     if (decision === 'Approved') {
       // Re-confirm eligibility rules and itemized cost
@@ -445,6 +448,7 @@ export async function getMyExtraHoursRequests(req, res, next) {
       settlementOption: reqDoc.settlementOption,
       settlementStatus: reqDoc.settlementStatus,
       settledAt: reqDoc.settledAt,
+      displayStatus: getExtraHoursDisplayStatus(reqDoc).displayStatus,
       courses: (reqDoc.courses || []).map((c) => ({
         courseCode: c.courseCode,
         courseName: c.courseName,
@@ -510,6 +514,7 @@ export async function getMyExtraHoursRequestById(req, res, next) {
         settlementOption: reqDoc.settlementOption,
         settlementStatus: reqDoc.settlementStatus,
         settledAt: reqDoc.settledAt,
+        displayStatus: getExtraHoursDisplayStatus(reqDoc).displayStatus,
         courses: reqDoc.courses,
         itemizedCost: reqDoc.itemizedCost,
         totalCost: reqDoc.totalCost,

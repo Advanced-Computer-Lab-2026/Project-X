@@ -59,3 +59,51 @@
 .course-combobox-item { padding: 8px 12px; font-size: 11px; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--line) 40%, transparent); display: flex; align-items: center; justify-content: space-between; transition: background .12s ease; }
 .course-combobox-item:hover { background: color-mix(in srgb, var(--paper) 70%, var(--surface)); }
 .course-combobox-item:last-child { border-bottom: none; }
+
+/* Req 90-95: settlement dialog, history and printable receipt. Built on the existing extra-hours modal styles. */
+.eh-sub { margin: 3px 0 0; color: var(--muted); font-size: 10px; display: block; }
+.eh-note { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
+.eh-fail { color: var(--red); }
+.eh-steps { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.eh-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border: 1px solid var(--line); border-radius: 99px; font-size: 9px; font-weight: 600; color: var(--muted); }
+.eh-steps li span { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); font: 8px 'DM Mono', monospace; }
+.eh-steps li.current { color: var(--ink); border-color: var(--teal); }
+.eh-steps li.current span { background: var(--teal); color: #fff; }
+.eh-steps li.done { color: #4f8867; }
+.eh-fieldset { display: flex; flex-direction: column; gap: 10px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.eh-fieldset legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.eh-option { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; transition: border-color .15s ease; }
+.eh-option:hover:not(.disabled) { border-color: color-mix(in srgb, var(--teal) 50%, var(--line)); }
+.eh-option.selected { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 6%, var(--surface)); }
+.eh-option.disabled { opacity: .6; cursor: not-allowed; }
+.eh-option input { margin-top: 3px; accent-color: var(--teal); }
+.eh-option > span { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--ink); }
+.eh-option b { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.eh-option small { color: var(--muted); font-size: 10px; }
+.eh-option small.eh-why { color: #c39a58; }
+.eh-installment { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--paper) 60%, var(--surface)); font-size: 11px; color: var(--ink); }
+.eh-installment small { color: var(--muted); font-size: 10px; }
+.eh-result { display: flex; flex-direction: column; gap: 5px; padding: 12px 14px; border-radius: 5px; border: 1px solid var(--line); font-size: 10px; color: var(--muted); }
+.eh-result b { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 11px; }
+.eh-result.success { border-color: color-mix(in srgb, #4f8867 40%, var(--line)); background: color-mix(in srgb, #4f8867 8%, var(--surface)); }
+.eh-result.warn { border-color: color-mix(in srgb, #c39a58 40%, var(--line)); background: color-mix(in srgb, #c39a58 8%, var(--surface)); }
+.eh-sub .lucide, .eh-option .lucide { flex: none; }
+.eh-history-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--paper) 60%, var(--surface)); font-size: 10px; }
+.eh-history-summary small { display: block; margin-bottom: 4px; font: 8px 'DM Mono', monospace; color: var(--muted); }
+.eh-history-collapsible { display: flex; flex-direction: column; gap: 10px; }
+.eh-doc-grid { margin: 0; }
+.extra-hours-card-actions, .request-card-footer .eh-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.eh-lock { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 2px 7px; border: 1px solid color-mix(in srgb, #c39a58 40%, var(--line)); border-radius: 99px; color: #c39a58; font-size: 9px; font-weight: 600; }
+
+@media (max-width: 640px) { .eh-steps li { font-size: 8px; } .extra-hours-modal-footer { flex-wrap: wrap; } }
+
+/* Print only the receipt / confirmation (same Print / Save as PDF approach as the Req 56 transcript). */
+@media print {
+  html.receipt-print-root body * { visibility: hidden !important; }
+  html.receipt-print-root .receipt-printable, html.receipt-print-root .receipt-printable * { visibility: visible !important; }
+  html.receipt-print-root .receipt-printable .print-hide { display: none !important; }
+  html.receipt-print-root .eh-receipt-overlay { position: static !important; background: none !important; backdrop-filter: none !important; padding: 0 !important; overflow: visible !important; }
+  html.receipt-print-root .receipt-printable { position: absolute !important; left: 0; top: 0; width: 100%; max-width: none; max-height: none; overflow: visible; border: 0; box-shadow: none; background: #fff; color: #000; }
+  html.receipt-print-root .receipt-printable .extra-hours-modal-body { overflow: visible; }
+  html.receipt-print-root .receipt-printable * { color: #000 !important; background: transparent !important; }
+}
