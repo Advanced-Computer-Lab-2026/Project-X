@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import connectDB from './config/db.js';
 import { getAuthConfig } from './config/jwt.js';
 import authRoutes from './routes/auth.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import adminRoutes from './src/routes/adminRoutes.js';
 import advisorRoutes from './src/routes/advisorRoutes.js';
@@ -40,6 +41,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/coordinator/advisors', advisorRoutes);

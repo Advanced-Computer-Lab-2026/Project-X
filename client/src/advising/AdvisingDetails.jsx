@@ -769,7 +769,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
-function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false }) {
+function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -803,7 +803,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
 
   return (
     <section className="directory-section" aria-labelledby="advising-details-title" ref={top}>
-      {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>Advising students</button>}
+      {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
           <div className="eyebrow">{self ? <>MY ACADEMIC RECORD <span className="eyebrow-dot">·</span> FR-54—57</> : <>ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</>}</div>

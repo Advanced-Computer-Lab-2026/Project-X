@@ -27,6 +27,7 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
         if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
         if (p === '/auth/me' || p === '/auth/profile') data = { user };
         else if (p === '/academic-terms') data = [term];
+        else if (p === '/dashboard/staff') data = { scope: role === 'ADVISOR' ? 'assigned' : 'registry', counts: { students: 120, activeStudents: 105, staff: 12, draftOfferings: 8, normalStudents: 90, advisingStudents: 30, unassignedAdvising: 4, activeAdvisors: 6, assignedStudents: 7, activeAssigned: 6, pendingSlots: 2, pendingExceptions: 3 }, students: [{ id: 'assigned1', studentId: '99-10101', fullName: 'Assigned Student', type: 'Advising', major: 'CS', semester: 5, accountStatus: 'ACTIVE' }] };
         else if (p === '/scheduling/my/schedule' || p === '/scheduling/my/processed-schedule') data = schedule;
         else if (p === '/scheduling/my/swap-destinations') data = { academicTerm: { name: term.name }, currentGroup: { groupNumber: '3', name: 'Current' }, registeredCourseCodes: ['CSEN101'], eligibleDestinationGroups: [], currentSchedule: schedule };
         else if (p === '/scheduling/my/open-swap-requests') data = { requests: Array.from({ length: 12 }, (_,i) => ({ requestId: `req${i}`, currentGroup: { groupNumber: '4', name: 'Other' }, desiredGroups: [{ groupNumber: '3' }], currentSchedule: schedule })) };
@@ -34,12 +35,13 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
         else if (p === '/admin/students') data = { students: [], total: 0, facets: {} };
         else if (p === '/students/me/advisor') data = { advisor: null };
         else if (p === '/advising-students/me') data = { student: user };
+        else if (p === '/advising-students/assigned1') data = { student: { ...user, _id: 'assigned1', fullName: 'Assigned Student', type: 'Advising', workflowStatus: 'Draft', updatedAt: '2026-11-25T08:00:00Z' } };
         else if (p === '/advising-students/me/wallet') data = { balance: 0, transactions: [] };
         else if (p === '/advising-students/me/transcript') data = { years: [], records: [] };
         else if (p === '/offerings') data = offerings;
         else if (p === '/academic-meta/courses') data = courses;
         else if (p === '/academic-meta/terms') data = [term];
-        else if (p === '/academic-meta/staff') data = [];
+        else if (p === '/academic-meta/staff') data = [{ _id: 'staff1', fullName: 'First Instructor', role: 'COORDINATOR' }, { _id: 'staff2', fullName: 'Second Instructor', role: 'COORDINATOR' }];
         else if (p === '/offerings/german/prepare') data = { createdCount: 4 };
         else if (p === '/calendar/status') data = { connected: false };
         else if (p === '/notifications') data = { notifications: [], hasMore: false };
@@ -68,6 +70,17 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
           await page.getByRole('navigation', { name: 'Student shortcuts', exact: true }).getByRole('button', { name: shortcut, exact: true }).click();
           await page.getByRole('button', { name: 'Back to dashboard', exact: true }).click();
           await page.locator('.academic-facts').getByText('99-10001', { exact: true }).waitFor();
+        }
+      } else {
+        await page.locator('.staff-student-preview').getByText('Assigned Student', { exact: true }).waitFor();
+        assert.equal(await page.locator('.staff-dashboard-metrics>div').count(), 4);
+        if (role === 'ADVISOR') {
+          assert.ok((await page.locator('.staff-dashboard-metrics').innerText()).includes('Assigned advising students'));
+          assert.ok(!(await page.locator('.staff-dashboard-metrics').innerText()).includes('Draft offerings'));
+          await page.locator('.staff-student-preview button').first().click();
+          await page.getByRole('heading', { name: 'Assigned Student.', exact: true }).waitFor();
+          await page.getByRole('button', { name: 'Dashboard', exact: true }).click();
+          await page.locator('.staff-student-preview').getByText('Assigned Student', { exact: true }).waitFor();
         }
       }
       if (out) await page.screenshot({ path: path.join(out, `ui-${role}-dashboard-desktop.png`), fullPage: true });
@@ -117,6 +130,39 @@ test('role navigation, pages, pagination, schedule hierarchy and responsive layo
           await page.locator('.workspace-page .offering-form').waitFor();
           const coordinator = await page.getByLabel('Course Coordinator', { exact: true }).boundingBox();
           assert.ok(coordinator.width < 500);
+          const instructors = page.getByRole('button', { name: 'Other Instructors', exact: true });
+          const instructorBox = await instructors.boundingBox();
+          const assistants = await page.getByLabel('Teaching Assistants (comma separated)', { exact: true }).boundingBox();
+          const names = await page.getByLabel('Additional instructor names (comma separated)', { exact: true }).boundingBox();
+          assert.ok(Math.abs(instructorBox.width - coordinator.width) < 1);
+          assert.ok(Math.abs(instructorBox.height - coordinator.height) < 1);
+          assert.ok(Math.abs(assistants.width - names.width) < 1);
+          assert.ok(Math.abs(assistants.height - names.height) < 1);
+          await instructors.click();
+          await page.getByRole('checkbox', { name: 'First Instructor', exact: true }).check();
+          await page.getByRole('checkbox', { name: 'Second Instructor', exact: true }).check();
+          await page.keyboard.press('Escape');
+          assert.equal(await instructors.getAttribute('aria-expanded'), 'false');
+          assert.match(await instructors.innerText(), /First Instructor, Second Instructor/);
+          let savedInstructors;
+          await page.route('**/api/offerings/*/status', route => {
+            const payload = route.request().postDataJSON();
+            savedInstructors = payload.instructors;
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { ...offerings[0], ...payload } }) });
+          });
+          await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+          await page.getByRole('button', { name: 'Edit', exact: true }).first().waitFor();
+          assert.deepEqual(savedInstructors, ['staff1', 'staff2']);
+          await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+          await instructors.click();
+          await page.getByRole('checkbox', { name: 'First Instructor', exact: true }).uncheck();
+          await page.getByRole('checkbox', { name: 'Second Instructor', exact: true }).uncheck();
+          await page.keyboard.press('Escape');
+          await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+          await page.getByRole('button', { name: 'Edit', exact: true }).first().waitFor();
+          assert.deepEqual(savedInstructors, []);
+          await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+          await page.locator('.workspace-page .offering-form').waitFor();
           assert.equal(await page.locator('.workspace-page [role=dialog]').count(), 0);
           assert.equal(await page.locator('.modal-backdrop').count(), 0);
           if (out) await page.screenshot({ path: path.join(out, 'ui-offering-form-desktop.png'), fullPage: true });

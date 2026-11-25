@@ -1,3 +1,4 @@
+import InstructorDropdown from './InstructorDropdown.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useState } from 'react';
 import { X, BookPlus, AlertCircle } from 'lucide-react';
@@ -152,29 +153,17 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="field-label">Other Instructors</label>
-                <select aria-label="Other Instructors"
-                  multiple
-                  value={instructors}
-                  onChange={(e) => setInstructors(Array.from(e.target.selectedOptions, option => option.value))}
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
-                >
-                  {staff.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.fullName || s.email}
-                    </option>
-                  ))}
-                </select>
+                <InstructorDropdown staff={staff} value={instructors} onChange={setInstructors}/>
               </div>
 
               <div>
                 <label className="field-label">Teaching Assistants (comma separated)</label>
-                <textarea aria-label="Teaching Assistants (comma separated)"
-                  rows="2"
+                <input aria-label="Teaching Assistants (comma separated)"
+                  type="text"
                   value={teachingAssistants}
                   onChange={(e) => setTeachingAssistants(e.target.value)}
                   placeholder="e.g. TA Ahmed, TA Sara"
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
             </div>
