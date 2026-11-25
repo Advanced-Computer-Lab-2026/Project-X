@@ -14,6 +14,7 @@ import Course from '../models/Course.js';
 import CourseRecord from '../models/CourseRecord.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import reviewRouter from '../routes/exitExamRoutes.js';
@@ -164,6 +165,8 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
   mock.method(Course, 'exists', async () => true); mock.method(Course, 'find', () => query(catalogue));
   mock.method(CourseRecord, 'find', filter => query(filter.status === 'passed' ? [] : records));
   mock.method(CourseOffering, 'find', () => query([])); mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(StudentSchedule, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
   mock.method(AcademicTerm, 'find', () => query(calendar)); mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(GraduationPlan, 'findOne', filter => query(matches(plan, filter) ? structuredClone(plan) : null));
   mock.method(GraduationPlan, 'updateOne', async (filter, update, options) => {

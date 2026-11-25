@@ -105,8 +105,9 @@ Acceptance reloads academic history, curriculum, calendar, prerequisites, season
 credit limits, activated extra hours and verified exit-exam approvals through the
 existing graduation validator. Missing/inconclusive data blocks acceptance with
 422 and practical feedback. Term end dates must also confirm completion within
-one calendar year of the planning window start. The existing extra-hours adapter
-still returns unknown: plans needing unverified extra hours remain blocked.
+one calendar year of the planning window start. The graduation extra-hours adapter
+now reads paid/deferred activations for the exact student, term and approved courses;
+unpaid approvals and unverified activation evidence cannot increase the limit.
 
 Rejection does not require eligibility. It atomically returns the plan to Draft,
 clears the active submission time/validation, and stores the reviewed placements,

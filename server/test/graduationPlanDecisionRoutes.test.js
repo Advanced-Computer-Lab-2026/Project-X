@@ -12,6 +12,7 @@ import CourseRecord from '../models/CourseRecord.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import router from '../routes/graduationPlanRoutes.js';
@@ -43,6 +44,8 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
   mock.method(Course, 'exists', async () => !missingCurriculum);
   mock.method(Course, 'find', () => query([{ code: 'A', name: 'Course A', major: 'CS', creditHours: 4, offeringSeason: 'Winter', prerequisites: [] }]));
   mock.method(CourseRecord, 'find', () => query([])); mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(StudentSchedule, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
   mock.method(CourseOffering, 'find', () => query([])); mock.method(AcademicTerm, 'find', () => query(terms)); mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(ExitExamRequest, 'findOne', () => query(null));
   mock.method(GraduationPlan, 'findById', id => { if (failStorage) throw Error('PRIVATE_DB_ERROR'); return query(id === PLAN ? stored : null); });

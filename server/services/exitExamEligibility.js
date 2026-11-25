@@ -1,7 +1,7 @@
 import Student from '../models/Student.js';
 import CourseRecord from '../models/CourseRecord.js';
-import { attachAcademicHistory } from '../controllers/advisingStudentController.js';
-import { latestAttemptsByCode, normalizeCode } from './advisingAllowance.js';
+import { loadGraduationAcademicHistory } from './graduationAcademicHistory.js';
+import { latestAttemptsByCode, normalizeCode, isProbation } from './advisingAllowance.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import { checkGraduationPlan, PLAN_SEASONS } from './graduationPlanRules.js';
 import { readActivatedGraduationAllowances } from './graduationAllowances.js';
@@ -35,7 +35,7 @@ export function checkExitExamPlacement({ student, remaining, completed, records,
     const trialAssignments = remaining.map(course => ({ courseCode: course.courseCode, term: normalizeCode(course.courseCode) === target ? term : placements.get(normalizeCode(course.courseCode)) }));
     return { term, ...checkGraduationPlan({ student, remaining, completed, assignments: trialAssignments, academicYear: plan.academicYear, calendar, activatedAllowances, now }) };
   });
-  const setupCodes = new Set(['INVALID_YEAR', 'MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'PAST_TERM', 'NOT_NEXT_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM']);
+  const setupCodes = new Set(['INVALID_YEAR', 'MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'PAST_TERM', 'NOT_NEXT_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_GPA', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM']);
   const issues = trials.flatMap(trial => trial.issues);
   const savedChecks = trials.map(trial => ({ term: trial.term, valid: trial.valid, reasons: [...new Set(trial.issues.map(issue => issue.message))] }));
   if (!candidate.course.courseName || issues.some(issue => setupCodes.has(issue.code))) return result('NEEDS_DATA', 'Eligibility cannot be confirmed. Complete the course names, term dates, credit hours and offering seasons shown in Check plan.', { termChecks: savedChecks });
@@ -45,8 +45,16 @@ export function checkExitExamPlacement({ student, remaining, completed, records,
     return result('NEEDS_DATA', 'Complete the missing prerequisite records before checking exit-exam eligibility.', { termChecks: savedChecks });
   }
   const budget = { remaining: Number.isFinite(maxSearchStates) ? Math.min(20000, Math.max(0, Math.floor(maxSearchStates))) : 20000 };
-  const search = (term, limits) => searchGraduationPlacements({ remaining, completed, targetCode: candidate.course.courseCode, targetTerm: term, limits, budget });
-  const limits = trials[0].terms.map(term => term.limit);
+  const search = (term, limits, verifyGrants = true) => searchGraduationPlacements({ remaining, completed, targetCode: candidate.course.courseCode, targetTerm: term, limits, budget,
+    acceptAssignments: verifyGrants ? assignments => checkGraduationPlan({ student, remaining, completed, assignments, academicYear: plan.academicYear, calendar, activatedAllowances, now }).valid : null });
+  // Search may rearrange approved courses. Use the potential activated limit,
+  // then verify each complete placement against the course-specific grants.
+  const limits = trials[0].terms.map(term => {
+    const termId = trials[0].planningWindow.find(item => item.season === term.term)?.id;
+    const activation = activatedAllowances.find(item => termId && String(item.termId) === termId);
+    return !isProbation(student) && activation?.verified === true && Number.isFinite(activation.extraHours) && activation.extraHours >= 0
+      ? Math.min(34, term.standardLimit + activation.extraHours) : term.limit;
+  });
   const searches = PLAN_SEASONS.map(term => ({ term, ...search(term, limits) }));
   if (searches.some(item => item.status === 'invalid-data')) return result('NEEDS_DATA', 'The curriculum prerequisites contain a cycle or missing evidence. Ask an Administrator to correct them.');
   const termChecks = searches.map(item => ({ term: item.term, valid: item.status === 'found', reasons: item.status === 'found' ? [] : [item.status === 'limit'
@@ -58,7 +66,7 @@ export function checkExitExamPlacement({ student, remaining, completed, records,
     return result('CAN_SCHEDULE', `A valid placement exists for ${candidate.course.courseCode} in ${availableTerms.join(' or ')}. Review the suggested course placements instead of requesting an exit exam.`, { availableTerms, termChecks, suggestedAssignments: suggestion.assignments });
   }
   if (searches.some(item => item.status === 'limit')) return result('SEARCH_LIMIT', 'The placement check could not finish. An exit exam cannot be confirmed; simplify the plan or ask the Coordinator to review the academic data.', { termChecks });
-  const probation = Number(student.gpa) >= 3.7 || student.standing === 'Probation';
+  const probation = isProbation(student);
   const possibleLimits = trials[0].terms.map((term, index) => {
     const termId = trials[0].planningWindow.find(item => item.season === term.term)?.id;
     const activation = activatedAllowances.find(item => termId && String(item.termId) === termId);
@@ -66,7 +74,7 @@ export function checkExitExamPlacement({ student, remaining, completed, records,
     return !probation && !verified ? 34 : limits[index];
   });
   if (possibleLimits.some((limit, index) => limit !== limits[index])) {
-    const conditional = PLAN_SEASONS.map(term => search(term, possibleLimits));
+    const conditional = PLAN_SEASONS.map(term => search(term, possibleLimits, false));
     if (conditional.some(item => item.status === 'found')) return result('APPROVAL_CHECK_REQUIRED', 'A placement may be possible with extra hours. Connect and verify the student’s activated extra-hours allowance before confirming an exit exam; approval alone is insufficient.', { termChecks });
     if (conditional.some(item => item.status === 'limit')) return result('SEARCH_LIMIT', 'The extra-hours placement check could not finish. Eligibility has not been confirmed.', { termChecks });
   }
@@ -81,8 +89,9 @@ export function checkExitExamPlacement({ student, remaining, completed, records,
 export async function loadExitExamEligibility(studentId, plan = null) {
   const student = await Student.findById(studentId).lean();
   if (!student || student.type !== 'Advising') return null;
-  await attachAcademicHistory(student);
+  await loadGraduationAcademicHistory(student);
   const [records, calendar] = await Promise.all([CourseRecord.find({ student: studentId }).lean(), AcademicTerm.find().lean()]);
   const activatedAllowances = await readActivatedGraduationAllowances(student, calendar);
+  if (student.courseRecord.requirementWarnings?.length) return { eligible: false, status: 'NEEDS_DATA', message: student.courseRecord.requirementWarnings.join(' ') };
   return checkExitExamPlacement({ student, remaining: student.courseRecord.remaining, completed: student.courseRecord.completed, records, plan, calendar, activatedAllowances });
 }

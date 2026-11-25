@@ -16,6 +16,7 @@ import CourseRecord from '../models/CourseRecord.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import router from '../routes/graduationPlanRoutes.js';
@@ -63,7 +64,7 @@ test('approval can excuse only its one unassigned course, not another missing pl
   assert.ok(issues({ assignments: [], remaining: [course('A'), course('B')], approvedExitExamCourseCode: 'A' }).includes('UNASSIGNED_COURSE'));
 });
 test('unknown extra hours do not block standard plans but block over-limit plans with actionable feedback', async () => {
-  assert.deepEqual(await readActivatedGraduationAllowances(student(), calendar()), []);
+  assert.ok((await readActivatedGraduationAllowances(student(), calendar(), { requests: { find: () => query([]) } })).every(term => term.verified && term.extraHours === 0));
   assert.equal(checkGraduationPlan(input({ checkExtraHours: true })).valid, true);
   assert.ok(issues({ remaining: [course('A', 28)], checkExtraHours: true }).includes('EXTRA_HOURS_UNVERIFIED'));
 });
@@ -135,6 +136,7 @@ test('repeated and racing submissions return the same persisted plan; changed dr
 
 test('FR107 HTTP flow: role restrictions, persisted-data validation, submission lock and retry', async () => {
   let stored = draft(), remaining = [course('A')];
+  let allowanceRows = [], scheduleRows = [];
   const termCalendar = calendar(2035); stored.academicYear = '2035-2036';
   const match = filter => stored && Object.entries(filter).every(([key, value]) => String(stored[key]) === String(value));
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';
@@ -145,6 +147,8 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
   mock.method(Course, 'exists', async () => true);
   mock.method(Course, 'find', () => query(remaining.map(c => ({ ...c, code: c.courseCode, name: c.courseCode, major: 'CS' }))));
   mock.method(CourseRecord, 'find', () => query([])); mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(StudentSchedule, 'find', () => query(scheduleRows));
+  mock.method(ExtraHoursRequest, 'find', () => query(allowanceRows));
   mock.method(CourseOffering, 'find', () => query([])); mock.method(AcademicTerm, 'find', () => query(termCalendar)); mock.method(AcademicTerm, 'findOne', () => query(null));
   mock.method(ExitExamRequest, 'findOne', () => query(null));
   mock.method(GraduationPlan, 'findOne', filter => query(match(filter) ? stored : null));
@@ -156,9 +160,13 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
   const app = express(); app.use(express.json()); app.use('/plans', router);
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   const send = (role = 'ADVISOR', id = OWNER, suffix = 'plans/' + PLAN + '/submit', method = 'POST', body = {}) => fetch(`http://127.0.0.1:${server.address().port}/plans/${STUDENT}/${suffix}`, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: '1h' }) }, body: JSON.stringify(body),
+    method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + jwt.sign({ id, role }, process.env.JWT_SECRET, { expiresIn: '1h' }) }, ...(method !== 'GET' ? { body: JSON.stringify(body) } : {}),
   });
   try {
+    const context = await send('ADVISOR', OWNER, 'planning-context', 'GET');
+    assert.equal(context.status, 200);
+    assert.deepEqual((await context.json()).data.courseRecord.remaining.map(item => item.courseCode), ['A']);
+    assert.equal((await send('ADVISING_STUDENT', STUDENT, 'planning-context', 'GET')).status, 403);
     assert.equal((await send('ADVISING_STUDENT', STUDENT)).status, 403);
     assert.equal((await send('ADVISOR', OTHER)).status, 404);
     remaining = [course('A'), course('B')];
@@ -171,5 +179,23 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
     assert.equal((await send()).status, 200); assert.equal(stored.submittedAt, firstSubmittedAt);
     assert.equal((await send('ADVISOR', OWNER, 'drafts/' + PLAN, 'PATCH', { academicYear: stored.academicYear, assignments: [] })).status, 404);
     assert.equal((await send('ADVISOR', OWNER, 'drafts/' + PLAN, 'DELETE')).status, 404);
+    // FR103 uses real history/allowance adapters on each Check plan request.
+    remaining = [course('A', 24), course('B', 4)];
+    scheduleRows = [{ status: 'Draft', courses: [{ courseCode: 'A' }, { courseCode: 'B' }] }];
+    const placements = { academicYear: stored.academicYear, assignments: [{ courseCode: 'A', term: 'Winter' }, { courseCode: 'B', term: 'Winter' }] };
+    const check = async () => (await (await send('ADVISOR', OWNER, 'validate', 'POST', { ...placements, activatedAllowances: [{ termId: '2035-winter', verified: true, extraHours: 10 }] })).json()).data.validation;
+    assert.equal((await check()).valid, false); // Browser claims cannot activate hours.
+    allowanceRows = [{ _id: 'paid-request', student: STUDENT, academicTerm: '2035-winter', coordinatorDecision: 'Approved', settlementStatus: 'Unsettled', settledAt: NOW, requestedHours: 4, courses: [{ courseCode: 'B', creditHours: 4 }] }];
+    assert.equal((await check()).valid, false); // Approval alone is insufficient.
+    allowanceRows[0].settlementStatus = 'Deferred';
+    assert.equal((await check()).valid, true);
+    allowanceRows[0].settlementStatus = 'Settled';
+    assert.equal((await check()).terms[0].limit, 28);
+    allowanceRows[0].academicTerm = '2035-spring';
+    assert.equal((await check()).valid, false); // Cannot borrow another term's allowance.
+    allowanceRows[0].academicTerm = '2035-winter'; allowanceRows[0].settlementStatus = 'Refunded';
+    assert.equal((await check()).valid, false);
+    const refreshedContext = await send('ADVISOR', OWNER, 'planning-context', 'GET');
+    assert.deepEqual((await refreshedContext.json()).data.courseRecord.remaining.map(item => item.courseCode), ['A', 'B']);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); mock.restoreAll(); }
 });

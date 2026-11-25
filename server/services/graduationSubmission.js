@@ -1,7 +1,7 @@
 import GraduationPlan from '../models/GraduationPlan.js';
 import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
-import { attachAcademicHistory } from '../controllers/advisingStudentController.js';
+import { loadGraduationAcademicHistory } from './graduationAcademicHistory.js';
 import { checkGraduationPlan } from './graduationPlanRules.js';
 import { approvedExitExamForPlan } from './approvedExitExam.js';
 import Course from '../models/Course.js';
@@ -9,7 +9,7 @@ import { readActivatedGraduationAllowances } from './graduationAllowances.js';
 
 export async function evaluateGraduationPlan(studentId, input, {
   students = Student, terms = AcademicTerm, courses = Course, plans = GraduationPlan,
-  loadHistory = attachAcademicHistory, loadExitExam = approvedExitExamForPlan,
+  loadHistory = loadGraduationAcademicHistory, loadExitExam = approvedExitExamForPlan,
   loadAllowances = readActivatedGraduationAllowances, now = new Date(),
 } = {}) {
   const student = await students.findById(studentId).lean();

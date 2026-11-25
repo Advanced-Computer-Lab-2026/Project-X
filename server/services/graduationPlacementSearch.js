@@ -3,7 +3,7 @@ import { PLAN_SEASONS } from './graduationPlanRules.js';
 
 // A bounded, exhaustive search of term placements, not a timetable-slot solver.
 // A budget exhaustion is inconclusive and must never establish exit-exam eligibility.
-export function searchGraduationPlacements({ remaining, completed, targetCode, targetTerm, limits, budget }) {
+export function searchGraduationPlacements({ remaining, completed, targetCode, targetTerm, limits, budget, acceptAssignments = null }) {
   const passed = new Set(completed.map(course => normalizeCode(course.courseCode)));
   const courses = new Map(remaining.map(course => [normalizeCode(course.courseCode), {
     ...course,
@@ -21,9 +21,12 @@ export function searchGraduationPlacements({ remaining, completed, targetCode, t
   const placements = new Map(), totals = [0, 0, 0], exhausted = new Set();
   const futurePrerequisites = order.map((_, index) => new Set(order.slice(index).flatMap(([, course]) => course.prerequisites)));
   const visit = index => {
-    if (index === order.length) return remaining.map(course => ({ courseCode: course.courseCode, term: PLAN_SEASONS[placements.get(normalizeCode(course.courseCode))] }));
+    if (index === order.length) {
+      const assignments = remaining.map(course => ({ courseCode: course.courseCode, term: PLAN_SEASONS[placements.get(normalizeCode(course.courseCode))] }));
+      return !acceptAssignments || acceptAssignments(assignments) ? assignments : null;
+    }
     if (budget.remaining-- <= 0) return 'limit';
-    const frontier = [...placements].filter(([key]) => futurePrerequisites[index].has(key));
+    const frontier = [...placements].filter(([key]) => acceptAssignments || futurePrerequisites[index].has(key));
     const state = JSON.stringify([index, totals, frontier]);
     if (exhausted.has(state)) return null;
     const [key, course] = order[index];

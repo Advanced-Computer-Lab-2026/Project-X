@@ -1,5 +1,8 @@
+import { calculateAllowance, isProbation } from './advisingAllowance.js';
+
 const code = value => String(value || '').replace(/\s+/g, '').toUpperCase();
 export const PLAN_SEASONS = ['Winter', 'Spring', 'Summer'];
+const seasonOf = value => /(?:^|[^a-z])(winter|spring|summer)(?=[^a-z]|$)/i.exec(value || '')?.[1]?.toLowerCase();
 
 // Only database data may supply rules/approvals; request bodies supply placements.
 export function checkGraduationPlan({ student, remaining, completed, assignments, academicYear, calendar = [], approvedExitExamCourseCode = null,
@@ -13,7 +16,7 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
   for (const season of PLAN_SEASONS) {
     if (!validYear) break;
     const year = season === 'Winter' ? startYear : endYear;
-    const candidates = calendar.filter(item => new RegExp(`\\b${season}\\b`, 'i').test(item.name || '') && new Date(item.termStart).getUTCFullYear() === year)
+    const candidates = calendar.filter(item => seasonOf(item.name) === season.toLowerCase() && new Date(item.termStart).getUTCFullYear() === year)
       .sort((a, b) => new Date(a.termStart) - new Date(b.termStart));
     if (!candidates.length) add('MISSING_TERM', `${season} ${year} is not configured.`, null, season);
     else if (candidates.length > 1) add('AMBIGUOUS_TERM', `${season} ${year} has duplicate term records.`, null, season);
@@ -22,7 +25,7 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
       const startsAt = new Date(term.termStart), endsAt = new Date(term.termEnd);
       if (!term.termEnd || !Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt < startsAt) {
         add('INVALID_WINDOW', `Review the start and end dates for ${term.name}.`, null, season);
-      } else if (endsAt < now) {
+      } else if (new Date(endsAt.getTime() + (endsAt.toISOString().endsWith('T00:00:00.000Z') ? 86400000 : 0)) <= now) {
         add('PAST_TERM', `${term.name} has ended. Choose a current or upcoming planning year.`, null, season);
       }
       // An active term remains usable; a completed term cannot be part of a new submission.
@@ -30,9 +33,12 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
     }
   }
   if (window.length === 3) {
-    if (new Date(window[2].startsAt) - new Date(window[0].startsAt) > 366 * 86400000) add('INVALID_WINDOW', 'Configure Winter, Spring and Summer terms within one year.');
+    const deadline = new Date(window[0].startsAt);
+    deadline.setUTCFullYear(deadline.getUTCFullYear() + 1);
+    if (new Date(window[2].endsAt) > deadline) add('INVALID_WINDOW', 'Configure the Winter, Spring and Summer completion dates within one year.');
     if (window.some((term,index) => index > 0 && new Date(term.startsAt) <= new Date(window[index-1].startsAt))) add('INVALID_WINDOW', 'Term dates must follow Winter, Spring, then Summer.');
-    const nextWinter = calendar.filter(item => /\bWinter\b/i.test(item.name || '') && new Date(item.termEnd) >= now)
+    if (window.some((term,index) => index > 0 && new Date(window[index-1].endsAt) >= new Date(term.startsAt))) add('INVALID_WINDOW', 'Planning terms must not overlap. Ask the Administrator to correct the calendar.');
+    const nextWinter = calendar.filter(item => seasonOf(item.name) === 'winter' && new Date(new Date(item.termEnd).getTime() + 86400000) > now)
       .sort((a, b) => new Date(a.termStart) - new Date(b.termStart))[0];
     if (nextWinter && new Date(window[0].startsAt).getTime() !== new Date(nextWinter.termStart).getTime()) {
       add('NOT_NEXT_WINDOW', `Start with ${nextWinter.name}, the current or next configured Winter term, instead of skipping to another year.`);
@@ -46,10 +52,10 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
   if (required.size !== remaining.length) add('UNRESOLVED_CURRICULUM', 'Duplicate curriculum course codes must be resolved before submitting.');
   for (const item of assignments) if (!required.has(code(item.courseCode))) add('COURSE_NOT_REMAINING', `${item.courseCode} is no longer required. Edit the draft to refresh its courses.`, item.courseCode);
   const semester = Number(student.semester);
-  let allowance = semester >= 8 ? 24 : semester === 7 ? 28 : semester >= 5 ? 30 : semester >= 3 ? 34 : null;
+  const allowance = Number.isInteger(semester) && semester > 0 ? calculateAllowance(student).allowedHours : null;
   if (allowance === null) add('UNKNOWN_LIMIT', `Credit-hour limit missing for semester ${student.semester}.`);
-  const probation = Number(student.gpa) >= 3.7 || student.standing === 'Probation';
-  if (allowance !== null && probation) allowance = Math.ceil(allowance * .75);
+  if (student.gpa === null || student.gpa === undefined || student.gpa === '' || !Number.isFinite(Number(student.gpa))) add('MISSING_GPA', 'The student GPA is missing or invalid. Ask the Administrator to correct it before confirming credit limits.');
+  const probation = isProbation(student);
   const terms = PLAN_SEASONS.map(term => ({ term, year: validYear ? (term === 'Winter' ? startYear : endYear) : null, totalHours: 0, hoursKnown: true, limit: allowance }));
   for (const [key, course] of required) {
     const term = placements.get(key);
@@ -78,14 +84,16 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
     const activation = activatedAllowances.find(item => termId && String(item.termId) === termId);
     // Only a trusted server adapter may supply activated allowances; request bodies cannot.
     const verified = activation?.verified === true && Number.isFinite(activation.extraHours) && activation.extraHours >= 0;
-    const extra = !probation && verified ? activation.extraHours : 0;
+    const applicable = activation?.grants ? activation.grants.filter(grant => grant.courseCodes.every(key => required.has(code(key)) && placements.get(code(key)) === term.term)).reduce((sum, grant) => sum + grant.extraHours, 0) : activation?.extraHours;
+    const extra = !probation && verified ? applicable : 0;
     term.standardLimit = allowance;
     term.activatedExtraHours = extra;
     term.limit = allowance === null ? null : Math.min(34, allowance + extra);
     if (term.hoursKnown && term.limit !== null && term.totalHours > term.limit) {
       if (checkExtraHours && !probation && term.totalHours <= 34 && !verified) {
-        add('EXTRA_HOURS_UNVERIFIED', `${term.term} needs ${term.totalHours - allowance} extra hours. Activated extra-hours data is not connected; approval alone is insufficient. Reduce the hours or complete the finance integration and settlement.`, null, term.term);
+        add('EXTRA_HOURS_UNVERIFIED', `${term.term} needs ${term.totalHours - allowance} extra hours, but activated allowances could not be verified. Approval alone is insufficient. Check the payment/deferral status and retry, or reduce the hours.`, null, term.term);
       } else add('CREDIT_LIMIT', `Reduce ${term.term} by ${term.totalHours - term.limit} credit hours (limit ${term.limit}).`, null, term.term);
+      if (verified && activation?.grants?.length && applicable < activation.extraHours) add('APPROVED_COURSE_TERM', `The activated extra hours apply only when all courses from each approved request are placed in ${term.term}. Restore their approved placement or request an appropriate approval.`, null, term.term);
     }
   }
   return { valid: issues.length === 0, issues, terms, planningWindow: window };

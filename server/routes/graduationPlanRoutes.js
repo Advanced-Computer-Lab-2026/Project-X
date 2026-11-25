@@ -6,7 +6,7 @@ import Course from '../models/Course.js';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { loadExitExamEligibility } from '../services/exitExamEligibility.js';
 import { approvedExitExamForPlan } from '../services/approvedExitExam.js';
-import { attachAcademicHistory } from '../controllers/advisingStudentController.js';
+import { loadGraduationAcademicHistory } from '../services/graduationAcademicHistory.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
 import submittedGraduationPlanRoutes from './submittedGraduationPlanRoutes.js';
@@ -27,6 +27,14 @@ router.param('studentId', async (req, res, next, id) => {
   } catch (error) { next(error); }
 });
 const ownDraft = req => ({ student: req.params.studentId, createdBy: req.auth.id, status: 'Draft' });
+router.get('/:studentId/planning-context', async (req, res, next) => {
+  try {
+    const student = await Student.findById(req.params.studentId).lean();
+    if (!student || student.type !== 'Advising') return fail(res, 404, 'STUDENT_NOT_FOUND', 'Advising student not found.', 'Return to the advising list.');
+    await loadGraduationAcademicHistory(student);
+    res.set('Cache-Control', 'no-store').json({ success: true, data: { courseRecord: student.courseRecord } });
+  } catch (error) { next(error); }
+});
 router.get('/:studentId/exit-exams', async (req, res, next) => {
   try {
     const planId = req.query.planId;
@@ -79,7 +87,7 @@ router.get('/:studentId/plans/:planId', async (req, res, next) => {
     let exitExamApproval = plan.submissionValidation?.exitExam || null;
     if (plan.status === 'Draft') {
       const student = await Student.findById(req.params.studentId).lean();
-      if (student) { await attachAcademicHistory(student); exitExamApproval = await approvedExitExamForPlan(plan, student.courseRecord.remaining); }
+      if (student) { await loadGraduationAcademicHistory(student); exitExamApproval = await approvedExitExamForPlan(plan, student.courseRecord.remaining); }
     }
     // Audit snapshots stay server-side. The owner needs the decision notes, not
     // nested historical academic evidence or internal acceptance validation.

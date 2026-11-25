@@ -17,6 +17,7 @@ import CourseRecord from '../models/CourseRecord.js';
 import CourseOffering from '../models/CourseOffering.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import router from '../routes/graduationPlanRoutes.js';
 
@@ -147,6 +148,8 @@ test('FR108 HTTP request enforces inputs, ownership, server eligibility, stale d
   mock.method(CourseRecord, 'find', filter => query(filter.status === 'passed' ? [] : records));
   mock.method(Course, 'find', () => query(catalogue.map(course => ({ ...course, code: course.courseCode, name: course.courseName, major: 'CS' }))));
   mock.method(CourseOffering, 'find', () => query([])); mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(StudentSchedule, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null)); mock.method(AcademicTerm, 'find', () => query(calendar(2035)));
   mock.method(GraduationPlan, 'findOne', filter => query(match(filter) ? plan : null));
   mock.method(GraduationPlan, 'exists', async filter => !stale && match(filter) ? { _id: PLAN } : null);

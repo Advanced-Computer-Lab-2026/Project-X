@@ -12,6 +12,22 @@ const assignmentsForRemaining = (student, saved = []) => {
 };
 
 export default function GraduationDrafts({ student }) {
+  const [courseRecord, setCourseRecord] = useState(null), [failure, setFailure] = useState(null), [reload, setReload] = useState(0);
+  const path = `/graduation-plans/${encodeURIComponent(student._id)}/planning-context`;
+  useEffect(() => {
+    const controller = new AbortController();
+    setCourseRecord(null); setFailure(null);
+    request(path, { signal: controller.signal }).then(data => setCourseRecord(data.courseRecord))
+      .catch(error => { if (error.name !== 'AbortError') setFailure(error); });
+    return () => controller.abort();
+  }, [path, reload]);
+  const refresh = async () => { const data = await request(path); setCourseRecord(data.courseRecord); };
+  if (failure) return <div className="advisor-panel graduation-drafts"><div className="graduation-body form-error" role="alert"><b>{failure.message}</b><span>{failure.hint}</span><button type="button" className="text-button" onClick={() => setReload(value => value + 1)}>Retry graduation requirements</button></div></div>;
+  if (!courseRecord) return <div className="advisor-panel graduation-drafts"><p className="graduation-feedback" role="status">Loading graduation requirements...</p></div>;
+  return <GraduationDraftEditor student={{ ...student, courseRecord }} refreshRequirements={refresh}/>;
+}
+
+function GraduationDraftEditor({ student, refreshRequirements }) {
   const [drafts, setDrafts] = useState([]);
   const [opened, setOpened] = useState(null);
   const [exitExamApproval, setExitExamApproval] = useState(null);
@@ -96,7 +112,7 @@ export default function GraduationDrafts({ student }) {
     setEditing(true); setMessage(''); setError(null);
   };
   const courseNames = new Map([...(student.courseRecord?.completed || []), ...(student.courseRecord?.current || []), ...remainingCourses].map(course => [normalizeCode(course.courseCode), course.courseName]));
-  const setupCodes = new Set(['MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM', 'CURRICULUM_UNAVAILABLE', 'EXTRA_HOURS_UNVERIFIED']);
+  const setupCodes = new Set(['MISSING_TERM', 'AMBIGUOUS_TERM', 'INVALID_WINDOW', 'UNKNOWN_LIMIT', 'MISSING_GPA', 'MISSING_CREDIT_HOURS', 'MISSING_OFFERING_SEASON', 'UNRESOLVED_CURRICULUM', 'CURRICULUM_UNAVAILABLE', 'EXTRA_HOURS_UNVERIFIED']);
   const issues = [...new Map((validation?.issues || []).map(issue => [JSON.stringify([issue.code, issue.courseCode, issue.term, issue.message]), issue])).values()];
   const unassignedIssues = issues.filter(issue => issue.code === 'UNASSIGNED_COURSE');
   const setupIssues = issues.filter(issue => setupCodes.has(issue.code));
@@ -125,6 +141,7 @@ export default function GraduationDrafts({ student }) {
   const checkPlan = async event => {
     event.preventDefault(); setAction('validate'); setBusy(true); setError(null); setMessage('');
     try {
+      await refreshRequirements();
       const data = await request(`/graduation-plans/${encodeURIComponent(student._id)}/validate`, { method: 'POST', body: { academicYear: `${year}-${Number(year) + 1}`, assignments, ...(opened ? { planId: opened._id } : {}) } });
       setValidation(data.validation);
       if (opened) setExitExamApproval(data.validation.exitExam || null);
@@ -166,6 +183,7 @@ export default function GraduationDrafts({ student }) {
       {error && !confirmDelete && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span><button className="text-button" disabled={busy} onClick={retry}>Try again</button></div>}
       {lastDecision && <div className="graduation-feedback"><b>{lastDecision.decision === 'Rejected' ? opened.status === 'Draft' ? 'Coordinator returned this plan for correction' : 'Previous Coordinator rejection' : 'Coordinator accepted this plan'}</b><p className="graduation-decision-note">{lastDecision.note}</p></div>}
       {message && <p className="graduation-success" role="status"><Check size={15}/>{message}</p>}
+      {student.courseRecord.requirementWarnings?.length > 0 && <div className="form-error" role="alert"><b>Graduation requirements need review</b>{student.courseRecord.requirementWarnings.map(warning => <span key={warning}>{warning}</span>)}</div>}
       {busy && <p className="graduation-feedback" role="status">{action === 'submit' ? 'Submitting plan…' : action === 'validate' ? 'Checking plan…' : action === 'delete' ? 'Deleting draft…' : action === 'save' ? 'Saving your private draft…' : action === 'open' ? 'Opening saved draft…' : 'Loading your drafts…'}</p>}
       <form onSubmit={save}>
         <div className="graduation-fields">
@@ -182,7 +200,7 @@ export default function GraduationDrafts({ student }) {
         </details>}
         {validation && <section className="graduation-validation" aria-label="Plan validation">
           <div className="graduation-validation-heading"><p role="status"><b>{validation.valid ? 'Plan checks passed' : 'Plan needs attention'}</b></p><button type="button" className="icon-button" aria-label="Close plan check results" onClick={() => { setValidation(null); document.getElementById('graduation-check-plan')?.focus(); }}><X size={16}/></button></div>
-          <div className="graduation-term-totals">{validation.terms.map(term => <div key={term.term}><b>{term.term}{term.year ? ` ${term.year}` : ''}</b><span>{term.totalHours === null ? 'Credit hours missing' : `${term.totalHours} credit hours`}{term.limit !== null ? ` · Limit ${term.limit}` : ' · Limit unavailable'}</span></div>)}</div>
+          <div className="graduation-term-totals">{validation.terms.map(term => <div key={term.term}><b>{term.term}{term.year ? ` ${term.year}` : ''}</b><span>{term.totalHours === null ? 'Credit hours missing' : `${term.totalHours} credit hours`}{term.limit !== null ? ` · Limit ${term.limit}` : ' · Limit unavailable'}</span>{term.standardLimit != null && <span>Standard {term.standardLimit} + activated extra {term.activatedExtraHours || 0}</span>}</div>)}</div>
           {placementIssues.length > 0 && <details className="graduation-issue-group" open>
             <summary>Fix placements ({placementIssues.length})</summary>
             <ul className="graduation-issue-list">{placementIssues.map((issue,index) => <li key={`${issue.code}-${index}`}><span>{issue.message}</span>{issue.courseCode && shown.some(item => normalizeCode(item.courseCode) === normalizeCode(issue.courseCode)) && <button type="button" className="text-button" aria-label={`Edit placement for ${issue.courseCode}`} disabled={busy || submitted} onClick={() => goToCourse(issue.courseCode)}>Edit placement</button>}</li>)}</ul>
