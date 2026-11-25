@@ -20,6 +20,7 @@ import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 
 afterEach(() => mock.restoreAll());
@@ -167,6 +168,7 @@ function installMocks(db, role) {
   });
 
   mock.method(AcademicTerm, 'findById', (id) => query(String(id) === String(db.term._id) ? db.term : null));
+  mock.method(AdvisingSlotChangeRequest, 'find', () => query(db.slotChangeRequests || []));
   mock.method(CourseRecord, 'find', () => query(db.records));
   mock.method(Course, 'find', () => {
     if (db.failCatalogue) throw new Error('connect ECONNREFUSED db-internal-host:27017');

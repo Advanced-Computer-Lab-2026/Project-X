@@ -8,12 +8,14 @@ import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import CourseOffering from '../models/CourseOffering.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { resolveCreditHours, SchedulingError } from '../services/schedulingRules.js';
 import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
+import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
 import {
     calculateAllowance, getEffectiveExtraHours, hoursSummary, selectedHoursOf, deriveAdvisingReasons, bachelorEligibility,
-    projectWorkflowStatus, deriveBlockingStep, deriveAdvisingWorkflow, normalizeCode, PROBATION_REDUCTION_PERCENT,
+    projectWorkflowStatus, deriveBlockingStep, normalizeCode, PROBATION_REDUCTION_PERCENT,
 } from '../services/advisingAllowance.js';
 import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed, issueToString, groupIssues } from '../services/advisingValidation.js';
@@ -139,6 +141,8 @@ const serializeDraft = (schedule) => ({
         courseName: course.courseName,
         creditHours: course.creditHours ?? null,
         mandatory: Boolean(course.mandatory),
+        extraHoursLocked: Boolean(course.extraHoursRequest),
+        extraHoursRequest: course.extraHoursRequest ?? null,
         slots: course.slots || [],
     })),
     createdAt: schedule.createdAt,
@@ -230,7 +234,7 @@ export const getSummary = handle('load the advising summary', async (req, res) =
         : [];
     const issueCount = liveIssues.length;
     // Same calculation as the admin directory, so every screen shows one status and blocking step.
-    const workflow = deriveAdvisingWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
+    const workflow = await deriveScheduleWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
     ok(res, {
         student: {
             _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major,
@@ -257,6 +261,13 @@ export const getSummary = handle('load the advising summary', async (req, res) =
             updatedAt: schedule?.updatedAt ?? null,
         },
         bachelorProject: bachelorEligibility({ student, records: ctx.records, catalogue: ctx.catalogue }),
+        extraHoursRequests: await ExtraHoursRequest.find({
+            student: student._id,
+            ...(term ? { academicTerm: term._id } : {}),
+        })
+        .sort({ createdAt: -1 })
+        .populate('coordinator', 'fullName email')
+        .lean(),
     });
 });
 
@@ -433,6 +444,10 @@ export const removeCourse = handle('remove the course from the draft', async (re
     if (!entry) {
         throw new ApiError(404, 'COURSE_NOT_IN_DRAFT', `${rawCode} is not in this draft.`, 'Refresh the draft to see its current courses.');
     }
+    if (entry.extraHoursRequest) {
+        throw new ApiError(409, 'EXTRA_HOURS_COURSE_LOCKED', `${entry.courseCode} was paid for or deferred through an extra-hours request, so it cannot be removed here.`,
+            'This course was paid for or deferred through an extra-hours request and can only be removed by a refund or cancellation.');
+    }
     const base = await loadBase(student, term);
     const isMandatory = entry.mandatory === true
         || getMandatoryCourses(base.ctx, new Set()).some(c => normalizeCode(c.courseCode) === code);
@@ -447,7 +462,7 @@ export const removeCourse = handle('remove the course from the draft', async (re
         await releaseCourseSlots(schedule._id, entry.courseCode, session);
         const saved = await StudentSchedule.findOneAndUpdate(
             { _id: schedule._id, status: 'Draft' },
-            { $pull: { courses: { courseCode: entry.courseCode, mandatory: { $ne: true } } } },
+            { $pull: { courses: { courseCode: entry.courseCode, mandatory: { $ne: true }, extraHoursRequest: null } } },
             { new: true, session },
         ).lean();
         if (!saved) {

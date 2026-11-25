@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
+import { StaffAdvisingRequests } from './AdvisingRequests.jsx';
+import ExtraHoursRequests from './ExtraHoursRequests.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
-import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import { useAuth } from '../hooks/useAuth.js';
+import { getAcademicTerms } from '../api.js';
+import { readTargetAcademicTermId, saveTargetAcademicTermId } from '../academicTermSelection.js';
+import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
 function AdvisingStudents({ onBack }) {
-  const { user } = useAuth();
-  const [showSubmitted, setShowSubmitted] = useState(false);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
@@ -24,7 +27,12 @@ function AdvisingStudents({ onBack }) {
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
-  const [slotRequestsView, setSlotRequestsView] = useState(false);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState('students');
+  // The schedule status and blocking step belong to one academic term (schedules are per term).
+  const [terms, setTerms] = useState(null);
+  const [termId, setTermId] = useState('');
+  const [termsError, setTermsError] = useState(null);
+  const { user } = useAuth();
 
   // Wait for the advisor to stop typing before asking the server.
   useEffect(() => {
@@ -41,18 +49,37 @@ function AdvisingStudents({ onBack }) {
   }, [attempt]);
 
   useEffect(() => {
+    let current = true;
+    getAcademicTerms()
+      .then((list) => {
+        if (!current) return;
+        setTerms(list); setTermsError(null);
+        // Same shared target term as the student directory; otherwise the running, next or latest term.
+        setTermId((previous) => previous || readTargetAcademicTermId(list) || defaultTermId(list));
+      })
+      .catch((error) => { if (current) setTermsError(error); });
+    return () => { current = false; };
+  }, [attempt]);
+
+  const selectTerm = (nextId) => setTermId(saveTargetAcademicTermId(terms || [], nextId));
+
+  useEffect(() => {
+    // Reload when coming back from a student's details or the slot-change requests, where statuses may have changed.
+    if (selectedId || activeWorkspaceTab !== 'students') return undefined;
+    if (!termId) { setLoading(false); return undefined; }
     const controller = new AbortController();
     setLoading(true);
-    getAdvisingStudents({ q: search, ...filters }, controller.signal)
+    getAdvisingStudents({ q: search, ...filters, academicTermId: termId }, controller.signal)
       .then((data) => { setResult(data); setListError(null); setLoading(false); })
       .catch((error) => { if (error.name !== 'AbortError') { setListError(error); setLoading(false); } });
     return () => controller.abort();
-  }, [search, filters, attempt]);
+  }, [search, filters, termId, attempt, selectedId, activeWorkspaceTab]);
 
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => { setQuery(''); setSearch(''); setFilters(emptyFilters); };
   const activeFilters = Object.values(filters).filter(Boolean).length;
-  const error = listError || optionsError;
+  const error = termsError || listError || optionsError;
+  const noTerms = Array.isArray(terms) && terms.length === 0;
   const students = result?.students || [];
 
   const filterFields = options ? [
@@ -64,8 +91,7 @@ function AdvisingStudents({ onBack }) {
   ] : [];
 
   // The list keeps its search and filters while a student's details are open.
-  if (selectedId) return <AdvisingDetails studentId={selectedId} onBack={() => setSelectedId(null)}/>;
-  if (showSubmitted && ['ADVISOR', 'COORDINATOR'].includes(user.role)) return <section className="directory-section"><SubmittedGraduationPlans onBack={() => setShowSubmitted(false)}/></section>;
+  if (selectedId) return <AdvisingDetails studentId={selectedId} initialTermId={termId} onBack={() => setSelectedId(null)}/>;
 
   return (
     <section className="directory-section" aria-labelledby="advising-title">
@@ -77,16 +103,29 @@ function AdvisingStudents({ onBack }) {
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
-            <button type="button" role="tab" aria-selected={!slotRequestsView} className={`subtle-button${!slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(false)}>Students</button>
-            <button type="button" role="tab" aria-selected={slotRequestsView} className={`subtle-button${slotRequestsView ? ' current' : ''}`} onClick={() => setSlotRequestsView(true)}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'graduation-plans'} className={`subtle-button${activeWorkspaceTab === 'graduation-plans' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('graduation-plans')}>Submitted graduation plans</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'students'} className={`subtle-button${activeWorkspaceTab === 'students' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('students')}>Students</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
         </div>
       </div>
 
-      {slotRequestsView && ['ADVISOR', 'COORDINATOR'].includes(user?.role)
-        ? <StaffSlotChangeRequests/>
-        : <>
+      {activeWorkspaceTab === 'slots' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffSlotChangeRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'requests' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <StaffAdvisingRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'extra-hours' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <ExtraHoursRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'graduation-plans' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <SubmittedGraduationPlans onBack={() => setActiveWorkspaceTab('students')}/>
+      )}
+      {activeWorkspaceTab === 'students' && <>
 
       <div className="directory-panel">
         <div className="directory-toolbar">
@@ -96,6 +135,14 @@ function AdvisingStudents({ onBack }) {
             {query && <button type="button" className="text-button" aria-label="Clear search" onClick={() => { setQuery(''); setSearch(''); }}><X size={13}/></button>}
           </label>
           <div className="toolbar-side">
+            <label className="filter-select-wrap">
+              <span className="sr-only">Academic term</span>
+              <select className="filter-select" aria-label="Academic term" value={termId} onChange={(event) => selectTerm(event.target.value)} disabled={!terms?.length}>
+                {!terms?.length && <option value="">{terms ? 'No academic terms' : 'Loading terms…'}</option>}
+                {(terms || []).map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
+              </select>
+              <ChevronDown size={12}/>
+            </label>
             <span className="results-count">{result ? result.count : '—'} <span>results</span></span>
             <button className="filter-toggle" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button>
           </div>
@@ -124,6 +171,8 @@ function AdvisingStudents({ onBack }) {
               <span>{error.hint}</span>
               <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Try again</button>
             </div>
+          ) : noTerms ? (
+            <div className="empty-state"><TriangleAlert size={22}/><b>No academic terms are available</b><span>Schedule statuses are shown per term. Ask the Coordinator to create an academic term.</span></div>
           ) : !result ? (
             <div className="empty-state" role="status"><LoaderCircle size={22}/><b>Loading advising students</b><span>Fetching the latest records.</span></div>
           ) : (
@@ -141,7 +190,9 @@ function AdvisingStudents({ onBack }) {
                       <td>{student.advisor ? student.advisor.fullName : <span className="table-muted">Unassigned</span>}</td>
                       <td>{student.advisingReason}{student.pendingRequestType !== 'None' && <small className="blocker-label">Pending: {student.pendingRequestType}</small>}</td>
                       <td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>{student.blockingStep && <small className="blocker-label">{student.blockingStep}</small>}</td>
-                      <td><span className="date-label">{dateLabel(student.updatedAt)}</span><small className="blocker-label">{timeLabel(student.updatedAt)}</small></td>
+                      <td>{student.updatedAt
+                        ? <><span className="date-label">{dateLabel(student.updatedAt)}</span><small className="blocker-label">{timeLabel(student.updatedAt)}</small></>
+                        : <span className="table-muted">—</span>}</td>
                       <td><button className="row-open" aria-label={`Open advising details for ${student.fullName}`} onClick={(event) => { event.stopPropagation(); setSelectedId(student._id); }}><ArrowRight size={15}/></button></td>
                     </tr>
                   ))}
@@ -163,7 +214,7 @@ function AdvisingStudents({ onBack }) {
           <span>{result && !error ? `Showing ${result.count} of ${result.total} advising students` : 'Advising students'}</span>
         </div>
       </div>
-      <p className="status-disclaimer"><ShieldCheck size={14}/> Every advisor can see all advising students. Pick an advisor in the filters to show only their assigned students.</p>
+      <p className="status-disclaimer"><ShieldCheck size={14}/> Every advisor can see all advising students. Pick an advisor in the filters to show only their assigned students. Schedule statuses are for the selected academic term.</p>
         </>}
     </section>
   );

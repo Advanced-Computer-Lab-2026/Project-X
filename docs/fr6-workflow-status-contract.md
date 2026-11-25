@@ -81,6 +81,7 @@ The owners must agree the transition ordering for simultaneous conditions and wh
 ## Specification items to resolve
 
 1. FR-6 lists `Reopened`, but FR-82 says reopening returns the schedule to `Draft`. Decide whether `Reopened` is a temporary displayed state or an audit action while the current status is immediately `Draft`.
+   **Implemented (FR-82 owner, Nov 2026):** both. The schedule's own `status` becomes `Draft` (FR-82), and the displayed workflow status is `Reopened` while that Draft's latest `workflowHistory` action is `Reopened`, until it is marked Ready for Student Review again (FR-6). The blocking step is the normal Draft one. It is derived per term in `server/services/advisingStatus.js`; a stored `Student.workflowStatus` of `Reopened` or `Change Request Pending` is ignored (the latter is derived from Pending `AdvisingSlotChangeRequest` records). Approval and payment statuses still come from the stored value until their modules (FR-64–69, FR-83–95) persist their own records.
 2. FR-6 lists five Normal-student states but no initial state before a schedule is assigned. Decide whether the directory should show `Not Started` for that case or whether every Normal student must already have a schedule.
 3. FR-38 lists `Expired`, but confirm how and when the swap request is persisted as expired after its deadline.
 4. Confirm whether `Deferred to Next Installment` is displayed until the schedule is processed or only until the defer action completes.

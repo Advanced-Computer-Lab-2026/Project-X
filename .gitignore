@@ -149,3 +149,7 @@ vite.config.ts.timestamp-*
 # Course requirement documents (kept locally, not in the repo)
 GUC_316_*.pdf
 GUC_316_*.xlsx
+prompts/sprint2-reqs-90-95-prompt.md
+
+# Reqs 90-95 settlement tests (local only)
+server/test/req90to95ExtraHoursSettlement.test.js

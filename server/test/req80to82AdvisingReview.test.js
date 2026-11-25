@@ -9,6 +9,7 @@ import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
 import { markReadyForReview, processSchedule, reopenSchedule } from '../services/advisingWorkflow.js';
 
 afterEach(() => mock.restoreAll());
@@ -35,7 +36,7 @@ const assigned = (slot) => {
   return { slotId: _id, ...rest };
 };
 
-function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStatus = 'Draft', offeringStatus = 'Open' } = {}) {
+function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStatus = 'Draft', offeringStatus = 'Open', pendingRequests = 0 } = {}) {
   const student = { _id: STUDENT_ID, studentId: '64-12345', fullName: 'Mira Salim', type: 'Advising', major: 'CS', semester: 5, gpa: 2.5, workflowStatus };
   const schedule = new StudentSchedule({
     student: STUDENT_ID, academicTerm: TERM_ID, status, complete: status !== 'Draft', validationIssues: [],
@@ -51,10 +52,12 @@ function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStat
   mock.method(Student, 'findById', () => query(student));
   mock.method(Student, 'updateOne', async (filter, update) => { studentUpdates.push(update.$set); Object.assign(student, update.$set); return { acknowledged: true }; });
   mock.method(AcademicTerm, 'findById', () => query({ _id: TERM_ID, name: 'Winter 2026', season: 'Winter' }));
+  const requestQueries = [];
+  mock.method(AdvisingSlotChangeRequest, 'countDocuments', (filter) => { requestQueries.push(filter); return query(pendingRequests); });
   mock.method(CourseRecord, 'find', () => query([]));
   mock.method(Course, 'find', () => query([{ _id: oid(7), code: 'CSEN501', name: 'Databases', creditHours: 4, prerequisites: [], type: 'core', major: 'CS', offeringSeason: 'Winter', curriculumPlacements: [{ semester: 5, scope: 'Common' }] }]));
   mock.method(CourseOffering, 'find', () => query([{ _id: OFFERING_ID, course: oid(7), academicTerm: TERM_ID, status: offeringStatus, capacity: 60, enrolledCount: 1, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: timetable }]));
-  return { schedule, student, saves, studentUpdates };
+  return { schedule, student, saves, studentUpdates, requestQueries };
 }
 
 test('FR80: a complete, valid draft becomes Ready for Student Review and the student status follows', async () => {
@@ -108,7 +111,23 @@ test('FR81: a Draft must be marked ready first, and a processed schedule cannot 
   await assert.rejects(processSchedule(processed.schedule._id, STAFF), (error) => error.status === 409 && /already processed/.test(error.message));
 });
 
-for (const [workflowStatus, pattern] of [['Change Request Pending', /slot-change request/], ['Pending Approval', /approval/], ['Awaiting Payment Choice', /pay/]]) {
+test('FR81: blocked while a slot-change request on this schedule is Pending; nothing is saved', async () => {
+  const { schedule, saves, requestQueries } = setup({ status: 'Ready for Student Review', workflowStatus: 'Ready for Student Review', pendingRequests: 2 });
+  await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409
+    && /2 slot-change requests are still pending/.test(error.message) && /Approve or reject/.test(error.hint));
+  assert.equal(String(requestQueries[0].schedule), String(schedule._id));
+  assert.equal(requestQueries[0].status, 'Pending');
+  assert.equal(schedule.status, 'Ready for Student Review');
+  assert.equal(saves.length, 0);
+});
+
+test('FR81: a stale stored "Change Request Pending" does not block when no request is Pending', async () => {
+  const { schedule } = setup({ status: 'Ready for Student Review', workflowStatus: 'Change Request Pending' });
+  await processSchedule(schedule._id, STAFF);
+  assert.equal(schedule.status, 'Processed');
+});
+
+for (const [workflowStatus, pattern] of [['Pending Approval', /approval/], ['Awaiting Payment Choice', /pay/]]) {
   test(`FR81: blocked while the student is "${workflowStatus}"`, async () => {
     const { schedule, saves } = setup({ status: 'Ready for Student Review', workflowStatus });
     await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409 && pattern.test(error.message));

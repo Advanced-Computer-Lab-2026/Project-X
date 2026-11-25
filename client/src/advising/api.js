@@ -26,6 +26,36 @@ export const createMySlotChangeRequest = (requestData) => request('/me/slot-chan
 export const withdrawMySlotChangeRequest = (requestId) => request(`/me/slot-change-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
 // FR43-45: staff inbox is role-scoped and supports request search and filters.
 export const getAdvisingSlotChangeRequests = (filters = {}, signal) => request('/slot-change-requests', { params: filters, signal });
+// FR46: view details of a specific advising-student slot-change request.
+export const getAdvisingSlotChangeRequestById = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}`, { signal });
+// FR47: compare current slot with available alternatives, remaining seats and timetable clashes.
+export const getSlotChangeAlternatives = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/alternatives`, { signal });
+// FR48: approve or reject an advising-student slot-change request with an optional response note.
+export const decideSlotChangeRequest = (requestId, decisionData) => request(`/slot-change-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+
+// Req 83-88: Extra credit hours requests
+export const createExtraHoursRequest = (data) => request('/extra-hours-requests', { method: 'POST', body: data });
+export const getExtraHoursRequests = (filters = {}, signal) => request('/extra-hours-requests', { params: filters, signal });
+export const getExtraHoursRequestById = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
+export const decideExtraHoursRequest = (requestId, decisionData) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+export const getMyExtraHoursRequests = (params = {}, signal) => request('/me/extra-hours-requests', { params, signal });
+export const getMyExtraHoursRequestById = (requestId, signal) => request(`/me/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
+
+// Req 90-95: settling an approved extra-hours request (student routes use the signed-in student's token).
+const settlePath = (requestId, suffix = '') => `/me/extra-hours-requests/${encodeURIComponent(requestId)}${suffix}`;
+export const getExtraHoursSettlement = (requestId, signal) => request(settlePath(requestId, '/settlement'), { signal });
+export const saveExtraHoursSettlementChoice = (requestId, option) => request(settlePath(requestId, '/settlement-choice'), { method: 'PUT', body: { option } });
+export const payExtraHoursWithWallet = (requestId) => request(settlePath(requestId, '/pay/wallet'), { method: 'POST', body: {} });
+export const startExtraHoursGatewayPayment = (requestId) => request(settlePath(requestId, '/pay/gateway'), { method: 'POST', body: {} });
+export const retryExtraHoursGatewayPayment = (requestId) => request(settlePath(requestId, '/pay/gateway/retry'), { method: 'POST', body: {} });
+// `search` is the raw query string the payment provider appended to the return URL ("?id=1&success=true&hmac=..."), forwarded unmodified.
+export const getExtraHoursGatewayResult = (requestId, attemptId, search = '', signal) => apiRequest(`/advising-students${settlePath(requestId, `/pay/gateway/${encodeURIComponent(attemptId)}/result`)}${search}`, { signal });
+export const cancelExtraHoursGatewayPayment = (requestId, attemptId) => request(settlePath(requestId, `/pay/gateway/${encodeURIComponent(attemptId)}/cancel`), { method: 'POST', body: {} });
+export const confirmExtraHoursDeferral = (requestId) => request(settlePath(requestId, '/defer/confirm'), { method: 'POST', body: {} });
+export const getExtraHoursReceipt = (requestId, signal) => request(settlePath(requestId, '/receipt'), { signal });
+export const getMyExtraHoursHistory = (requestId, signal) => request(settlePath(requestId, '/history'), { signal });
+export const getExtraHoursHistoryStaff = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/history`, { signal });
+
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',
@@ -61,3 +91,11 @@ export const getDraftValidation = (id, termId, signal) => planRequest(id, '/draf
 export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/ready-for-review`, { method: 'POST', body: { termId } });
 export const processAdvisingSchedule = (id, termId) => request(`${schedulePath(id)}/process`, { method: 'POST', body: { termId } });
 export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedulePath(id)}/reopen`, { method: 'POST', body: { termId, reason } });
+
+// Advising exception requests (mandatory course removal, extra hours, exit exam, graduation plan).
+export const getMyAdvisingRequests = (params, signal) => request('/me/advising-requests', { params, signal });
+export const createMyAdvisingRequest = (payload) => request('/me/advising-requests', { method: 'POST', body: payload });
+export const withdrawMyAdvisingRequest = (requestId) => request(`/me/advising-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
+export const getAdvisingRequestsStaff = (filters = {}, signal) => request('/advising-requests', { params: filters, signal });
+export const getAdvisingRequestByIdStaff = (requestId, signal) => request(`/advising-requests/${encodeURIComponent(requestId)}`, { signal });
+export const decideAdvisingRequestStaff = (requestId, decisionData) => request(`/advising-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });

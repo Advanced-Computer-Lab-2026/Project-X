@@ -15,6 +15,8 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
 import { ROLES, ACCOUNT_STATUS } from '../constants/identity.js';
+import { isDeadlinePassed } from '../services/schedulingRules.js';
+import { deriveTermWorkflows } from '../services/advisingStatus.js';
 
 const STUDENT_ID_FORMAT = /^\d{2}-\d{4,5}$/;
 const ADVISOR_FIELDS = 'fullName email accountStatus';
@@ -240,8 +242,22 @@ export const attachAcademicHistory = async (student, studentView = false, termId
 // GET /api/advising-students
 export const getAdvisingStudents = async (req, res) => {
     try {
-        const { q, advisor, major, advisingReason, workflowStatus, pendingRequestType } = req.query;
+        const { q, advisor, major, advisingReason, workflowStatus, pendingRequestType, academicTermId } = req.query;
         const filter = { type: 'Advising' };
+
+        // Schedules are per term, so the workflow status and blocking step are calculated for the chosen term.
+        if (academicTermId === undefined || academicTermId === '') {
+            return fail(res, 400, 'ACADEMIC_TERM_REQUIRED', 'Choose an academic term first.',
+                'Pick a term in the "Academic term" selector; the schedule status is shown for that term.');
+        }
+        if (typeof academicTermId !== 'string' || !mongoose.isValidObjectId(academicTermId)) {
+            return fail(res, 400, 'INVALID_ACADEMIC_TERM_ID', 'The academic term id is not valid.',
+                'Pick a term from the term list instead of typing its id.');
+        }
+        if (!(await AcademicTerm.exists({ _id: academicTermId }))) {
+            return fail(res, 404, 'ACADEMIC_TERM_NOT_FOUND', 'The selected academic term does not exist.',
+                'Refresh the page and choose a term from the list.');
+        }
 
         const enumFilters = [
             ['major', major, MAJORS],
@@ -256,7 +272,8 @@ export const getAdvisingStudents = async (req, res) => {
                     `"${value}" is not a valid value for the ${name} filter.`,
                     `Use one of: ${allowed.join(', ')}.`);
             }
-            filter[name] = value;
+            // The workflow status is calculated, so it is filtered after the calculation below.
+            if (name !== 'workflowStatus') filter[name] = value;
         }
 
         if (advisor !== undefined && advisor !== '') {
@@ -280,12 +297,25 @@ export const getAdvisingStudents = async (req, res) => {
             filter.$or = [{ studentId: pattern }, { fullName: pattern }, { email: pattern }];
         }
 
-        const [students, total] = await Promise.all([
-            Student.find(filter).populate('advisor', ADVISOR_FIELDS).sort({ updatedAt: -1 }).lean(),
-            Student.countDocuments(filter),
-        ]);
+        const matching = await Student.find(filter).populate('advisor', ADVISOR_FIELDS).lean();
+        const workflows = await deriveTermWorkflows(matching, academicTermId);
+        const students = matching
+            .map((student) => {
+                const derived = workflows.get(String(student._id));
+                return {
+                    ...student,
+                    workflowStatus: derived.workflowStatus,
+                    blockingStep: derived.blockingStep,
+                    // Last workflow update in this term; null when the student has no schedule in it.
+                    updatedAt: derived.updatedAt || null,
+                };
+            })
+            .filter(student => !workflowStatus || student.workflowStatus === workflowStatus)
+            // Latest update first; students without a schedule in the term go last, by name.
+            .sort((a, b) => (b.updatedAt ? new Date(b.updatedAt) : 0) - (a.updatedAt ? new Date(a.updatedAt) : 0)
+                || a.fullName.localeCompare(b.fullName));
 
-        res.json({ count: students.length, total, students });
+        res.json({ count: students.length, total: students.length, students });
     } catch (error) {
         serverError(res, error, 'load the advising students');
     }
@@ -390,7 +420,7 @@ export const updatePreferences = async (req, res) => {
         // Fallback to the latest term if we are currently outside any active term brackets
         const latestTerm = activeTerm || await AcademicTerm.findOne().sort({ createdAt: -1 });
 
-        if (latestTerm && now > latestTerm.advisingDeadline) {
+        if (latestTerm && isDeadlinePassed(latestTerm.advisingDeadline, now)) {
             return fail(res, 400, 'ADVISING_DEADLINE_PASSED',
                 'The advising deadline has passed, so preferences can no longer be changed.',
                 `The deadline for ${latestTerm.name} was ${latestTerm.advisingDeadline.toDateString()}. Contact your advisor if you still need a change.`);

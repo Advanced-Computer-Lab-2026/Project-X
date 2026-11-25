@@ -17,7 +17,7 @@ const id = (n) => n.toString(16).padStart(24, '0');
 const STUDENT = id(1), ADVISOR = id(2), COORDINATOR = id(3), TERM = id(4), SCHEDULE = id(5), OFFERING = id(6), SLOT = id(7), REQUEST = id(8);
 const query = (value) => {
   const q = {
-    select: () => q, populate: () => q, sort: () => q, limit: () => q, lean: () => q,
+    select: () => q, populate: () => q, sort: () => q, limit: () => q, lean: () => q, session: () => q,
     then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
   };
   return q;
@@ -91,6 +91,21 @@ test('FR40 rejects draft, processed, incomplete and deadline-expired schedules',
     assert.equal(result.status, 409);
     assert.equal(create.mock.calls.length, 0);
   }
+});
+
+test('FR40 treats date-only deadline as inclusive through the end of the deadline date', async () => {
+  // Midnight UTC of today's date (date-only value like '2026-11-15' stored in MongoDB)
+  const todayDateOnly = new Date(new Date().toISOString().slice(0, 10));
+  scopeReads({ termDoc: { ...term, advisingDeadline: todayDateOnly } });
+  mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
+  mock.method(AdvisingSlotChangeRequest, 'create', async (doc) => ({
+    ...doc, _id: REQUEST, status: 'Pending', createdAt: new Date(), updatedAt: new Date(),
+  }));
+  const result = await withApi('ADVISING_STUDENT', '/me/slot-change-requests', {
+    method: 'POST', body: { termId: TERM, courseCode: 'CSEN701', componentType: 'Lecture', currentSlotId: SLOT },
+  });
+  assert.equal(result.status, 201);
+  assert.equal(result.body.data.request.status, 'Pending');
 });
 
 test('FR40 rejects a slot that is stale or does not match the selected component', async () => {
@@ -189,6 +204,291 @@ test('FR40 and FR43 routes reject the wrong role', async () => {
   assert.equal(normal.status, 403);
   const admin = await withApi('ADMINISTRATOR', '/slot-change-requests');
   assert.equal(admin.status, 403);
+});
+
+test('FR46 Advisor can view details of an assigned student slot-change request', async () => {
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', fullName: 'Test Student', email: 'student@student.guc.edu.eg', advisor: { _id: ADVISOR, fullName: 'Test Advisor', email: 'advisor@guc.edu.eg' } },
+    academicTerm: { _id: TERM, name: 'Winter 2026', advisingDeadline: term.advisingDeadline },
+    courseCode: 'CSEN701',
+    courseName: 'Embedded Systems',
+    componentType: 'Lecture',
+    currentSlot: slot,
+    preferenceNote: 'Prefer group 3 on Monday.',
+    status: 'Pending',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', (id) => query(mockDoc));
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.data.request.id, REQUEST);
+  assert.equal(result.body.data.request.student.studentId, '64-12345');
+  assert.equal(result.body.data.request.preferenceNote, 'Prefer group 3 on Monday.');
+  assert.equal(result.body.data.request.term.name, 'Winter 2026');
+});
+
+test('FR46 Advisor is forbidden from viewing a request belonging to another advisor’s student', async () => {
+  const otherAdvisorId = id(99);
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', fullName: 'Test Student', email: 'student@student.guc.edu.eg', advisor: { _id: otherAdvisorId, fullName: 'Other Advisor', email: 'other@guc.edu.eg' } },
+    academicTerm: { _id: TERM, name: 'Winter 2026' },
+    courseCode: 'CSEN701',
+    courseName: 'Embedded Systems',
+    componentType: 'Lecture',
+    currentSlot: slot,
+    status: 'Pending',
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', (id) => query(mockDoc));
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}`);
+  assert.equal(result.status, 403);
+  assert.equal(result.body.success, false);
+  assert.match(result.body.error.message, /not authorized/i);
+});
+
+test('FR46 Coordinator can view details of any advising student request', async () => {
+  const otherAdvisorId = id(99);
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', fullName: 'Test Student', email: 'student@student.guc.edu.eg', advisor: { _id: otherAdvisorId, fullName: 'Other Advisor', email: 'other@guc.edu.eg' } },
+    academicTerm: { _id: TERM, name: 'Winter 2026' },
+    courseCode: 'CSEN701',
+    courseName: 'Embedded Systems',
+    componentType: 'Lecture',
+    currentSlot: slot,
+    status: 'Pending',
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', (id) => query(mockDoc));
+  const result = await withApi('COORDINATOR', `/slot-change-requests/${REQUEST}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.data.request.id, REQUEST);
+});
+
+test('FR46 rejects malformed request ID and non-existent request', async () => {
+  const malformed = await withApi('COORDINATOR', '/slot-change-requests/invalid-hex-id');
+  assert.equal(malformed.status, 400);
+
+  mock.method(AdvisingSlotChangeRequest, 'findById', (id) => query(null));
+  const notFound = await withApi('COORDINATOR', `/slot-change-requests/${REQUEST}`);
+  assert.equal(notFound.status, 404);
+});
+
+test('FR46 rejects unauthorized roles', async () => {
+  const studentResult = await withApi('ADVISING_STUDENT', `/slot-change-requests/${REQUEST}`);
+  assert.equal(studentResult.status, 403);
+  const adminResult = await withApi('ADMINISTRATOR', `/slot-change-requests/${REQUEST}`);
+  assert.equal(adminResult.status, 403);
+});
+
+const makeSlotsArray = (arr) => {
+  const res = [...arr];
+  res.id = function(targetId) {
+    return this.find((s) => String(s._id) === String(targetId));
+  };
+  return res;
+};
+
+test('FR47 compares current slot with available alternatives, calculating remaining seats and clash detection', async () => {
+  const ALT_CLEAN = id(20), ALT_FULL = id(21), ALT_CLASH = id(22);
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', fullName: 'Test Student', email: 'student@student.guc.edu.eg', advisor: { _id: ADVISOR, fullName: 'Test Advisor', email: 'advisor@guc.edu.eg' } },
+    academicTerm: { _id: TERM, name: 'Winter 2026' },
+    schedule: SCHEDULE,
+    offering: OFFERING,
+    courseCode: 'CSEN701',
+    courseName: 'Embedded Systems',
+    componentType: 'Lecture',
+    currentSlotId: SLOT,
+    currentSlot: slot,
+    status: 'Pending',
+  };
+  const mathSlot = { slotId: id(30), type: 'Lecture', meetingNumber: 1, group: '1', day: 'Tuesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.101' };
+  const mockSchedule = {
+    _id: SCHEDULE,
+    courses: [
+      { courseCode: 'CSEN701', offeringId: OFFERING, slots: [{ ...slot, slotId: SLOT }] },
+      { courseCode: 'MATH701', offeringId: id(50), slots: [mathSlot] },
+    ],
+  };
+  const offeringSlots = makeSlotsArray([
+    { _id: SLOT, type: 'Lecture', meetingNumber: 1, group: '2', day: 'Sunday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.210', capacity: 30, enrolledCount: 10 },
+    { _id: ALT_CLEAN, type: 'Lecture', meetingNumber: 1, group: '3', day: 'Monday', period: 2, startTime: '10:00', endTime: '11:30', location: 'C7.211', capacity: 30, enrolledCount: 20 },
+    { _id: ALT_FULL, type: 'Lecture', meetingNumber: 1, group: '4', day: 'Wednesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.212', capacity: 25, enrolledCount: 25 },
+    { _id: ALT_CLASH, type: 'Lecture', meetingNumber: 1, group: '5', day: 'Tuesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.213', capacity: 30, enrolledCount: 5 },
+  ]);
+  const mockOffering = { _id: OFFERING, status: 'Open', scheduleSlots: offeringSlots };
+
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  mock.method(StudentSchedule, 'findById', () => query(mockSchedule));
+  mock.method(CourseOffering, 'findById', () => query(mockOffering));
+
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/alternatives`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.data.currentSlot.remainingSeats, 20);
+  assert.equal(result.body.data.alternatives.length, 3);
+
+  const cleanAlt = result.body.data.alternatives.find((a) => a.slotId === ALT_CLEAN);
+  assert.equal(cleanAlt.hasSeats, true);
+  assert.equal(cleanAlt.remainingSeats, 10);
+  assert.equal(cleanAlt.hasClash, false);
+  assert.equal(cleanAlt.canSelect, true);
+
+  const fullAlt = result.body.data.alternatives.find((a) => a.slotId === ALT_FULL);
+  assert.equal(fullAlt.hasSeats, false);
+  assert.equal(fullAlt.remainingSeats, 0);
+  assert.equal(fullAlt.canSelect, false);
+
+  const clashAlt = result.body.data.alternatives.find((a) => a.slotId === ALT_CLASH);
+  assert.equal(clashAlt.hasSeats, true);
+  assert.equal(clashAlt.hasClash, true);
+  assert.match(clashAlt.clashReason, /MATH701/);
+  assert.equal(clashAlt.canSelect, false);
+});
+
+test('FR47 Advisor is rejected with 403 when viewing alternatives for another advisor’s student', async () => {
+  const otherAdvisorId = id(99);
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, advisor: { _id: otherAdvisorId } },
+    status: 'Pending',
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/alternatives`);
+  assert.equal(result.status, 403);
+});
+
+test('FR48 rejects an advising-student slot-change request with an optional response note', async () => {
+  let savedStatus = '', savedNote = '';
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', advisor: { _id: ADVISOR } },
+    status: 'Pending',
+    save: async function() { savedStatus = this.status; savedNote = this.responseNote; return this; },
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST',
+    body: { action: 'reject', responseNote: 'No matching times available.' },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(savedStatus, 'Rejected');
+  assert.equal(savedNote, 'No matching times available.');
+});
+
+test('FR48 approves a slot-change request, updating schedule slot snapshot and offering enrolledCounts', async () => {
+  const NEW_SLOT = id(20);
+  const assignedSlotObj = {
+    ...slot,
+    set: function(obj) { Object.assign(this, obj); },
+  };
+  const mockSchedule = {
+    _id: SCHEDULE,
+    courses: [{ courseCode: 'CSEN701', offeringId: OFFERING, slots: [assignedSlotObj] }],
+    save: async function() { return this; },
+  };
+  const newSlotDoc = { _id: NEW_SLOT, type: 'Lecture', meetingNumber: 1, group: '3', day: 'Monday', period: 2, startTime: '10:00', endTime: '11:30', location: 'C7.211', capacity: 30, enrolledCount: 15 };
+  const oldSlotDoc = { _id: SLOT, type: 'Lecture', meetingNumber: 1, group: '2', day: 'Sunday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.210', capacity: 30, enrolledCount: 10 };
+  const offeringSlots = makeSlotsArray([oldSlotDoc, newSlotDoc]);
+  const mockOffering = {
+    _id: OFFERING,
+    status: 'Open',
+    scheduleSlots: offeringSlots,
+    save: async function() { return this; },
+  };
+  let requestApproved = false;
+  const mockReqDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, studentId: '64-12345', advisor: { _id: ADVISOR } },
+    schedule: SCHEDULE,
+    courseCode: 'CSEN701',
+    componentType: 'Lecture',
+    currentSlotId: SLOT,
+    currentSlot: slot,
+    status: 'Pending',
+    save: async function() { requestApproved = (this.status === 'Approved'); return this; },
+  };
+
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockReqDoc));
+  mock.method(StudentSchedule, 'findById', () => query(mockSchedule));
+  mock.method(CourseOffering, 'findById', () => query(mockOffering));
+
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST',
+    body: { action: 'approve', replacementSlotId: NEW_SLOT, responseNote: 'Approved for group 3.' },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(requestApproved, true);
+  assert.equal(oldSlotDoc.enrolledCount, 9);
+  assert.equal(newSlotDoc.enrolledCount, 16);
+  assert.equal(String(assignedSlotObj.slotId), NEW_SLOT);
+  assert.equal(assignedSlotObj.group, '3');
+});
+
+test('FR48 approval rejects full slot or clashing slot with 409', async () => {
+  const FULL_SLOT = id(21), CLASH_SLOT = id(22);
+  const assignedSlotObj = { ...slot, set: function(obj) { Object.assign(this, obj); } };
+  const mathSlot = { slotId: id(30), type: 'Lecture', meetingNumber: 1, group: '1', day: 'Tuesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.101' };
+  const mockSchedule = {
+    _id: SCHEDULE,
+    courses: [
+      { courseCode: 'CSEN701', offeringId: OFFERING, slots: [assignedSlotObj] },
+      { courseCode: 'MATH701', offeringId: id(50), slots: [mathSlot] },
+    ],
+    save: async function() { return this; },
+  };
+  const fullSlotDoc = { _id: FULL_SLOT, type: 'Lecture', meetingNumber: 1, group: '4', day: 'Wednesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.212', capacity: 25, enrolledCount: 25 };
+  const clashSlotDoc = { _id: CLASH_SLOT, type: 'Lecture', meetingNumber: 1, group: '5', day: 'Tuesday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.213', capacity: 30, enrolledCount: 5 };
+  const oldSlotDoc = { _id: SLOT, type: 'Lecture', meetingNumber: 1, group: '2', day: 'Sunday', period: 1, startTime: '08:15', endTime: '09:45', location: 'C7.210', capacity: 30, enrolledCount: 10 };
+  const offeringSlots = makeSlotsArray([oldSlotDoc, fullSlotDoc, clashSlotDoc]);
+  const mockOffering = { _id: OFFERING, status: 'Open', scheduleSlots: offeringSlots, save: async function() { return this; } };
+  const mockReqDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, advisor: { _id: ADVISOR } },
+    schedule: SCHEDULE,
+    courseCode: 'CSEN701',
+    componentType: 'Lecture',
+    currentSlotId: SLOT,
+    currentSlot: slot,
+    status: 'Pending',
+    save: async function() { return this; },
+  };
+
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockReqDoc));
+  mock.method(StudentSchedule, 'findById', () => query(mockSchedule));
+  mock.method(CourseOffering, 'findById', () => query(mockOffering));
+
+  const fullResult = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST', body: { action: 'approve', replacementSlotId: FULL_SLOT },
+  });
+  assert.equal(fullResult.status, 409);
+  assert.match(fullResult.body.error.message, /no remaining seats/i);
+
+  const clashResult = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST', body: { action: 'approve', replacementSlotId: CLASH_SLOT },
+  });
+  assert.equal(clashResult.status, 409);
+  assert.match(clashResult.body.error.message, /clash/i);
+});
+
+test('FR48 rejects decisions on non-pending requests with 409', async () => {
+  const mockDoc = {
+    _id: REQUEST,
+    student: { _id: STUDENT, advisor: { _id: ADVISOR } },
+    status: 'Approved',
+  };
+  mock.method(AdvisingSlotChangeRequest, 'findById', () => query(mockDoc));
+  const result = await withApi('ADVISOR', `/slot-change-requests/${REQUEST}/decision`, {
+    method: 'POST', body: { action: 'reject' },
+  });
+  assert.equal(result.status, 409);
 });
 
 test('slot request schema records a snapshot and status vocabulary without writing schedules', () => {
