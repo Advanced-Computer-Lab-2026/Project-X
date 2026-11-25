@@ -1,3 +1,4 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useId, useState, useMemo } from 'react';
 import { Plus, Trash2, X, Clock, MapPin, Users, Calendar, AlertCircle } from 'lucide-react';
 import { updateOfferingSlots } from './api.js';
@@ -158,8 +159,8 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '980px', width: '96%' }}>
+    <WorkspacePage title="SlotManager" label="Course offerings" onBack={onClose}>
+      <div className="page-form offering-form">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -262,7 +263,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Users size={15} /> Total Offering Capacity:
             </label>
-            <input
+            <input aria-label="Total Offering Capacity:"
               type="number"
               min="1"
               value={capacity}
@@ -499,6 +500,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
           </div>
         </form>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }

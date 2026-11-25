@@ -51,6 +51,9 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
         </div>
         {schedule.description && <p className="schedule-help schedule-description">{schedule.description}</p>}
         {schedule.assignedCount > 0 && <p className="schedule-help">This standard schedule has assigned students. Editing it updates future assignments; already processed student schedules keep their saved snapshot until reassigned.</p>}
+        <div className="schedule-step"><div className="schedule-step-title"><h4>Weekly calendar</h4></div>
+          {calendar.length > 0 ? <WeeklyCalendar slots={calendar}/> : <p className="schedule-help">No selected timetable slots are available to display.</p>}
+        </div>
         <div className="schedule-step">
           <div className="schedule-step-title"><h4>Courses and time slots</h4><span className="member-count">{entries.length} COURSES</span></div>
           {!entries.length && <p className="schedule-help">No courses have been added to this schedule.</p>}
@@ -63,9 +66,7 @@ export default function ScheduleTemplateDetails({ templateId, onBack, onEdit }) 
             </table></div>}
           </div>)}
         </div>
-        <div className="schedule-step"><div className="schedule-step-title"><h4>Weekly calendar</h4></div>
-          {calendar.length > 0 ? <WeeklyCalendar slots={calendar}/> : <p className="schedule-help">No selected timetable slots are available to display.</p>}
-        </div>
+
       </>}
     </div>
   </section>;
