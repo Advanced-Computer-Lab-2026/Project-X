@@ -1,3 +1,4 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useMemo, useState } from 'react';
 import { X, Copy, AlertCircle, AlertTriangle, CheckCircle, Info, ChevronDown } from 'lucide-react';
 import { duplicateTermOfferings } from './api.js';
@@ -70,8 +71,8 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !loading && onClose()}>
-      <div className="modal" style={{ maxWidth: '640px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-labelledby="duplicate-offerings-title">
+    <WorkspacePage title="DuplicateOfferings" label="Course offerings" onBack={onClose}>
+      <div className="page-form offering-form" aria-labelledby="duplicate-offerings-title">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close" disabled={loading}>
           <X size={17} />
         </button>
@@ -154,7 +155,7 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
           )}
         </div>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }
 
