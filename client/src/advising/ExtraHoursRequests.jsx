@@ -16,6 +16,7 @@ import {
 import { getExtraHoursRequests, decideExtraHoursRequest, getAdvisingStudentFilters } from './api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { dateLabel, timeLabel } from './format.js';
+import { ExtraHoursHistory } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
 
 export function ExtraHoursRequests({ onOpenStudent }) {
@@ -440,6 +441,9 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   )}
                 </div>
               )}
+
+              {/* Req 95: status events, decision and payment attempts (403 is shown by the history panel) */}
+              <ExtraHoursHistory key={selectedRequest._id} requestId={selectedRequest._id} staff collapsible />
             </div>
           </div>
         </div>

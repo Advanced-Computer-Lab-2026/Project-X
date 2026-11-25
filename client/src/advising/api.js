@@ -41,6 +41,21 @@ export const decideExtraHoursRequest = (requestId, decisionData) => request(`/ex
 export const getMyExtraHoursRequests = (params = {}, signal) => request('/me/extra-hours-requests', { params, signal });
 export const getMyExtraHoursRequestById = (requestId, signal) => request(`/me/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
 
+// Req 90-95: settling an approved extra-hours request (student routes use the signed-in student's token).
+const settlePath = (requestId, suffix = '') => `/me/extra-hours-requests/${encodeURIComponent(requestId)}${suffix}`;
+export const getExtraHoursSettlement = (requestId, signal) => request(settlePath(requestId, '/settlement'), { signal });
+export const saveExtraHoursSettlementChoice = (requestId, option) => request(settlePath(requestId, '/settlement-choice'), { method: 'PUT', body: { option } });
+export const payExtraHoursWithWallet = (requestId) => request(settlePath(requestId, '/pay/wallet'), { method: 'POST', body: {} });
+export const startExtraHoursGatewayPayment = (requestId) => request(settlePath(requestId, '/pay/gateway'), { method: 'POST', body: {} });
+export const retryExtraHoursGatewayPayment = (requestId) => request(settlePath(requestId, '/pay/gateway/retry'), { method: 'POST', body: {} });
+// `search` is the raw query string the payment provider appended to the return URL ("?id=1&success=true&hmac=..."), forwarded unmodified.
+export const getExtraHoursGatewayResult = (requestId, attemptId, search = '', signal) => apiRequest(`/advising-students${settlePath(requestId, `/pay/gateway/${encodeURIComponent(attemptId)}/result`)}${search}`, { signal });
+export const cancelExtraHoursGatewayPayment = (requestId, attemptId) => request(settlePath(requestId, `/pay/gateway/${encodeURIComponent(attemptId)}/cancel`), { method: 'POST', body: {} });
+export const confirmExtraHoursDeferral = (requestId) => request(settlePath(requestId, '/defer/confirm'), { method: 'POST', body: {} });
+export const getExtraHoursReceipt = (requestId, signal) => request(settlePath(requestId, '/receipt'), { signal });
+export const getMyExtraHoursHistory = (requestId, signal) => request(settlePath(requestId, '/history'), { signal });
+export const getExtraHoursHistoryStaff = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/history`, { signal });
+
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',

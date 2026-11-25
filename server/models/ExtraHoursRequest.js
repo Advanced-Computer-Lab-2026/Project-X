@@ -24,6 +24,18 @@ const eligibilityChecksSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Reqs 90-96: append-only history of everything that happened to a request (never edited, never removed).
+const statusHistoryItemSchema = new mongoose.Schema(
+  {
+    status: { type: String, required: true, trim: true },
+    at: { type: Date, default: Date.now },
+    actorId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    actorRole: { type: String, trim: true, default: '' },
+    note: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
 const extraHoursRequestSchema = new mongoose.Schema(
   {
     student: {
@@ -118,13 +130,17 @@ const extraHoursRequestSchema = new mongoose.Schema(
     },
     settlementStatus: {
       type: String,
-      enum: ['Unsettled', 'Pending', 'Deferred', 'Settled'],
+      enum: ['Unsettled', 'Pending', 'Deferred', 'Settled', 'Failed', 'Cancelled', 'Refunded'],
       default: 'Unsettled',
       index: true,
     },
     settledAt: {
       type: Date,
       default: null,
+    },
+    statusHistory: {
+      type: [statusHistoryItemSchema],
+      default: [],
     },
   },
   {
