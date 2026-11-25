@@ -7,6 +7,8 @@ import Course from '../models/Course.js';
 import { isProbation, calculateAllowance, normalizeCode } from '../services/advisingAllowance.js';
 import { SchedulingError, requireRule } from '../services/schedulingRules.js';
 import { getExtraHoursDisplayStatus, historyEntry } from '../services/extraHoursStatus.js';
+import { inTransaction } from '../services/advisingSlots.js';
+import { notifyExtraHoursDecision } from '../services/extraHoursNotifications.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -345,58 +347,59 @@ export async function decideExtraHoursRequest(req, res, next) {
       );
     }
 
-    const request = await ExtraHoursRequest.findById(requestId);
-    if (!request) {
+    const result = await inTransaction(async (session) => {
+      const request = await ExtraHoursRequest.findById(requestId).session(session);
+      if (!request) return { failure: 'NOT_FOUND' };
+      if (request.coordinatorDecision !== 'Pending') return { failure: 'ALREADY_DECIDED', decision: request.coordinatorDecision };
+
+      request.coordinatorDecision = decision;
+      request.responseNote = responseNote ? String(responseNote).trim() : '';
+      request.coordinator = req.user.id;
+      request.decidedAt = new Date();
+      request.statusHistory = [...(request.statusHistory || []), historyEntry(decision, { actorId: req.user.id, actorRole: req.user.role, note: request.responseNote, at: request.decidedAt })];
+
+      if (decision === 'Approved') {
+        // Re-confirm eligibility rules and itemized cost inside the same transaction as the decision.
+        const student = await Student.findById(request.student).session(session);
+        const records = await CourseRecord.find({ student: request.student }).session(session).lean();
+        const rechecked = calculateExtraHoursCostAndEligibility(
+          student,
+          request.courses,
+          request.graduatingWithinOneYear,
+          records
+        );
+
+        request.itemizedCost = rechecked.itemizedCost;
+        request.totalCost = rechecked.totalCost;
+        request.eligibilityChecks = rechecked.eligibilityChecks;
+        request.settlementStatus = 'Unsettled';
+        await Student.findByIdAndUpdate(request.student, {
+          workflowStatus: 'Awaiting Payment Choice',
+          pendingRequestType: 'None',
+        }, { session });
+      } else {
+        await Student.findByIdAndUpdate(request.student, { pendingRequestType: 'None' }, { session });
+      }
+
+      await request.save({ session });
+      await notifyExtraHoursDecision({ request, decision, actorId: req.user.id, actorRole: req.user.role, session });
+      return { requestId: request._id };
+    });
+
+    if (result.failure === 'NOT_FOUND') {
       return fail(res, 404, 'REQUEST_NOT_FOUND', 'Extra-hours request not found.', 'Check the request ID.');
     }
-    if (request.coordinatorDecision !== 'Pending') {
+    if (result.failure === 'ALREADY_DECIDED') {
       return fail(
         res,
         409,
         'ALREADY_DECIDED',
-        `This request has already been ${request.coordinatorDecision.toLowerCase()}.`,
+        `This request has already been ${result.decision.toLowerCase()}.`,
         'Decisions can only be made on Pending requests.'
       );
     }
 
-    request.coordinatorDecision = decision;
-    request.responseNote = responseNote ? String(responseNote).trim() : '';
-    request.coordinator = req.user.id;
-    request.decidedAt = new Date();
-    request.statusHistory = [...(request.statusHistory || []), historyEntry(decision, { actorId: req.user.id, actorRole: req.user.role, note: request.responseNote, at: request.decidedAt })];
-
-    if (decision === 'Approved') {
-      // Re-confirm eligibility rules and itemized cost
-      const student = await Student.findById(request.student);
-      const records = await CourseRecord.find({ student: request.student }).lean();
-      const rechecked = calculateExtraHoursCostAndEligibility(
-        student,
-        request.courses,
-        request.graduatingWithinOneYear,
-        records
-      );
-
-      request.itemizedCost = rechecked.itemizedCost;
-      request.totalCost = rechecked.totalCost;
-      request.eligibilityChecks = rechecked.eligibilityChecks;
-
-      // Approval makes the request available for student settlement.
-      // Approval alone does NOT activate the extra hours or add courses to usable schedule.
-      request.settlementStatus = 'Unsettled';
-
-      await Student.findByIdAndUpdate(request.student, {
-        workflowStatus: 'Awaiting Payment Choice',
-        pendingRequestType: 'None',
-      });
-    } else {
-      await Student.findByIdAndUpdate(request.student, {
-        pendingRequestType: 'None',
-      });
-    }
-
-    await request.save();
-
-    const populated = await ExtraHoursRequest.findById(request._id)
+    const populated = await ExtraHoursRequest.findById(result.requestId)
       .populate('student', 'studentId fullName email major semester gpa standing advisor')
       .populate('advisor', 'fullName email')
       .populate('coordinator', 'fullName email')

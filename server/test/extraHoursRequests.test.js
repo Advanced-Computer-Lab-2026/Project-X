@@ -12,6 +12,8 @@ import User from '../models/User.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import { getApprovedExtraHours } from '../services/advisingAllowance.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
 const STUDENT_1 = id(1);
@@ -100,6 +102,25 @@ const termDoc = {
 afterEach(() => {
   mock.restoreAll();
 });
+
+function installNotificationTransactionMocks(captured) {
+  const session = { testSession: true };
+  mock.method(mongoose, 'startSession', async () => ({
+    withTransaction: async (work) => work(session),
+    endSession: async () => {},
+  }));
+  mock.method(Student, 'findOne', () => query({ _id: STUDENT_1 }));
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event]) => [{ ...event, _id: new mongoose.Types.ObjectId() }]);
+  mock.method(ActivityEvent, 'updateOne', async (filter, update, options) => {
+    captured.events.push({ filter, update, options });
+    return { matchedCount: 1 };
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (filter, update, options) => {
+    captured.notifications.push({ filter, values: update.$setOnInsert, options });
+    return update.$setOnInsert;
+  });
+}
 
 async function withApi(userObj, path, { method = 'GET', body, setup = () => {} } = {}) {
   const oldSecret = process.env.JWT_SECRET;
@@ -469,6 +490,7 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
     save: async () => mockReq,
   };
 
+  const captured = { events: [], notifications: [] };
   const res = await withApi(coordUser, `/extra-hours-requests/${REQUEST_1}/decision`, {
     method: 'POST',
     body: {
@@ -476,6 +498,7 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
       responseNote: 'Course prerequisites not completed in previous term.',
     },
     setup: () => {
+      installNotificationTransactionMocks(captured);
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
       mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
@@ -484,6 +507,14 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
   assert.equal(res.status, 200);
   assert.equal(mockReq.coordinatorDecision, 'Rejected');
   assert.equal(mockReq.responseNote, 'Course prerequisites not completed in previous term.');
+  assert.equal(captured.notifications.length, 1);
+  assert.equal(captured.notifications[0].values.recipientId, STUDENT_1);
+  assert.equal(captured.notifications[0].values.type, 'EXTRA_HOURS_REJECTED');
+  assert.equal(captured.notifications[0].values.recipientModel, 'Student');
+  assert.equal(captured.notifications[0].values.relatedEntityId, REQUEST_1);
+  assert.match(captured.notifications[0].values.message, /rejected/i);
+  assert.doesNotMatch(captured.notifications[0].values.message, /Course prerequisites/);
+  assert.match(captured.notifications[0].values.sourceEventId.toString(), /./);
 });
 
 test('Req 87: Coordinator approves an extra-hours request; approval alone does NOT activate extra hours', async () => {
@@ -499,6 +530,7 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
     save: async () => mockReq,
   };
 
+  const captured = { events: [], notifications: [] };
   const res = await withApi(coordUser, `/extra-hours-requests/${REQUEST_1}/decision`, {
     method: 'POST',
     body: {
@@ -506,6 +538,7 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
       responseNote: 'Approved for registration. Student may proceed to settlement.',
     },
     setup: () => {
+      installNotificationTransactionMocks(captured);
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
       mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(CourseRecord, 'find', () => query([]));
@@ -516,6 +549,14 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
   assert.equal(res.status, 200);
   assert.equal(mockReq.coordinatorDecision, 'Approved');
   assert.equal(mockReq.settlementStatus, 'Unsettled'); // Awaiting student settlement
+  assert.equal(captured.notifications.length, 1);
+  assert.equal(captured.notifications[0].values.recipientId, STUDENT_1);
+  assert.equal(captured.notifications[0].values.type, 'EXTRA_HOURS_APPROVED');
+  assert.equal(captured.notifications[0].values.recipientModel, 'Student');
+  assert.equal(captured.notifications[0].values.relatedEntityId, REQUEST_1);
+  assert.match(captured.notifications[0].values.message, /choose how to settle/i);
+  assert.doesNotMatch(captured.notifications[0].values.message, /paid|payment confirmed/i);
+  assert.equal(captured.events.length, 1);
 
   // Verify: getApprovedExtraHours does NOT count Unsettled approved requests!
   mock.method(ExtraHoursRequest, 'find', (q) => {

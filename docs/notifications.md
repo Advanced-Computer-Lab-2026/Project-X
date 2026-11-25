@@ -104,6 +104,34 @@ graduation-plan decisions, and exit-exam decisions. Email delivery and real-time
 push are separate. An empty inbox is valid until an owning module creates
 notifications.
 
+FR-117 Stage 2 adds in-app notifications to the owning Advising Student for an
+extra-hours request approval or rejection, a confirmed wallet or gateway payment,
+and a confirmed deferral to the next tuition installment. Approval says the
+student may choose a settlement method; it is not described as payment or
+activation. Rejection messages do not copy the Coordinator's response note.
+Payment notices are emitted only after persisted confirmation. A gateway payment
+received while activation is pending is described as received and pending review;
+a payment that could not be applied is directed to Student Affairs. Deferrals
+identify the installment and are not called payments. Pending gateway attempts,
+failed payments, settlement-choice selection, and unverified redirects do not
+send success notices.
+
+The decision controller and settlement service use the FR-117 extra-hours
+notification adapter, which calls the existing `notifyStudentWorkflowTransition`
+helper inside the same MongoDB transaction as the decision or settlement
+transition. The helper rechecks that the recipient is an active Advising Student
+and stores a recipient-specific ActivityEvent and Notification. Decision
+idempotency is based on request ID and decision; payment and deferral idempotency
+is based on the persisted settlement ID. Repeated callbacks therefore reuse the
+same event and inbox notification. No email or frontend changes are part of this
+stage.
+
+Offline regressions cover decision notification recipients and content,
+settlement message selection, inactive-recipient skipping, and repeated-event
+deduplication. They do not exercise real MongoDB transaction rollback or live
+payment-provider callbacks; those require separately approved integration
+verification.
+
 ## Verification
 
 From `server`: `node --test test/notifications.test.js`.
