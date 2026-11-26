@@ -94,15 +94,9 @@ allowing a completed swap event to notify both participants. Student-facing
 messages contain only the action and, for slot-change decisions, the course
 code; optional preference/response notes are not copied into notifications.
 
-This Stage 1 covers only group swaps, advising schedule review/processing/
-reopening, and slot-change decisions. Extra-hours, financial, graduation-plan,
-and exit-exam notifications remain dependent on their owning workflows.
-
-Remaining FR-117 event generation belongs to the owning finance and graduation
-modules, including extra-hours decisions, payment/deferred-charge/refund events,
-graduation-plan decisions, and exit-exam decisions. Email delivery and real-time
-push are separate. An empty inbox is valid until an owning module creates
-notifications.
+Stage 1 originally added group-swap, advising schedule review/processing/
+reopening, and slot-change decision notices. It did not change the notification
+contracts described below for later workflow stages.
 
 FR-117 Stage 2 adds in-app notifications to the owning Advising Student for an
 extra-hours request approval or rejection, a confirmed wallet or gateway payment,
@@ -131,6 +125,48 @@ settlement message selection, inactive-recipient skipping, and repeated-event
 deduplication. They do not exercise real MongoDB transaction rollback or live
 payment-provider callbacks; those require separately approved integration
 verification.
+
+## FR-117 Stage 3: formal graduation and exit-exam decisions
+
+The dedicated graduation-plan and exit-exam workflows are the authoritative
+sources for these formal decision notices. An Advising Student receives an
+in-app notification only after their own persisted graduation plan changes from
+Submitted to Accepted or to a private Draft after rejection, or their own
+`ExitExamRequest` changes from Pending to Approved or Rejected. The recipient is
+the student ID stored on that plan or request; the common student transition
+helper rechecks that the account is an active Advising Student. Missing,
+inactive, or non-Advising student identities are skipped as with other FR-117
+student workflow notices.
+
+Messages say that the plan or request was accepted, rejected, or returned for
+Advisor correction. They do not copy Coordinator notes, private Advisor notes,
+or internal validation evidence. No email is sent.
+
+Event identities are stable across retries: graduation decisions use the plan
+ID, `submissionVersion`, and decision; exit-exam decisions use the request ID
+and decision. A later resubmission increments the plan submission version and
+therefore produces a distinct event identity for its subsequent decision. The
+source event and student notification are written in the same MongoDB
+transaction as the decision. A notification write failure aborts the decision;
+transaction support is required and there is no non-transactional fallback.
+The existing ActivityEvent idempotency key and Notification unique key on
+`(sourceEventId, recipientModel, recipientId)` protect transaction retries and
+repeated requests from creating duplicate notices.
+
+These notices cover formal dedicated GraduationPlan and ExitExamRequest
+decisions. The generic `AdvisingRequest` workflow still accepts its separate
+`Graduation Plan` and `Exit Exam` request types, and existing records remain
+unlinked from dedicated records. Whether those generic legacy/intake decisions
+also need FR-117 notices remains a product decision; this stage does not change
+generic request behavior. FR-117 refund notifications still depend on the
+missing authoritative FR-102 refund/reversal workflow.
+
+Offline tests verify decision outcomes, recipient identity and type, event
+identity, retries, validation/concurrency behavior, and rollback when
+notification persistence fails. They do not exercise MongoDB transaction
+rollback or the installed unique indexes against a live database. Live database
+verification remains pending and must use an explicitly approved isolated test
+target; the shared application database is not used by these offline tests.
 
 ## Verification
 

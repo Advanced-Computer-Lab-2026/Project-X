@@ -2,6 +2,7 @@ import ExitExamRequest from '../models/ExitExamRequest.js';
 import GraduationPlan from '../models/GraduationPlan.js';
 import { loadExitExamEligibility } from './exitExamEligibility.js';
 import { normalizeCode } from './advisingAllowance.js';
+import { notifyStudentWorkflowTransition } from './studentWorkflowNotifications.js';
 import mongoose from 'mongoose';
 
 async function withDecisionTransaction(work) {
@@ -25,7 +26,8 @@ export async function reviewExitExam(request, { plans = GraduationPlan, evaluate
 }
 
 export async function decideExitExam({ requestId, coordinatorId, decision, responseNote }, {
-  requests = ExitExamRequest, plans = GraduationPlan, evaluate = loadExitExamEligibility, transact = withDecisionTransaction,
+  requests = ExitExamRequest, plans = GraduationPlan, evaluate = loadExitExamEligibility,
+  transact = withDecisionTransaction, notify = notifyStudentWorkflowTransition,
 } = {}) {
   if (!['Approved', 'Rejected'].includes(decision) || typeof responseNote !== 'string' || !responseNote.trim() || responseNote.trim().length > 2000) {
     return { status: 400, code: 'INVALID_DECISION', message: 'Choose a decision and enter a response note.', hint: 'Explain the approval or rejection using up to 2,000 characters.' };
@@ -45,24 +47,41 @@ export async function decideExitExam({ requestId, coordinatorId, decision, respo
   const persist = session => requests.findOneAndUpdate({ _id: requestId, status: 'Pending', updatedAt: request.updatedAt }, { $set: {
     status: decision, responseNote, decidedBy: coordinatorId, decidedAt: new Date(),
     decisionValidation: validation ? { status: 'ELIGIBLE', checkedAt: new Date(), planUpdatedAt: validation.planUpdatedAt, courseCode: request.courseCode } : null,
-  } }, { returnDocument: 'after', runValidators: true, ...(session ? { session } : {}) });
+  } }, { returnDocument: 'after', runValidators: true, session });
   try {
-    const updated = decision === 'Approved' ? await transact(async session => {
-      // Write-lock the exact checked draft and persist the decision in the SAME
-      // transaction. A read-only exists() check leaves a gap for concurrent edits.
-      // This increments only Mongoose's revision, not assignments or updatedAt.
-      const locked = await plans.updateOne({ _id: validation.planId, student: request.student,
-        createdBy: request.requestedBy, academicYear: request.academicYear,
-        status: 'Draft', updatedAt: validation.planUpdatedAt }, { $inc: { __v: 1 } }, { session, timestamps: false });
-      if (locked.matchedCount !== 1) throw conflict('PLAN_CHANGED', 'The linked draft changed during review.', 'Reload the request and check eligibility again.');
+    const updated = await transact(async session => {
+      if (decision === 'Approved') {
+        // Write-lock the exact checked draft and persist the decision in the SAME
+        // transaction. A read-only exists() check leaves a gap for concurrent edits.
+        // This increments only Mongoose's revision, not assignments or updatedAt.
+        const locked = await plans.updateOne({ _id: validation.planId, student: request.student,
+          createdBy: request.requestedBy, academicYear: request.academicYear,
+          status: 'Draft', updatedAt: validation.planUpdatedAt }, { $inc: { __v: 1 } }, { session, timestamps: false });
+        if (locked.matchedCount !== 1) throw conflict('PLAN_CHANGED', 'The linked draft changed during review.', 'Reload the request and check eligibility again.');
+      }
       const saved = await persist(session);
       if (!saved) throw conflict('REQUEST_CHANGED', 'Another decision was recorded while you were reviewing.', 'Reload the request to see the current decision.');
+
+      const action = decision.toUpperCase();
+      await notify({
+        studentId: saved.student || request.student,
+        studentType: 'Advising',
+        actorId: coordinatorId,
+        actorRole: 'COORDINATOR',
+        eventAction: `EXIT_EXAM_${action}`,
+        eventKey: `exit-exam:${requestId}:decision:${action}`,
+        notificationType: `EXIT_EXAM_${action}`,
+        title: decision === 'Approved' ? 'Exit-exam request approved' : 'Exit-exam request rejected',
+        message: decision === 'Approved'
+          ? 'Your exit-exam request was approved by the Coordinator.'
+          : 'Your exit-exam request was rejected by the Coordinator. Review your Advisor’s guidance for next steps.',
+        relatedEntityId: saved._id || requestId,
+        details: { requestId: String(requestId), decision },
+        session,
+      });
       return saved;
-    }) : await persist(); // Rejection changes one document and needs no draft access.
-    if (updated) return { request: updated };
-    const latest = await requests.findById(requestId).lean();
-    if (sameDecision(latest, coordinatorId, decision, responseNote)) return { request: latest };
-    return { status: 409, code: 'REQUEST_CHANGED', message: 'Another decision was recorded while you were reviewing.', hint: 'Reload the request to see the current decision.' };
+    });
+    return { request: updated };
   } catch (error) {
     if (error.decisionConflict) {
       // The transaction has aborted before this read. Identical racing retries
