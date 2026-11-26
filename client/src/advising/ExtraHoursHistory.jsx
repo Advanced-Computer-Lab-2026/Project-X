@@ -18,7 +18,7 @@ export const fullDateTime = (value) => {
 };
 export const money = (amount, currency = 'EGP') => (typeof amount === 'number' ? `${currency} ${amount.toLocaleString()}` : '—');
 
-const statusTone = (status) => (status === 'Paid' ? 'green' : ['Refunded', 'Cancelled', 'Failed'].includes(status) ? 'gray' : 'gold');
+const statusTone = (status) => (status === 'Paid' ? 'green' : ['Refunded', 'Cancelled', 'Failed', 'Withdrawn'].includes(status) ? 'gray' : 'gold');
 
 // Status pill; the status is always written out so it is not conveyed by colour alone.
 export function DisplayStatusPill({ status }) {
@@ -74,7 +74,7 @@ export function ExtraHoursHistory({ requestId, staff = false, collapsible = fals
             <div><small>CURRENT STATUS</small><DisplayStatusPill status={data.displayStatus} />{!data.displayStatus && <span className="table-muted">Not yet open for settlement</span>}</div>
             <div>
               <small>COORDINATOR DECISION</small>
-              <span className={`extra-hours-badge badge-${String(decision?.value || 'pending').toLowerCase()}`}>{decision?.value || 'Pending'}</span>
+              <span className={`extra-hours-badge badge-${String(decision?.value || 'pending').toLowerCase()}`}>{data.displayStatus === 'Withdrawn' ? 'Not reviewed — request withdrawn' : decision?.value || 'Pending'}</span>
               {decision?.decidedAt && <span className="table-muted"> {fullDateTime(decision.decidedAt)}{decision.coordinator?.fullName ? ` · ${decision.coordinator.fullName}` : ''}</span>}
               {decision?.note && <p className="eh-note">“{decision.note}”</p>}
             </div>
