@@ -24,6 +24,8 @@ export const HISTORY_EVENTS = Object.freeze({
   PAYMENT_RECEIVED_ACTIVATION_PENDING: 'Payment Received - Activation Pending',
   DEFERRED: 'Deferred to Next Installment',
   FAILED: 'Failed',
+  REVERSAL_REQUESTED: 'Reversal Requested',
+  REVERSAL_REJECTED: 'Reversal Request Rejected',
   CANCELLED: 'Cancelled',
   REFUNDED: 'Refunded',
 });

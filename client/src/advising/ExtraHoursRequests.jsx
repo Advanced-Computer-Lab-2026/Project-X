@@ -133,7 +133,6 @@ export function ExtraHoursRequests({ onOpenStudent }) {
     <div className="directory-panel extra-hours-panel">
       <div className="advisor-panel-head">
         <div>
-          <div className="eyebrow">EXTRA CREDIT HOURS · FR83–88</div>
           <h3>Extra-hours requests</h3>
           <p>Review advisor-submitted extra credit hour requests with itemized costs and eligibility verification.</p>
         </div>

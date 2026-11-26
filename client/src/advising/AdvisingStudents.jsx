@@ -109,7 +109,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
             {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <>
               <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'graduation-plans'} className={`subtle-button${activeWorkspaceTab === 'graduation-plans' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('graduation-plans')}>Submitted graduation plans</button>
               <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
-              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Course removal requests</button>
               <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
             </>}
             {['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
@@ -187,9 +187,9 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
             <div className="empty-state" role="status"><LoaderCircle size={22}/><b>Loading advising students</b><span>Fetching the latest records.</span></div>
           ) : (
             <>
-              <table className="student-table" aria-busy={loading}>
+              <table className="student-table advising-students-table" aria-label="Advising students" aria-busy={loading}>
                 <thead>
-                  <tr><th>STUDENT</th><th>STUDENT ID</th><th>MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>ADVISING REASON</th><th>WORKFLOW STATUS</th><th>LAST UPDATE</th><th><span className="sr-only">Open advising details</span></th></tr>
+                  <tr><th scope="col">STUDENT</th><th scope="col">STUDENT ID</th><th scope="col">MAJOR · SEM.</th><th scope="col">ASSIGNED ADVISOR</th><th scope="col">ADVISING REASON</th><th scope="col">WORKFLOW STATUS</th><th scope="col">LAST UPDATE</th><th scope="col">DETAILS</th></tr>
                 </thead>
                 <tbody>
                   {students.map((student) => (

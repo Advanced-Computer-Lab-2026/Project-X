@@ -214,6 +214,11 @@ test('Reqs 98-102: Advisors and Students are forbidden (403) from financial reco
       headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}` },
     });
     assert.equal(resStud.status, 403);
+    for (const [userId, role] of [[ADVISOR_1, 'ADVISOR'], [STUDENT_1, 'ADVISING_STUDENT']]) {
+      const res = await fetch(`${base}/extra-hours-financial-records/export`, { headers: { Authorization: `Bearer ${tokenFor(userId, role)}` } });
+      assert.equal(res.status, 403);
+    }
+    assert.equal((await fetch(`${base}/extra-hours-financial-records/export`)).status, 401);
   });
 });
 
@@ -287,6 +292,33 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
     const bodyDate = await resDate.json();
     assert.equal(bodyDate.data.count, 1);
     assert.equal(bodyDate.data.records[0].id, SETTLE_DEFERRED);
+
+    // FR127 reuses the same search/filter semantics for both authorized roles.
+    for (const [userId, role, queryString, references] of [
+      [ADMIN, 'ADMINISTRATOR', '', ['WAL-2026-AABBCCDD', 'DEF-2026-11223344']],
+      [COORDINATOR, 'COORDINATOR', '?q=DEF-2026-11223344', ['DEF-2026-11223344']],
+      [ADMIN, 'ADMINISTRATOR', '?dateFrom=2026-11-15&dateTo=2026-11-17&method=NEXT_INSTALLMENT&status=OUTSTANDING', ['DEF-2026-11223344']],
+    ]) {
+      const exported = await fetch(`${base}/extra-hours-financial-records/export${queryString}`, { headers: { Authorization: `Bearer ${tokenFor(userId, role)}` } });
+      assert.equal(exported.status, 200); assert.match(exported.headers.get('content-type'), /text\/csv/);
+      assert.match(exported.headers.get('content-disposition'), /attachment;.*\.csv/); assert.equal(exported.headers.get('cache-control'), 'no-store');
+      const csv = await exported.text(); assert.equal(csv.trim().split('\r\n').length, references.length + 1);
+      for (const reference of references) assert.ok(csv.includes(reference));
+      if (references.length === 1) assert.ok(!csv.includes('WAL-2026-AABBCCDD'));
+    }
+    const invalid = await fetch(`${base}/extra-hours-financial-records/export?method=BAD`, { headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` } });
+    assert.equal(invalid.status, 400); assert.ok((await invalid.json()).error.hint);
+  });
+});
+
+test('FR127 export failures return safe actionable JSON, not a broken CSV download', async () => {
+  setupAuthMocks();
+  mock.method(ExtraHoursSettlement, 'find', () => { throw Error('PRIVATE_DATABASE_DETAILS'); });
+  await withServer(async base => {
+    const response = await fetch(`${base}/extra-hours-financial-records/export`, { headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` } });
+    assert.equal(response.status, 500); const body = await response.json();
+    assert.equal(body.error.code, 'FINANCIAL_EXPORT_FAILED'); assert.ok(body.error.hint);
+    assert.ok(!JSON.stringify(body).includes('PRIVATE_DATABASE_DETAILS'));
   });
 });
 
@@ -486,5 +518,193 @@ test('Req 102 (Processed Schedule Guard): Blocks reversal with 409 if student sc
     assert.equal(res.status, 409);
     const body = await res.json();
     assert.equal(body.error.code, 'SCHEDULE_NOT_DRAFT');
+  });
+});
+
+test('Req 102 (Session Propagation & Rollback): Wallet refund shares outer transaction session and rolls back on failure after wallet credit', async () => {
+  setupAuthMocks();
+
+  let startSessionCount = 0;
+  let aborted = false;
+  const sharedSession = { id: 'outer-tx-session' };
+  const fakeSession = {
+    withTransaction: async (fn) => {
+      try {
+        return await fn(sharedSession);
+      } catch (err) {
+        aborted = true;
+        throw err;
+      }
+    },
+    endSession: async () => {},
+  };
+  // Note: advisingSlots.inTransaction passes `session` into the work callback only if withTransaction passes it,
+  // or uses fakeSession directly; mock mongoose.startSession to return fakeSession and verify session identity.
+  mock.method(mongoose, 'startSession', async () => {
+    startSessionCount += 1;
+    return fakeSession;
+  });
+
+  const settlementState = { ...makePaidSettlement(), request: REQ_PAID, student: STUDENT_1, academicTerm: TERM };
+  const requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
+  const seenSessions = [];
+
+  mock.method(ExtraHoursSettlement, 'findById', () => query(settlementState));
+  mock.method(ExtraHoursRequest, 'findById', () => query(requestState));
+  mock.method(ExtraHoursSettlement, 'findOneAndUpdate', (_f, _u, opts) => {
+    seenSessions.push(['ExtraHoursSettlement.findOneAndUpdate', opts?.session]);
+    return query({ ...settlementState, status: 'REFUNDED' });
+  });
+  mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(ExtraHoursRequest, 'updateOne', (_f, _u, opts) => {
+    seenSessions.push(['ExtraHoursRequest.updateOne', opts?.session]);
+    return query({ matchedCount: 1 });
+  });
+  mock.method(ExtraHoursRequest, 'countDocuments', () => query(0));
+  mock.method(Student, 'updateOne', (_f, _u, opts) => {
+    seenSessions.push(['Student.updateOne', opts?.session]);
+    return query({ matchedCount: 1 });
+  });
+
+  // Verify postWalletTransaction receives and propagates the outer session instead of opening a second one
+  mock.method(WalletTransaction, 'findOne', () => {
+    const q = {
+      session(s) {
+        seenSessions.push(['WalletTransaction.findOne', s]);
+        return q;
+      },
+      lean: () => q,
+      then: (resolve, reject) => Promise.resolve(null).then(resolve, reject),
+    };
+    return q;
+  });
+  mock.method(Wallet, 'updateOne', (_f, _u, opts) => {
+    seenSessions.push(['Wallet.updateOne', opts?.session]);
+    return query({ matchedCount: 1 });
+  });
+  mock.method(Wallet, 'findOneAndUpdate', (_f, _u, opts) => {
+    seenSessions.push(['Wallet.findOneAndUpdate', opts?.session]);
+    return query({ student: STUDENT_1, balance: 3500 });
+  });
+  mock.method(WalletTransaction, 'create', async (docs, opts) => {
+    seenSessions.push(['WalletTransaction.create', opts?.session]);
+    return [{ _id: id(951), ...docs[0] }];
+  });
+
+  // Simulate a failure AFTER wallet credit (when linking refundWalletTransactionId on ExtraHoursSettlement)
+  mock.method(ExtraHoursSettlement, 'updateOne', () => {
+    throw new Error('Simulated DB failure after wallet credit');
+  });
+
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reverse`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Test rollback after wallet credit' }),
+    });
+    assert.equal(res.status, 500);
+  });
+
+  // Only ONE transaction session was opened (walletLedger joined the outer transaction)
+  assert.equal(startSessionCount, 1);
+  assert.equal(aborted, true);
+  assert.ok(seenSessions.length >= 6);
+  for (const [op, sess] of seenSessions) {
+    assert.ok(sess, `${op} must receive the outer transaction session`);
+  }
+});
+
+test('Financial-reversal request workflow: student submits, blocks duplicate, Coordinator rejects or approves, and filter works', async () => {
+  setupAuthMocks();
+  setupSessionMock();
+
+  let settlementState = {
+    ...makePaidSettlement(),
+    request: REQ_PAID,
+    student: STUDENT_1,
+    academicTerm: TERM,
+    reversalRequest: { status: 'NONE', reason: '', requestedAt: null, requestedBy: null, decidedAt: null, decidedBy: null, decisionNote: '' },
+  };
+  let requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
+
+  mock.method(ExtraHoursRequest, 'findOne', () => query(requestState));
+  mock.method(ExtraHoursSettlement, 'findOne', () => query(settlementState));
+  mock.method(ExtraHoursSettlement, 'findById', () => query({
+    ...settlementState,
+    request: { ...requestState, student: student1, academicTerm: termDoc },
+    student: student1,
+    academicTerm: termDoc,
+  }));
+  mock.method(ExtraHoursSettlement, 'find', (q) => {
+    const match = !q?.['reversalRequest.status'] || settlementState.reversalRequest.status === q['reversalRequest.status'];
+    return query(match ? [{ ...settlementState, request: requestState, student: student1, academicTerm: termDoc }] : []);
+  });
+  mock.method(ExtraHoursSettlement, 'findOneAndUpdate', (filter, update) => {
+    if (update?.$set?.reversalRequest) {
+      if (settlementState.reversalRequest.status === 'PENDING') return query(null);
+      settlementState = { ...settlementState, reversalRequest: update.$set.reversalRequest };
+      return query(settlementState);
+    }
+    if (filter?.['reversalRequest.status'] === 'PENDING' && settlementState.reversalRequest.status === 'PENDING') {
+      settlementState = {
+        ...settlementState,
+        reversalRequest: {
+          ...settlementState.reversalRequest,
+          status: update.$set['reversalRequest.status'],
+          decidedAt: update.$set['reversalRequest.decidedAt'],
+          decidedBy: update.$set['reversalRequest.decidedBy'],
+          decisionNote: update.$set['reversalRequest.decisionNote'],
+        },
+      };
+      return query(settlementState);
+    }
+    return query(null);
+  });
+  mock.method(ExtraHoursRequest, 'updateOne', (_f, update) => {
+    if (update?.$push?.statusHistory) requestState.statusHistory = [...requestState.statusHistory, update.$push.statusHistory];
+    return query({ matchedCount: 1 });
+  });
+
+  await withServer(async (base) => {
+    // 1. Student submits financial-reversal request
+    const resSub = await fetch(`${base}/me/extra-hours-requests/${REQ_PAID}/reversal-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Course clashed with mandatory lab' }),
+    });
+    assert.equal(resSub.status, 201);
+    const bodySub = await resSub.json();
+    assert.equal(bodySub.data.reversalRequested, true);
+    assert.equal(bodySub.data.record.reversalRequest.status, 'PENDING');
+    assert.equal(requestState.statusHistory.at(-1).status, 'Reversal Requested');
+
+    // 2. Duplicate pending submission is rejected with 409
+    const resDup = await fetch(`${base}/me/extra-hours-requests/${REQ_PAID}/reversal-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Second attempt' }),
+    });
+    assert.equal(resDup.status, 409);
+
+    // 3. Coordinator filters for pending reversal requests
+    const resList = await fetch(`${base}/extra-hours-financial-records?reversalStatus=PENDING`, {
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+    });
+    assert.equal(resList.status, 200);
+    const bodyList = await resList.json();
+    assert.equal(bodyList.data.count, 1);
+    assert.equal(bodyList.data.summary.pendingReversalCount, 1);
+
+    // 4. Coordinator rejects the reversal request (charge remains SUCCEEDED)
+    const resRej = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reject-reversal`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: 'Add/drop deadline has already closed' }),
+    });
+    assert.equal(resRej.status, 200);
+    const bodyRej = await resRej.json();
+    assert.equal(bodyRej.data.record.status, 'SUCCEEDED');
+    assert.equal(bodyRej.data.record.reversalRequest.status, 'REJECTED');
+    assert.equal(requestState.statusHistory.at(-1).status, 'Reversal Request Rejected');
   });
 });

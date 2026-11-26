@@ -27,3 +27,9 @@ You can use the following seed accounts to test the different roles in the appli
   * **Role:** Advising Student (Major: CS, Semester: 6, Standing: Good Academic Standing)
   * **Previous Record:** Failed `CSEN 301` (tests repeated course at EGP 1,000/hr)
 *(Alternative Students: `l.nabil@student.guc.edu.eg`, `omar.tarek@student.guc.edu.eg`, `k.samirt@student.guc.edu.eg`, `adam.hany@student.guc.edu.eg`, `ahmed.hany@student.guc.edu.eg`)*
+
+### Fake Card
+Card number: 4111 1111 1111 1111
+MM/YY: 01/39
+CVV: 123
+Cardholder name: anything, for example Test Student.

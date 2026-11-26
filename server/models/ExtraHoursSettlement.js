@@ -33,6 +33,9 @@ const extraHoursSettlementSchema = new mongoose.Schema({
   // Flags a payment that was taken but needs a person: ACTIVATION_PENDING (money received, hours could not be
   // activated yet) or DUPLICATE_PAYMENT (a second payment arrived for an already-settled request).
   anomaly: { type: String, enum: ['ACTIVATION_PENDING', 'DUPLICATE_PAYMENT', null], default: null },
+  // The student cancelled while the provider still reported the payment as PENDING. The attempt stays watchable: a late
+  // success is matched to the request by the webhook or by reconciling (see reconcileAttempt).
+  cancelledWhilePending: { type: Boolean, default: false },
   // = the request id while the record is SUCCEEDED/OUTSTANDING, absent otherwise. The unique sparse index below is
   // what guarantees a request can never be paid twice, or paid AND deferred.
   activeKey: { type: String, default: undefined },
@@ -41,11 +44,22 @@ const extraHoursSettlementSchema = new mongoose.Schema({
   reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   reversalReason: { type: String, trim: true, default: '' },
   refundWalletTransactionId: { type: String, trim: true, default: null },
+  // Student-submitted financial-reversal request lifecycle (pre-requisite hook for FR-120).
+  reversalRequest: {
+    status: { type: String, enum: ['NONE', 'PENDING', 'APPROVED', 'REJECTED'], default: 'NONE', index: true },
+    reason: { type: String, trim: true, default: '' },
+    requestedAt: { type: Date, default: null },
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
+    decidedAt: { type: Date, default: null },
+    decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    decisionNote: { type: String, trim: true, default: '' },
+  },
 }, { timestamps: true });
 
 extraHoursSettlementSchema.index({ reference: 1 }, { unique: true });
 extraHoursSettlementSchema.index({ request: 1, attempt: 1 }, { unique: true });
 extraHoursSettlementSchema.index({ status: 1, method: 1, createdAt: -1 });
+extraHoursSettlementSchema.index({ 'reversalRequest.status': 1, createdAt: -1 });
 extraHoursSettlementSchema.index({ activeKey: 1 }, { unique: true, partialFilterExpression: { activeKey: { $exists: true } } });
 
 export const ExtraHoursSettlement = mongoose.models.ExtraHoursSettlement || mongoose.model('ExtraHoursSettlement', extraHoursSettlementSchema);
