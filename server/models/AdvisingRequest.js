@@ -1,13 +1,21 @@
 import mongoose from 'mongoose';
 
-const REQUEST_TYPES = [
+export const REQUEST_TYPES = [
   'Mandatory Course Removal',
   'Extra Hours',
   'Exit Exam',
   'Graduation Plan',
 ];
 
-const REQUEST_STATUSES = ['Pending', 'Approved', 'Rejected', 'Withdrawn'];
+export const REQUEST_STATUSES = ['Pending', 'Approved', 'Rejected', 'Withdrawn'];
+
+export const MANDATORY_REMOVAL_REASON_CATEGORIES = [
+  'Incorrect Mandatory Designation (First Makeup Eligibility)',
+  'Incorrect Mandatory Designation (Second Makeup Eligibility)',
+  'Deferral (Completed > 157 Credit Hours)',
+  'Deferral (Restricted CS/Math/Physics Course Pair)',
+  'Other Academic Justification',
+];
 
 const plannedCourseSchema = new mongoose.Schema(
   {
@@ -34,15 +42,22 @@ const advisingRequestSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    requestedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true,
+    },
     academicTerm: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'AcademicTerm',
-      required: true,
+      default: null,
       index: true,
     },
     requestType: {
       type: String,
       enum: REQUEST_TYPES,
+      default: 'Mandatory Course Removal',
       required: true,
       index: true,
     },
@@ -78,10 +93,16 @@ const advisingRequestSchema = new mongoose.Schema(
       totalRemainingHours: { type: Number, min: 0, default: 0 },
       termsPlan: [plannedTermSchema],
     },
+    reasonCategory: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     reason: {
       type: String,
       required: true,
       trim: true,
+      maxlength: 2000,
     },
     status: {
       type: String,
@@ -113,7 +134,9 @@ const advisingRequestSchema = new mongoose.Schema(
   }
 );
 
-advisingRequestSchema.index({ student: 1, academicTerm: 1, requestType: 1, status: 1 });
+advisingRequestSchema.index({ student: 1, requestType: 1, status: 1 });
+advisingRequestSchema.index({ requestedBy: 1, status: 1 });
+advisingRequestSchema.index({ status: 1, createdAt: -1 });
 advisingRequestSchema.index({ academicTerm: 1, status: 1 });
 
 export const AdvisingRequest =

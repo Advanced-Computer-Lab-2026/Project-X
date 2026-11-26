@@ -20,9 +20,7 @@ import {
     withdrawMySlotChangeRequest,
 } from '../controllers/advisingSlotChangeController.js';
 import {
-    createMyAdvisingRequest,
-    getMyAdvisingRequests,
-    withdrawMyAdvisingRequest,
+    createMandatoryRemovalRequest,
     getAdvisingRequestsStaff,
     getAdvisingRequestByIdStaff,
     decideAdvisingRequestStaff,
@@ -65,9 +63,6 @@ router.get('/me/wallet', selfOnly, getMyWallet);
 router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));
 router.post('/me/slot-change-requests', advisingStudentOnly, ownRecord(createMySlotChangeRequest));
 router.post('/me/slot-change-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMySlotChangeRequest));
-router.get('/me/advising-requests', advisingStudentOnly, ownRecord(getMyAdvisingRequests));
-router.post('/me/advising-requests', advisingStudentOnly, ownRecord(createMyAdvisingRequest));
-router.post('/me/advising-requests/:requestId/withdraw', advisingStudentOnly, ownRecord(withdrawMyAdvisingRequest));
 // Req 88: Advising student views Coordinator-approved extra-hours requests
 router.get('/me/extra-hours-requests', advisingStudentOnly, getMyExtraHoursRequests);
 router.get('/me/extra-hours-requests/:requestId', advisingStudentOnly, getMyExtraHoursRequestById);
@@ -80,9 +75,11 @@ router.get('/extra-hours-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES
 router.post('/extra-hours-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideExtraHoursRequest);
 router.post('/extra-hours-requests/:requestId/withdraw', requireRoles(ROLES.ADVISOR), withdrawExtraHoursRequest);
 
+// Req 64-69: Mandatory-course removal workflow (Advisor submits; Coordinator reviews and decides)
+router.post('/advising-requests', requireRoles(ROLES.ADVISOR), createMandatoryRemovalRequest);
 router.get('/advising-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestsStaff);
 router.get('/advising-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestByIdStaff);
-router.post('/advising-requests/:requestId/decision', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), decideAdvisingRequestStaff);
+router.post('/advising-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideAdvisingRequestStaff);
 router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequests);
 router.get('/slot-change-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequestById);
 router.get('/slot-change-requests/:requestId/alternatives', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getSlotChangeAlternatives);

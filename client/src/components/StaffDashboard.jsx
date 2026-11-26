@@ -9,11 +9,11 @@ const configuration = {
   },
   COORDINATOR: {
     metrics: [['normalStudents', 'Normal students'], ['advisingStudents', 'Advising students'], ['unassignedAdvising', 'Active advising students without an advisor'], ['activeAdvisors', 'Active advisors']],
-    shortcuts: [['Advising', 'Advising students', GraduationCap], ['Scheduling', 'Standard schedules', BookOpen], ['Advisors', 'Advisor membership', UserRound]],
+    shortcuts: [['Advising', 'Advising students', GraduationCap], ['Advising', 'Course removal requests', ClipboardList, 'requests'], ['Scheduling', 'Standard schedules', BookOpen], ['Advisors', 'Advisor membership', UserRound]],
   },
   ADVISOR: {
-    metrics: [['assignedStudents', 'Assigned advising students'], ['activeAssigned', 'Active assigned students'], ['pendingSlots', 'Pending slot changes · all terms'], ['pendingExceptions', 'Pending exception requests · all terms']],
-    shortcuts: [['Advising', 'Advising students', GraduationCap], ['Advising', 'Slot-change requests', CalendarDays, 'slots'], ['Advising', 'Exception requests', ClipboardList, 'requests']],
+    metrics: [['assignedStudents', 'Assigned advising students'], ['activeAssigned', 'Active assigned students'], ['pendingSlots', 'Pending slot changes · all terms'], ['pendingExceptions', 'Pending removal requests · all terms']],
+    shortcuts: [['Advising', 'Advising students', GraduationCap], ['Advising', 'Slot-change requests', CalendarDays, 'slots'], ['Advising', 'Course removal requests', ClipboardList, 'requests']],
   },
 };
 
