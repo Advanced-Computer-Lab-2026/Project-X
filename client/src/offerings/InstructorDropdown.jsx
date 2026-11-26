@@ -18,9 +18,7 @@ export default function InstructorDropdown({ staff, value, onChange }) {
   }, [open]);
 
   return <div className="instructor-dropdown" ref={root} onBlur={event => {
-    // Clicking a <label> or non-focusable element fires blur with relatedTarget === null before click/change;
-    // outside clicks are already handled by the pointerdown listener above.
-    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); trigger.current?.focus(); }
   }}>
