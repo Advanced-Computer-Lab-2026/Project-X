@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import ExtraHoursSettlement from '../models/ExtraHoursSettlement.js';
 import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseRecord from '../models/CourseRecord.js';
@@ -432,6 +433,27 @@ export async function getMyExtraHoursRequests(req, res, next) {
       .sort({ createdAt: -1 })
       .lean();
 
+    const settledReqIds = requests
+      .filter((r) => ['Settled', 'Deferred', 'Refunded', 'Cancelled'].includes(r.settlementStatus))
+      .map((r) => r._id);
+
+    const reversalByRequestId = new Map();
+    if (settledReqIds.length > 0) {
+      const settlements = await ExtraHoursSettlement.find({
+        request: { $in: settledReqIds },
+        status: { $in: ['SUCCEEDED', 'OUTSTANDING', 'REFUNDED', 'CANCELLED'] },
+      })
+        .sort({ attempt: -1 })
+        .select('request status reversalRequest')
+        .lean();
+      for (const s of settlements) {
+        const key = String(s.request);
+        if (!reversalByRequestId.has(key)) {
+          reversalByRequestId.set(key, s.reversalRequest || { status: 'NONE' });
+        }
+      }
+    }
+
     // Map requests, ensuring approved requests provide full itemized breakdown
     const formatted = requests.map((reqDoc) => ({
       id: String(reqDoc._id),
@@ -449,6 +471,7 @@ export async function getMyExtraHoursRequests(req, res, next) {
       settlementStatus: reqDoc.settlementStatus,
       settledAt: reqDoc.settledAt,
       displayStatus: getExtraHoursDisplayStatus(reqDoc).displayStatus,
+      reversalRequest: reversalByRequestId.get(String(reqDoc._id)) || { status: 'NONE' },
       courses: (reqDoc.courses || []).map((c) => ({
         courseCode: c.courseCode,
         courseName: c.courseName,

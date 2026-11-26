@@ -20,6 +20,7 @@ import {
   getMandatoryCandidates,
   getAdvisingStudentFilters,
   getMyExtraHoursRequests,
+  requestExtraHoursReversal,
 } from './api.js';
 import { dateLabel } from './format.js';
 import { ExtraHoursSettlementModal, ExtraHoursReceiptModal } from './ExtraHoursSettlement.jsx';
@@ -46,10 +47,14 @@ export function StudentAdvisingRequests({ termId, schedule }) {
   const [activeModal, setActiveModal] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState(null);
-  // Req 90-95: which extra-hours dialog is open (settle / receipt / history).
+  // Req 90-95: which extra-hours dialog is open (settle / receipt / history / reversal request).
   const [settleRequest, setSettleRequest] = useState(null);
   const [receiptId, setReceiptId] = useState(null);
   const [historyId, setHistoryId] = useState(null);
+  const [reversalTarget, setReversalTarget] = useState(null);
+  const [reversalReason, setReversalReason] = useState('');
+  const [reversalSubmitting, setReversalSubmitting] = useState(false);
+  const [reversalError, setReversalError] = useState('');
 
   // Form states
   const [selectedCourse, setSelectedCourse] = useState('');
@@ -411,15 +416,116 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                       )}
                       {req.displayStatus === 'Paid' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View receipt</button>}
                       {req.displayStatus === 'Deferred to Next Installment' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View deferred-payment confirmation</button>}
+                      {['Paid', 'Deferred to Next Installment'].includes(req.displayStatus) && (
+                        req.reversalRequest?.status === 'PENDING' ? (
+                          <span className="workflow-label gold" title="Waiting for Coordinator review">
+                            <i />Reversal Requested (Pending)
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="subtle-button"
+                            style={{ color: 'var(--red)', borderColor: 'color-mix(in srgb, var(--red) 40%, var(--line))' }}
+                            onClick={() => {
+                              setReversalTarget(req);
+                              setReversalReason('');
+                              setReversalError('');
+                            }}
+                          >
+                            {req.displayStatus === 'Paid' ? 'Request Refund' : 'Request Cancellation'}
+                          </button>
+                        )
+                      )}
                       <button type="button" className="subtle-button" onClick={() => setHistoryId(req.id)}>History</button>
                     </div>
                   </div>
+                  {req.reversalRequest?.status === 'REJECTED' && req.reversalRequest?.decisionNote && (
+                    <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 4, background: 'var(--paper)', fontSize: 10, color: 'var(--muted)' }}>
+                      <b>Reversal request rejected:</b> &ldquo;{req.reversalRequest.decisionNote}&rdquo;
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           </div>
         )}
       </div>
+
+      {reversalTarget && (
+        <div className="extra-hours-modal-overlay" onClick={() => !reversalSubmitting && setReversalTarget(null)}>
+          <div className="extra-hours-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Request financial reversal">
+            <div className="extra-hours-modal-head">
+              <div>
+                <div className="eyebrow">FINANCIAL REVERSAL REQUEST</div>
+                <h3>{reversalTarget.displayStatus === 'Paid' ? 'Request Extra-Hours Refund' : 'Request Deferred-Charge Cancellation'}</h3>
+                <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 11 }}>
+                  {reversalTarget.displayStatus === 'Paid'
+                    ? `Requesting a refund of EGP ${reversalTarget.totalCost?.toLocaleString()} to your GUC Wallet.`
+                    : `Requesting cancellation of your EGP ${reversalTarget.totalCost?.toLocaleString()} deferred charge.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="extra-hours-modal-close"
+                onClick={() => setReversalTarget(null)}
+                disabled={reversalSubmitting}
+                aria-label="Close"
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!reversalReason.trim()) {
+                  setReversalError('Please explain why you are requesting this refund or cancellation.');
+                  return;
+                }
+                try {
+                  setReversalSubmitting(true);
+                  setReversalError('');
+                  await requestExtraHoursReversal(reversalTarget.id, reversalReason.trim());
+                  setReversalTarget(null);
+                  setReversalReason('');
+                  loadRequests();
+                } catch (err) {
+                  setReversalError(err.message || 'Could not submit reversal request.');
+                } finally {
+                  setReversalSubmitting(false);
+                }
+              }}
+            >
+              <div className="extra-hours-modal-body">
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, fontWeight: 600, color: 'var(--ink)' }}>
+                  Reason for Refund / Cancellation
+                  <textarea
+                    value={reversalReason}
+                    onChange={(e) => setReversalReason(e.target.value)}
+                    placeholder="Explain why you are cancelling this extra-hours request..."
+                    rows={4}
+                    required
+                    style={{ padding: 10, borderRadius: 4, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 11 }}
+                  />
+                </label>
+                {reversalError && (
+                  <div className="slot-change-error" role="alert" style={{ margin: 0 }}>
+                    <AlertCircle size={15} />
+                    <div><b>Unable to submit</b><span>{reversalError}</span></div>
+                  </div>
+                )}
+              </div>
+              <div className="extra-hours-modal-footer">
+                <button type="button" className="subtle-button" onClick={() => setReversalTarget(null)} disabled={reversalSubmitting}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary" disabled={reversalSubmitting}>
+                  {reversalSubmitting ? 'Submitting…' : 'Submit Reversal Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {settleRequest && (
         <ExtraHoursSettlementModal

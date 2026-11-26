@@ -6,6 +6,7 @@ import {
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
   getMyHistory, getStaffRequestHistory, paymobCallback,
   getFinancialRecords, getFinancialRecordDetails, postReverseFinancialRecord,
+  postRequestFinancialReversal, postRejectFinancialReversal,
 } from '../controllers/extraHoursSettlementController.js';
 
 // Extra-hours settlement (Reqs 90-95) & financial records (Reqs 98-102). Mounted in server.js at /api/advising-students
@@ -27,6 +28,7 @@ router.post(`${own}/pay/gateway/:attemptId/cancel`, studentOnly, postCancelGatew
 router.post(`${own}/defer/confirm`, studentOnly, postConfirmDeferral);
 router.get(`${own}/receipt`, studentOnly, getSettlementReceipt);
 router.get(`${own}/history`, studentOnly, getMyHistory);
+router.post(`${own}/reversal-request`, studentOnly, postRequestFinancialReversal);
 
 router.get('/extra-hours-requests/:requestId/history', staffOnly, getStaffRequestHistory);
 
@@ -34,6 +36,7 @@ router.get('/extra-hours-requests/:requestId/history', staffOnly, getStaffReques
 router.get('/extra-hours-financial-records', financialAdminOnly, getFinancialRecords);
 router.get('/extra-hours-financial-records/:settlementId', financialAdminOnly, getFinancialRecordDetails);
 router.post('/extra-hours-financial-records/:settlementId/reverse', financialAdminOnly, postReverseFinancialRecord);
+router.post('/extra-hours-financial-records/:settlementId/reject-reversal', financialAdminOnly, postRejectFinancialReversal);
 
 // Payment provider callback: no login (the HMAC signature is checked in the controller).
 router.post('/extra-hours-requests/paymob/callback', paymobCallback);

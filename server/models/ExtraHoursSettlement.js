@@ -41,11 +41,22 @@ const extraHoursSettlementSchema = new mongoose.Schema({
   reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   reversalReason: { type: String, trim: true, default: '' },
   refundWalletTransactionId: { type: String, trim: true, default: null },
+  // Student-submitted financial-reversal request lifecycle (pre-requisite hook for FR-120).
+  reversalRequest: {
+    status: { type: String, enum: ['NONE', 'PENDING', 'APPROVED', 'REJECTED'], default: 'NONE', index: true },
+    reason: { type: String, trim: true, default: '' },
+    requestedAt: { type: Date, default: null },
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
+    decidedAt: { type: Date, default: null },
+    decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    decisionNote: { type: String, trim: true, default: '' },
+  },
 }, { timestamps: true });
 
 extraHoursSettlementSchema.index({ reference: 1 }, { unique: true });
 extraHoursSettlementSchema.index({ request: 1, attempt: 1 }, { unique: true });
 extraHoursSettlementSchema.index({ status: 1, method: 1, createdAt: -1 });
+extraHoursSettlementSchema.index({ 'reversalRequest.status': 1, createdAt: -1 });
 extraHoursSettlementSchema.index({ activeKey: 1 }, { unique: true, partialFilterExpression: { activeKey: { $exists: true } } });
 
 export const ExtraHoursSettlement = mongoose.models.ExtraHoursSettlement || mongoose.model('ExtraHoursSettlement', extraHoursSettlementSchema);
