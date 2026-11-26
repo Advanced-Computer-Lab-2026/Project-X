@@ -33,6 +33,9 @@ const extraHoursSettlementSchema = new mongoose.Schema({
   // Flags a payment that was taken but needs a person: ACTIVATION_PENDING (money received, hours could not be
   // activated yet) or DUPLICATE_PAYMENT (a second payment arrived for an already-settled request).
   anomaly: { type: String, enum: ['ACTIVATION_PENDING', 'DUPLICATE_PAYMENT', null], default: null },
+  // The student cancelled while the provider still reported the payment as PENDING. The attempt stays watchable: a late
+  // success is matched to the request by the webhook or by reconciling (see reconcileAttempt).
+  cancelledWhilePending: { type: Boolean, default: false },
   // = the request id while the record is SUCCEEDED/OUTSTANDING, absent otherwise. The unique sparse index below is
   // what guarantees a request can never be paid twice, or paid AND deferred.
   activeKey: { type: String, default: undefined },

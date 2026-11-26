@@ -5,6 +5,7 @@ import { WalletLedgerError } from '../services/walletLedger.js';
 import { SettlementError } from '../services/extraHoursErrors.js';
 import { PaymentGatewayError, getPaymentGateway } from '../services/paymentGateway.js';
 import { InstallmentValidationError } from '../services/installmentDates.js';
+import { exportFinancialRecords } from '../services/extraHoursFinancialExport.js';
 import {
   recordSettlementChoice, getSettlementSummary, payWithWallet, startGatewayPayment, retryGatewayPayment,
   getGatewayResult, cancelGatewayAttempt, handleGatewayNotification, confirmDeferral, getReceipt,
@@ -158,6 +159,19 @@ export const getFinancialRecords = handle(async (req, res) => {
   const { q, search, dateFrom, dateTo, method, settlementOption, status } = req.query || {};
   ok(res, await listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status }));
 });
+
+// FR127: export every matching record, independently of client table pagination.
+export const getFinancialRecordsExport = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const csv = await exportFinancialRecords(req.query);
+    res.attachment(`extra-hours-financial-records-${new Date().toISOString().slice(0, 10)}.csv`);
+    return res.type('text/csv; charset=utf-8').send(csv);
+  } catch (error) {
+    if (error instanceof SettlementError) return fail(res, error.status, error.code, error.message, error.hint);
+    return fail(res, 500, 'FINANCIAL_EXPORT_FAILED', 'The financial records could not be exported.', 'Reload the records and retry. If this continues, ask the Administrator to check the connection.');
+  }
+};
 
 // Req 101 - GET /extra-hours-financial-records/:settlementId (Coordinator / Administrator)
 export const getFinancialRecordDetails = handle(async (req, res) => {

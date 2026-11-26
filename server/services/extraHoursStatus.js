@@ -17,6 +17,7 @@ export const HISTORY_EVENTS = Object.freeze({
   SUBMITTED: 'Submitted',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
+  WITHDRAWN: 'Withdrawn',
   CHOICE_RECORDED: 'Payment Choice Recorded',
   PAYMENT_PENDING: 'Payment Pending',
   PAID: 'Paid',
@@ -33,6 +34,7 @@ export const HISTORY_EVENTS = Object.freeze({
 // Pending and Rejected requests have no settlement label; their display status is the Coordinator decision.
 export function getExtraHoursDisplayStatus(request) {
   const decision = request?.coordinatorDecision || 'Pending';
+  if (request?.withdrawnAt) return { decision, settlementLabel: null, displayStatus: 'Withdrawn' };
   if (decision !== 'Approved') return { decision, settlementLabel: null, displayStatus: decision };
   const settlementLabel = SETTLEMENT_LABELS[request?.settlementStatus || 'Unsettled'] || SETTLEMENT_LABELS.Unsettled;
   return { decision, settlementLabel, displayStatus: settlementLabel };

@@ -211,6 +211,11 @@ test('Reqs 98-102: Advisors and Students are forbidden (403) from financial reco
       headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}` },
     });
     assert.equal(resStud.status, 403);
+    for (const [userId, role] of [[ADVISOR_1, 'ADVISOR'], [STUDENT_1, 'ADVISING_STUDENT']]) {
+      const res = await fetch(`${base}/extra-hours-financial-records/export`, { headers: { Authorization: `Bearer ${tokenFor(userId, role)}` } });
+      assert.equal(res.status, 403);
+    }
+    assert.equal((await fetch(`${base}/extra-hours-financial-records/export`)).status, 401);
   });
 });
 
@@ -284,6 +289,33 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
     const bodyDate = await resDate.json();
     assert.equal(bodyDate.data.count, 1);
     assert.equal(bodyDate.data.records[0].id, SETTLE_DEFERRED);
+
+    // FR127 reuses the same search/filter semantics for both authorized roles.
+    for (const [userId, role, queryString, references] of [
+      [ADMIN, 'ADMINISTRATOR', '', ['WAL-2026-AABBCCDD', 'DEF-2026-11223344']],
+      [COORDINATOR, 'COORDINATOR', '?q=DEF-2026-11223344', ['DEF-2026-11223344']],
+      [ADMIN, 'ADMINISTRATOR', '?dateFrom=2026-11-15&dateTo=2026-11-17&method=NEXT_INSTALLMENT&status=OUTSTANDING', ['DEF-2026-11223344']],
+    ]) {
+      const exported = await fetch(`${base}/extra-hours-financial-records/export${queryString}`, { headers: { Authorization: `Bearer ${tokenFor(userId, role)}` } });
+      assert.equal(exported.status, 200); assert.match(exported.headers.get('content-type'), /text\/csv/);
+      assert.match(exported.headers.get('content-disposition'), /attachment;.*\.csv/); assert.equal(exported.headers.get('cache-control'), 'no-store');
+      const csv = await exported.text(); assert.equal(csv.trim().split('\r\n').length, references.length + 1);
+      for (const reference of references) assert.ok(csv.includes(reference));
+      if (references.length === 1) assert.ok(!csv.includes('WAL-2026-AABBCCDD'));
+    }
+    const invalid = await fetch(`${base}/extra-hours-financial-records/export?method=BAD`, { headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` } });
+    assert.equal(invalid.status, 400); assert.ok((await invalid.json()).error.hint);
+  });
+});
+
+test('FR127 export failures return safe actionable JSON, not a broken CSV download', async () => {
+  setupAuthMocks();
+  mock.method(ExtraHoursSettlement, 'find', () => { throw Error('PRIVATE_DATABASE_DETAILS'); });
+  await withServer(async base => {
+    const response = await fetch(`${base}/extra-hours-financial-records/export`, { headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` } });
+    assert.equal(response.status, 500); const body = await response.json();
+    assert.equal(body.error.code, 'FINANCIAL_EXPORT_FAILED'); assert.ok(body.error.hint);
+    assert.ok(!JSON.stringify(body).includes('PRIVATE_DATABASE_DETAILS'));
   });
 });
 

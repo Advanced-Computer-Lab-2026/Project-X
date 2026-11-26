@@ -1,5 +1,12 @@
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
+import GraduationDrafts from './GraduationDrafts.jsx';
+import ExitExamReview from './ExitExamReview.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
+import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
+import StudentExitExamRequests from './StudentExitExamRequests.jsx';
+import ExtraHoursFinancialHistory from './ExtraHoursFinancialHistory.jsx';
+import './academic-record-term.css';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
@@ -749,6 +756,11 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
+  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id}/>;
+  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id}/>;
+  if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
   if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
@@ -770,6 +782,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
 function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
+  const [financialHistoryOpen, setFinancialHistoryOpen] = useState(false);
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -779,7 +792,17 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
   const recordId = self ? 'me' : studentId;
   const { user } = useAuth();
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
-  const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const submittedTab = { id: 'submitted-plans', label: 'Submitted graduation plans' };
+  const pageTabs = self
+    ? user?.role === 'ADVISING_STUDENT'
+      ? [...selfTabs, { id: 'accepted-plans', label: 'Accepted graduation plan' }, { id: 'my-exit-exams', label: 'Exit-exam requests' }]
+      : selfTabs
+    : user?.role === 'ADVISOR'
+      ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
+      : user?.role === 'COORDINATOR'
+        ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
+        : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
@@ -806,11 +829,11 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
-          <div className="eyebrow">{self ? <>MY ACADEMIC RECORD <span className="eyebrow-dot">·</span> FR-54—57</> : <>ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</>}</div>
+          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
           <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>
-        {student && <div className="heading-actions"><span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
+        {student && <div className="heading-actions">{self && user?.role === 'ADVISING_STUDENT' && currentTab === 'history' && <button type="button" className="subtle-button" onClick={() => setFinancialHistoryOpen(true)}>Extra-hours financial history</button>}<span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
       </div>
 
       {error ? (
@@ -828,9 +851,13 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>}
-          {self && currentTab === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && currentTab === 'history' && <label className="academic-record-term">
+            <span className="academic-record-term-label">Academic term</span>
+            <span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span>
+          </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}
         </>
       )}
     </section>

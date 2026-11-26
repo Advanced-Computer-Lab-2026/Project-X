@@ -336,8 +336,8 @@ function AdvisingSummaryCard({ studentId, termId, onStatus }) {
                 <div key={req._id} className="workflow-card" style={{ padding: 12 }}>
                   <div className="workflow-card-head" style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <span className={`workflow-label ${req.coordinatorDecision === 'Approved' ? 'green' : req.coordinatorDecision === 'Rejected' ? 'red' : 'gold'}`}>
-                        <i />{req.coordinatorDecision}
+                      <span className={`workflow-label ${req.withdrawnAt ? 'gray' : req.coordinatorDecision === 'Approved' ? 'green' : req.coordinatorDecision === 'Rejected' ? 'red' : 'gold'}`}>
+                        <i />{req.withdrawnAt ? 'Withdrawn' : req.coordinatorDecision}
                       </span>
                       {req.coordinatorDecision === 'Approved' && (
                         <span className="extra-hours-badge" style={{ fontSize: 9 }}>

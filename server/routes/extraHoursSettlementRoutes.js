@@ -1,13 +1,13 @@
 import express from 'express';
 import { ROLES } from '../constants/identity.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
+import { getMyExtraHoursFinancialHistory } from '../controllers/extraHoursFinancialHistoryController.js';
 import {
   putSettlementChoice, getSettlement, postPayWithWallet, postPayWithGateway, postRetryGateway,
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
   getMyHistory, getStaffRequestHistory, paymobCallback,
-  getFinancialRecords, getFinancialRecordDetails, postReverseFinancialRecord,
-  postRequestFinancialReversal, postRejectFinancialReversal,
-} from '../controllers/extraHoursSettlementController.js';
+  getFinancialRecords, getFinancialRecordsExport, getFinancialRecordDetails, postReverseFinancialRecord,
+  postRequestFinancialReversal, postRejectFinancialReversal,ntController.js';
 
 // Extra-hours settlement (Reqs 90-95) & financial records (Reqs 98-102). Mounted in server.js at /api/advising-students
 // BEFORE advisingStudentRoutes, because that router applies a staff-only guard to every path it sees first. Only per-route
@@ -17,6 +17,8 @@ const studentOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
 const staffOnly = [requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), requireAdvisingMembership];
 const financialAdminOnly = [requireAuth, requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership];
 const own = '/me/extra-hours-requests/:requestId';
+// FR97: all payment attempts and deferred charges belonging to the signed-in student.
+router.get('/me/extra-hours-financial-history', studentOnly, getMyExtraHoursFinancialHistory);
 
 router.get(`${own}/settlement`, studentOnly, getSettlement);
 router.put(`${own}/settlement-choice`, studentOnly, putSettlementChoice);
@@ -34,6 +36,7 @@ router.get('/extra-hours-requests/:requestId/history', staffOnly, getStaffReques
 
 // Reqs 98-102: Extra-hours financial records, search/filter, details & refund/cancellation (Coordinator / Administrator).
 router.get('/extra-hours-financial-records', financialAdminOnly, getFinancialRecords);
+router.get('/extra-hours-financial-records/export', financialAdminOnly, getFinancialRecordsExport);
 router.get('/extra-hours-financial-records/:settlementId', financialAdminOnly, getFinancialRecordDetails);
 router.post('/extra-hours-financial-records/:settlementId/reverse', financialAdminOnly, postReverseFinancialRecord);
 router.post('/extra-hours-financial-records/:settlementId/reject-reversal', financialAdminOnly, postRejectFinancialReversal);
