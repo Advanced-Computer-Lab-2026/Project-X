@@ -443,7 +443,7 @@ function DraftScheduleBuilder({ student }) {
         <div className="directory-panel"><StatePanel icon={<LoaderCircle size={22}/>} title="Loading draft schedule" text="Fetching the draft, preferences and allowed hours."/></div>
       ) : (
         <>
-          <section className="overview-strip" aria-label="Credit hours">
+          <section className="overview-strip credit-hours-strip" aria-label="Credit hours">
             <div className="overview-label"><span className="section-index">01</span><span>CREDIT HOURS<br/><b>This term</b></span></div>
             <div className="stat"><span className="stat-value">{value(draftView?.selectedHours)}</span><span className="stat-label">SELECTED</span></div>
             <div className="stat"><span className="stat-value">{value(hours.allowedHours)}</span><span className="stat-label">ALLOWED{draftView?.probation || allowedHint?.allowance?.probation ? ' (PROBATION)' : ''}</span></div>

@@ -139,3 +139,8 @@
   html.receipt-print-root .receipt-printable .extra-hours-modal-body { overflow: visible; }
   html.receipt-print-root .receipt-printable * { color: #000 !important; background: transparent !important; }
 }
+
+/* Req 73: the credit-hours strip has a label plus four figures (selected, allowed, extra, remaining); the shared strip only has room for three, so the fourth wrapped onto a second row. */
+@media (min-width: 641px) {
+  .app .overview-strip.credit-hours-strip { grid-template-columns: 1.1fr repeat(4, minmax(0, 1fr)); }
+}
