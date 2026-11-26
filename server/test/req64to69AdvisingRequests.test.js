@@ -14,6 +14,8 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import User from '../models/User.js';
 import { RevokedToken } from '../models/RevokedToken.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 import { removeCourseFromUnprocessedDrafts } from '../controllers/advisingRequestController.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
@@ -336,7 +338,7 @@ test('FR 64: Rejects non-mandatory course and duplicate pending removal request'
 });
 
 test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal request when student has 2 failed courses', async () => {
-  let createdPayload = null;
+  let createdPayload = null, eventPayload = null, noticePayload = null;
 
   const res = await withApi(advisor1User, '/advising-requests', {
     method: 'POST',
@@ -349,6 +351,16 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
     },
     setup: () => {
       mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(User, 'find', filter => {
+        assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' });
+        return query([{ _id: COORDINATOR }]);
+      });
+      mock.method(ActivityEvent, 'findOne', () => query(null));
+      mock.method(ActivityEvent, 'create', async ([event], options) => {
+        assert.ok(options.session); eventPayload = event; return [{ ...event, _id: new mongoose.Types.ObjectId() }];
+      });
+      mock.method(ActivityEvent, 'updateOne', async (_filter, _update, options) => { assert.ok(options.session); return { matchedCount: 1 }; });
+      mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => { assert.ok(options.session); noticePayload = update.$setOnInsert; return noticePayload; });
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(CourseRecord, 'find', () =>
         query([
@@ -359,8 +371,8 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
       let findOneCalls = 0;
       mock.method(AdvisingRequest, 'findOne', () => {
         findOneCalls += 1;
-        if (findOneCalls === 1) return query(null); // duplicate check
-        return query({ _id: REQUEST_1, requestType: 'Mandatory Course Removal', status: 'Pending' });
+        if (findOneCalls <= 2) return query(null); // preflight and transactional duplicate check
+        return query({ _id: REQUEST_1, requestType: 'Mandatory Course Removal', status: 'Pending' }); // status synchronization
       });
       mock.method(AdvisingRequest, 'create', async (docs) => {
         createdPayload = docs[0];
@@ -388,6 +400,11 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
     'Incorrect Mandatory Designation (Second Makeup Eligibility)'
   );
   assert.equal(workflowRevisionSet.pendingRequestType, 'Mandatory Course Removal');
+  assert.equal(eventPayload.action, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+  assert.match(eventPayload.idempotencyKey, new RegExp(`mandatory-course-removal:${REQUEST_1}`));
+  assert.equal(noticePayload.recipientId, COORDINATOR);
+  assert.equal(noticePayload.recipientModel, 'User');
+  assert.equal(String(noticePayload.relatedEntityId), String(REQUEST_1));
 });
 
 // ---------------------------------------------------------------- FR 65–67: Search & Filtering

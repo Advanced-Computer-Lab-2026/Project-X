@@ -241,6 +241,50 @@ generated IDs, and deletes only those records in `finally`; it verifies
 zero fixture-linked leftovers. No migration or index setup is performed by the
 test. It has not been executed as part of this change.
 
+## FR-120: Coordinator action notifications
+
+An in-app notice is created for every active account whose role is exactly
+`COORDINATOR` when one of these persisted transitions commits:
+
+- An Advisor submits a graduation plan (`Draft` to `Submitted`).
+- A dedicated exit-exam request is created as `Pending`.
+- An Advisor submits a mandatory-course removal request as `Pending`.
+- An extra-hours request is created with Coordinator decision `Pending`.
+- An Advising Student submits a financial-reversal request as `PENDING`.
+
+The notice points to the student and the persisted plan/request/settlement. It
+includes the student's student ID and an actionable record reference, and
+does not include private reasons, Advisor notes, or payment credentials/details.
+A Coordinator-created extra-hours request is also notified when it remains
+Pending. Inactive Coordinators and all other roles are excluded. No ownership
+relationship is inferred and there is no fallback recipient. If there are no
+active Coordinators at submission time, the source ActivityEvent is committed
+with `notificationStatus: NO_RECIPIENTS`; a safe aggregate log entry is written.
+That event is not retroactively delivered if a Coordinator is activated later.
+
+Each event is written in the same MongoDB transaction as its source transition
+and its recipient-scoped inbox records. Any event or Notification persistence
+failure aborts the source transaction; there is no non-transactional fallback.
+The existing recipient-scoped `sourceEventId` unique index deduplicates inbox
+records. Event idempotency keys use the persisted request identity; graduation
+plan submissions include `submissionVersion`, and financial-reversal
+submissions include a persisted `requestVersion`, so legitimate resubmissions
+produce distinct events while retries of one transition do not.
+
+For financial reversals, this notice means a request is awaiting Coordinator
+review. It does not mean a refund or cancellation has happened. FR-117's
+student-facing successful refund notice remains tied to a completed paid refund
+and wallet credit; an unpaid deferred-charge cancellation does not generate a
+refund notice. Graduation-plan and exit-exam notifications apply to the
+dedicated formal workflows. The generic legacy AdvisingRequest workflow remains
+unchanged and is not treated as a second source for these formal submissions.
+
+FR-120's offline tests use mocked transaction sessions and notification writes;
+they do not verify MongoDB transaction retries or installed unique indexes
+against a live database. No live integration test was run as part of this
+implementation. A replica-set integration run must use a separately approved,
+isolated disposable database, not the shared application database.
+
 ## Verification
 
 From `server`: `node --test test/notifications.test.js`.

@@ -20,6 +20,7 @@ import { validateScheduleDetailed, issueToString } from '../services/advisingVal
 import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
 import { inTransaction } from '../services/advisingSlots.js';
 import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
+import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from '../services/coordinatorWorkflowNotifications.js';
 
 const MAX_REASON_LENGTH = 2000;
 const MAX_SEARCH_LENGTH = 100;
@@ -406,6 +407,16 @@ export async function createMandatoryRemovalRequest(req, res, next) {
     }
 
     const created = await inTransaction(async (session) => {
+      // Recheck inside the write transaction. If two submissions race, the
+      // student workflowRevision write below forces a retry, which sees the
+      // winner's pending request before creating another one.
+      const pending = await AdvisingRequest.findOne({
+        student: student._id,
+        requestType: 'Mandatory Course Removal',
+        courseCode: latestAttempt.courseCode,
+        status: 'Pending',
+      }).session(session);
+      if (pending) return { conflict: true };
       const docs = await AdvisingRequest.create(
         [
           {
@@ -424,15 +435,35 @@ export async function createMandatoryRemovalRequest(req, res, next) {
       );
       const doc = Array.isArray(docs) ? docs[0] : docs;
       await syncStudentPendingStatus(student._id, session);
-      return doc;
+      const notice = await notifyCoordinatorsOfWorkflowTransition({
+        studentId: doc.student,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        eventAction: 'MANDATORY_COURSE_REMOVAL_SUBMITTED',
+        eventKey: `mandatory-course-removal:${doc._id}`,
+        notificationType: 'MANDATORY_COURSE_REMOVAL_SUBMITTED',
+        title: 'Mandatory-course removal request submitted',
+        message: 'A mandatory-course removal request is awaiting Coordinator review.',
+        relatedEntityId: doc._id,
+        details: { requestId: String(doc._id), requestType: doc.requestType, courseCode: doc.courseCode },
+        session,
+      });
+      return { doc, notice };
     });
 
-    const populated = await populateRequestQuery(AdvisingRequest.findById(created._id)).lean();
+    if (created.conflict) {
+      return fail(res, 409, 'DUPLICATE_PENDING_REQUEST',
+        `A pending mandatory-course removal request for ${latestAttempt.courseCode} already exists for this student.`,
+        'Wait for the Coordinator to decide on the existing request.');
+    }
+
+    logNoActiveCoordinatorRecipients(created.notice);
+    const populated = await populateRequestQuery(AdvisingRequest.findById(created.doc._id)).lean();
 
     return res.status(201).json({
       success: true,
       message: 'Mandatory-course removal request submitted for Coordinator review.',
-      data: populated || created,
+      data: populated || created.doc,
     });
   } catch (error) {
     next(error);

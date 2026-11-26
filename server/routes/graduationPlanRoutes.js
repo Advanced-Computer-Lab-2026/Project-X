@@ -13,6 +13,7 @@ import submittedGraduationPlanRoutes from './submittedGraduationPlanRoutes.js';
 import { publicDecision } from '../services/graduationPlanDecision.js';
 import { loadGraduationFeasibility } from '../services/graduationFeasibility.js';
 import acceptedGraduationPlanRoutes from './acceptedGraduationPlanRoutes.js';
+import { submitExitExamRequest } from '../services/exitExamSubmission.js';
 
 const router = express.Router();
 router.use('/accepted', acceptedGraduationPlanRoutes);
@@ -80,9 +81,11 @@ router.post('/:studentId/exit-exams', async (req, res, next) => {
     const normalize = value => value.replace(/\s+/g, '').toUpperCase();
     if (!eligibility.eligible || normalize(eligibility.course.courseCode) !== normalize(courseCode)) return fail(res, 422, 'EXIT_EXAM_NOT_ELIGIBLE', eligibility.message || 'The selected course is not eligible for an exit exam.', 'Reload the draft and resolve the eligibility checks before requesting an exam.');
     if (!await GraduationPlan.exists({ _id: plan._id, student: req.params.studentId, createdBy: req.auth.id, status: 'Draft', updatedAt: plan.updatedAt })) return fail(res, 409, 'PLAN_CHANGED', 'The draft changed while eligibility was checked.', 'Reload the draft and try again.');
-    const request = await ExitExamRequest.create({ student: req.params.studentId, requestedBy: req.auth.id,
-      courseCode: eligibility.course.courseCode, courseName: eligibility.course.courseName, academicYear, reason: reason.trim(), status: 'Pending',
-      graduationPlan: plan._id, eligibilityEvidence: { strategy: 'all-course-term-placements-v1', checkedAt: new Date(), planUpdatedAt: plan.updatedAt, termChecks: eligibility.termChecks } });
+    const created = await submitExitExamRequest({ studentId: req.params.studentId, requesterId: req.auth.id, requesterRole: req.auth.role,
+      plan, academicYear, reason: reason.trim(), eligibility });
+    if (created.changed) return fail(res, 409, 'PLAN_CHANGED', 'The draft changed while eligibility was checked.', 'Reload the draft and try again.');
+    if (created.duplicate) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details or contact the Coordinator before requesting another exam.');
+    const request = created.request;
     res.status(201).json({ success: true, data: { request } });
   } catch (error) {
     if (error.code === 11000) return fail(res, 409, 'EXIT_EXAM_ALREADY_REQUESTED', 'This student already has an active exit-exam request.', 'Reload the request details before trying again.');
@@ -195,6 +198,7 @@ router.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   if (req.path.endsWith('/feasibility')) return fail(res, 500, 'FEASIBILITY_READ_ERROR', 'Graduation feasibility could not be checked.', 'Try again. If the problem continues, ask the Administrator to check the academic data and database connection.');
   if (req.path.endsWith('/exit-exams')) return fail(res, 500, 'EXIT_EXAM_STORAGE_ERROR', 'The exit-exam request could not be loaded or saved.', 'Try again. If this continues, ask the Administrator to check the database connection.');
+  if (req.method === 'POST' && /\/plans\/[^/]+\/submit$/.test(req.path)) return fail(res, 500, 'PLAN_SUBMISSION_STORAGE_ERROR', 'The graduation plan could not be submitted; no partial submission was saved.', 'Try again. If this continues, ask the Administrator to check the database connection.');
   return fail(res, 500, 'DRAFT_STORAGE_ERROR', 'The graduation draft operation could not be completed.', 'Try again. If this continues, contact the Administrator to check the database connection.');
 });
 export default router;

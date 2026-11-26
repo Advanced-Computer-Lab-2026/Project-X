@@ -20,7 +20,7 @@ function store(initial = base()) {
     findById: () => query(row), findOne: () => query(row),
     findOneAndUpdate: async (filter, update, options) => {
       if (filter.status === 'Submitted') assert.equal(options.session, session);
-      else assert.equal(options.session, undefined); // Draft resubmission uses the existing submission workflow.
+      else assert.equal(options.session, session); // FR-120 submission, source event and notices share a transaction.
       if (!row || row.status !== filter.status || +new Date(row.updatedAt) !== +new Date(filter.updatedAt) || (filter.submissionVersion !== undefined && row.submissionVersion !== filter.submissionVersion)) return null;
       Object.assign(row, update.$set);
       if (update.$push) row.decisions.push(structuredClone(update.$push.decisions));
@@ -134,6 +134,7 @@ test('rejected plan resubmission and a later decision receive distinct versioned
   assert.equal(acceptance.decision.decision, 'Accepted');
   assert.deepEqual(db.notices.map(event => event.eventKey), [
     `graduation-plan:${ID}:submission:1:decision:REJECTED`,
+    `graduation-plan:${ID}:submission:2`,
     `graduation-plan:${ID}:submission:2:decision:ACCEPTED`,
   ]);
 });

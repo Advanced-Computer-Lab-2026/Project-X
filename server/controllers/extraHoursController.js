@@ -12,6 +12,7 @@ import { inTransaction } from '../services/advisingSlots.js';
 import { notifyExtraHoursDecision } from '../services/extraHoursNotifications.js';
 import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 import { canWithdrawExtraHours, pendingExtraHoursFilter, withdrawExtraHours } from '../services/extraHoursWithdrawal.js';
+import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from '../services/coordinatorWorkflowNotifications.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -206,13 +207,27 @@ export async function createExtraHoursRequest(req, res, next) {
         statusHistory: [historyEntry('Submitted', { actorId: req.user.id, actorRole: req.user.role })],
       }], { session });
       await advanceAdvisingWorkflowRevision(student._id, session, { pendingRequestType: 'Extra Hours' });
-      return { extraRequest };
+      const notice = await notifyCoordinatorsOfWorkflowTransition({
+        studentId: extraRequest.student,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        eventAction: 'EXTRA_HOURS_REQUEST_SUBMITTED',
+        eventKey: `extra-hours-request:${extraRequest._id}`,
+        notificationType: 'EXTRA_HOURS_REQUEST_SUBMITTED',
+        title: 'Extra-hours request submitted',
+        message: 'An extra-hours request is awaiting Coordinator review.',
+        relatedEntityId: extraRequest._id,
+        details: { requestId: String(extraRequest._id), academicTermId: String(extraRequest.academicTerm) },
+        session,
+      });
+      return { extraRequest, notice };
     });
     if (submitted.conflict) {
       return fail(res, 409, 'DUPLICATE_PENDING_REQUEST',
         'A pending extra-hours request already exists for this student and term.',
         'Wait for the Coordinator to review the existing request, or withdraw it first.');
     }
+    logNoActiveCoordinatorRecipients(submitted.notice);
     const extraRequest = submitted.extraRequest;
 
     const populated = await ExtraHoursRequest.findById(extraRequest._id)

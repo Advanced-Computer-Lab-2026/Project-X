@@ -700,7 +700,7 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     reversalRequest: { status: 'NONE', reason: '', requestedAt: null, requestedBy: null, decidedAt: null, decidedBy: null, decisionNote: '' },
   };
   let requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
-  let refundEventWrites = 0;
+  const fr120Writes = { events: [], notices: [] };
 
   mock.method(ExtraHoursRequest, 'findOne', () => query(requestState));
   mock.method(ExtraHoursSettlement, 'findOne', () => query(settlementState));
@@ -715,9 +715,19 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     return query(match ? [{ ...settlementState, request: requestState, student: student1, academicTerm: termDoc }] : []);
   });
   mock.method(ExtraHoursSettlement, 'findOneAndUpdate', (filter, update) => {
-    if (update?.$set?.reversalRequest) {
+    if (update?.$set?.['reversalRequest.status'] === 'PENDING') {
       if (settlementState.reversalRequest.status === 'PENDING') return query(null);
-      settlementState = { ...settlementState, reversalRequest: update.$set.reversalRequest };
+      settlementState = { ...settlementState, reversalRequest: {
+        ...settlementState.reversalRequest,
+        status: 'PENDING',
+        reason: update.$set['reversalRequest.reason'],
+        requestedAt: update.$set['reversalRequest.requestedAt'],
+        requestedBy: update.$set['reversalRequest.requestedBy'],
+        decidedAt: null,
+        decidedBy: null,
+        decisionNote: '',
+        requestVersion: (settlementState.reversalRequest.requestVersion || 0) + update.$inc['reversalRequest.requestVersion'],
+      } };
       return query(settlementState);
     }
     if (filter?.['reversalRequest.status'] === 'PENDING' && settlementState.reversalRequest.status === 'PENDING') {
@@ -739,8 +749,21 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     if (update?.$push?.statusHistory) requestState.statusHistory = [...requestState.statusHistory, update.$push.statusHistory];
     return query({ matchedCount: 1 });
   });
-  mock.method(ActivityEvent, 'create', async () => { refundEventWrites += 1; return []; });
-  mock.method(Notification, 'findOneAndUpdate', async () => { refundEventWrites += 1; });
+  mock.method(User, 'find', filter => {
+    assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' });
+    return query([{ _id: COORDINATOR }]);
+  });
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event], options) => {
+    assert.ok(options.session); fr120Writes.events.push(event);
+    return [{ ...event, _id: new mongoose.Types.ObjectId() }];
+  });
+  mock.method(ActivityEvent, 'updateOne', async (_filter, update, options) => {
+    assert.ok(options.session); assert.equal(update.$set.notificationStatus, 'SENT'); return { matchedCount: 1 };
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => {
+    assert.ok(options.session); fr120Writes.notices.push(update.$setOnInsert); return update.$setOnInsert;
+  });
 
   await withServer(async (base) => {
     // 1. Student submits financial-reversal request
@@ -753,7 +776,17 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     const bodySub = await resSub.json();
     assert.equal(bodySub.data.reversalRequested, true);
     assert.equal(bodySub.data.record.reversalRequest.status, 'PENDING');
+    assert.equal(settlementState.reversalRequest.requestVersion, 1);
     assert.equal(requestState.statusHistory.at(-1).status, 'Reversal Requested');
+    assert.equal(fr120Writes.events.length, 1);
+    assert.equal(fr120Writes.events[0].action, 'FINANCIAL_REVERSAL_REQUEST_SUBMITTED');
+    assert.match(fr120Writes.events[0].idempotencyKey, /request:1/);
+    assert.equal(fr120Writes.notices.length, 1);
+    assert.equal(fr120Writes.notices[0].recipientId, COORDINATOR);
+    assert.equal(fr120Writes.notices[0].recipientModel, 'User');
+    assert.equal(String(fr120Writes.notices[0].relatedEntityId), SETTLE_PAID);
+    assert.match(fr120Writes.notices[0].message, /not yet refunded or cancelled/i);
+    assert.doesNotMatch(fr120Writes.notices[0].message, /Course clashed/);
 
     // 2. Duplicate pending submission is rejected with 409
     const resDup = await fetch(`${base}/me/extra-hours-requests/${REQ_PAID}/reversal-request`, {
@@ -783,6 +816,18 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     assert.equal(bodyRej.data.record.status, 'SUCCEEDED');
     assert.equal(bodyRej.data.record.reversalRequest.status, 'REJECTED');
     assert.equal(requestState.statusHistory.at(-1).status, 'Reversal Request Rejected');
-    assert.equal(refundEventWrites, 0, 'request submission and rejection do not emit successful-refund notices');
+    assert.equal(fr120Writes.events.length, 1, 'request rejection does not emit another submission or refund event');
+    assert.equal(fr120Writes.notices.length, 1, 'request rejection does not notify again');
+
+    const resubmit = await fetch(`${base}/me/extra-hours-requests/${REQ_PAID}/reversal-request`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Additional details for a new review' }),
+    });
+    assert.equal(resubmit.status, 201);
+    assert.equal(settlementState.reversalRequest.requestVersion, 2);
+    assert.equal(fr120Writes.events.length, 2);
+    assert.notEqual(fr120Writes.events[0].idempotencyKey, fr120Writes.events[1].idempotencyKey);
+    assert.equal(fr120Writes.notices.length, 2);
   });
 });

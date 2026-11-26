@@ -44,6 +44,7 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
   mock.method((await import('mongoose')).default, 'startSession', async () => session);
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(User, 'findById', id => query({ _id: id, role: id === COORD ? 'COORDINATOR' : 'ADVISOR', email: 'staff@guc.edu.eg', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' }));
+  mock.method(User, 'find', filter => { assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' }); return query([{ _id: COORD }]); });
   mock.method(Student, 'findById', () => query({ ...student, role: 'ADVISING_STUDENT', email: 'student@student.guc.edu.eg', accountStatus: 'ACTIVE' }));
   mock.method(Student, 'findOne', filter => { assert.deepEqual(filter, { _id: STUDENT, type: 'Advising', active: true, accountStatus: 'ACTIVE' }); return query({ _id: STUDENT }); });
   mock.method(Student, 'exists', async () => ({ _id: STUDENT }));
@@ -65,8 +66,8 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
   mock.method(GraduationPlan, 'findOneAndUpdate', async (filter, update) => {
     if (!match(stored, filter)) return null;
     Object.assign(stored, clone(update.$set));
+    if (update.$inc?.submissionVersion) stored.submissionVersion = (stored.submissionVersion || 0) + update.$inc.submissionVersion;
     if (update.$push) stored.decisions.push(clone(update.$push.decisions));
-    if (update.$inc) stored.submissionVersion += update.$inc.submissionVersion;
     stored.updatedAt = new Date(+stored.updatedAt + 1); return clone(stored);
   });
   mock.method(ActivityEvent, 'findOne', filter => query(events.get(filter.idempotencyKey) || null));
@@ -125,10 +126,9 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
     assert.equal((await send(undefined, { decision: 'Accepted', note: 'Stale', submissionVersion: 2 })).status, 409);
     assert.equal(stored.status, 'Submitted');
     assert.equal((await send(undefined, { decision: 'Accepted', note: 'Corrected plan confirmed', submissionVersion: 3 })).status, 200); assert.equal(stored.decisions.length, 2);
-    assert.equal(notifications.length, 3);
-    assert.deepEqual(notifications.map(({ value }) => value.recipientId), [STUDENT, STUDENT, STUDENT]);
-    assert.ok(notifications.every(({ value }) => value.recipientModel === 'Student'));
-    assert.deepEqual(notifications.map(({ value }) => value.sourceEventId), ['000000000000000000000001', '000000000000000000000002', '000000000000000000000003']);
+    assert.equal(notifications.length, 4);
+    assert.deepEqual(notifications.map(({ value }) => value.recipientModel), ['Student', 'Student', 'User', 'Student']);
+    assert.deepEqual(notifications.map(({ value }) => value.sourceEventId), ['000000000000000000000001', '000000000000000000000002', '000000000000000000000003', '000000000000000000000004']);
     failStorage = true;
     const failed = await send(); assert.equal(failed.status, 500); assert.ok(!(await failed.text()).includes('PRIVATE_DB_ERROR'));
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); mock.restoreAll(); }

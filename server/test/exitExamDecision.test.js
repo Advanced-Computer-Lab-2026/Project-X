@@ -190,6 +190,7 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
   mock.method(mongoose, 'startSession', async () => session);
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(User, 'findById', id => query({ _id: id, role: id === COORD ? 'COORDINATOR' : 'ADVISOR', email: 'staff@guc.edu.eg', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' }));
+  mock.method(User, 'find', filter => { assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' }); return query([{ _id: COORD }]); });
   mock.method(Student, 'findById', () => query({ _id: STUDENT, role: 'ADVISING_STUDENT', type: 'Advising', email: 'student@student.guc.edu.eg', accountStatus: 'ACTIVE', major: 'CS', faculty: 'MET', semester: 8, gpa: 2, standing: 'Good Academic Standing' }));
   mock.method(Student, 'findOne', filter => { assert.deepEqual(filter, { _id: STUDENT, type: 'Advising', active: true, accountStatus: 'ACTIVE' }); return query({ _id: STUDENT }); });
   mock.method(Student, 'exists', async () => ({ _id: STUDENT }));
@@ -206,7 +207,7 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
     plan.__v += update.$inc.__v; return { matchedCount: 1 };
   });
   mock.method(GraduationPlan, 'findOneAndUpdate', async (filter, update) => {
-    if (!matches(plan, filter)) return null; Object.assign(plan, update.$set); return structuredClone(plan);
+    if (!matches(plan, filter)) return null; Object.assign(plan, update.$set); if (update.$inc?.submissionVersion) plan.submissionVersion = (plan.submissionVersion || 0) + update.$inc.submissionVersion; return structuredClone(plan);
   });
   mock.method(ExitExamRequest, 'find', () => query([{ ...req, eligibilityEvidence: { assignments: ['PRIVATE'] }, decisionValidation: { assignments: ['PRIVATE'] } }]));
   mock.method(ExitExamRequest, 'findById', () => {
@@ -259,16 +260,21 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
     assert.equal((await send(choose, { decision: 'Rejected', responseNote: 'Overwrite' })).status, 409);
     assert.equal((await submit()).status, 200); assert.equal(plan.status, 'Submitted');
     assert.equal(plan.submissionValidation.exitExam.courseCode, 'A'); assert.equal(records[0].status, 'failed');
-    plan = draft(); req = request();
+    assert.equal(notifications.length, 2);
+    assert.equal(notifications[1].value.recipientModel, 'User');
+    assert.equal(notifications[1].value.type, 'GRADUATION_PLAN_SUBMITTED');
+    plan = { ...draft(), submissionVersion: 2 }; req = request();
     const rejected = await send(choose, { decision: 'Rejected', responseNote: 'Place the course in a valid term.' });
     assert.equal(rejected.status, 200); assert.equal(req.status, 'Rejected'); assert.equal((await submit()).status, 422);
-    assert.equal(notifications.length, 2); assert.equal(notifications[1].value.type, 'EXIT_EXAM_REJECTED');
-    assert.ok(!notifications[1].value.message.includes('Place the course'));
-    assert.deepEqual(notifications.map(item => item.value.sourceEventId), ['000000000000000000000001', '000000000000000000000002']);
+    assert.equal(notifications.length, 3);
+    assert.equal(notifications[2].value.type, 'EXIT_EXAM_REJECTED');
+    assert.ok(!notifications[2].value.message.includes('Place the course'));
+    assert.deepEqual(notifications.map(item => item.value.sourceEventId), ['000000000000000000000001', '000000000000000000000002', '000000000000000000000003']);
     // After the curriculum is legitimately updated, a valid repeat placement
     // can submit without an exit-exam exception, satisfying the Excel comment.
     catalogue[1].offeringSeason = 'Spring'; plan.assignments[0].term = 'Spring'; plan.assignments.push({ courseCode: 'A', term: 'Summer' });
     assert.equal((await submit()).status, 200); assert.equal(plan.submissionValidation.exitExam, undefined);
+    assert.equal(notifications.length, 4);
     failStorage = true; const failure = await send(path);
     assert.equal(failure.status, 500); assert.ok(!(await failure.text()).includes('private storage diagnostics'));
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); mock.restoreAll(); }

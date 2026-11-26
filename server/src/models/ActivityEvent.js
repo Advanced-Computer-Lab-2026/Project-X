@@ -8,7 +8,7 @@ const activityEventSchema = new mongoose.Schema({
   actorRole: { type: String, required: true },
   details: { type: mongoose.Schema.Types.Mixed, default: {} },
   idempotencyKey: { type: String, trim: true, maxlength: 128, default: undefined },
-  notificationStatus: { type: String, enum: ['PENDING', 'SENT', 'SUPERSEDED'] },
+  notificationStatus: { type: String, enum: ['PENDING', 'SENT', 'SUPERSEDED', 'NO_RECIPIENTS'] },
 }, { timestamps: true });
 activityEventSchema.index({ targetType: 1, targetId: 1, createdAt: -1 });
 activityEventSchema.index({ targetType: 1, targetId: 1, idempotencyKey: 1 }, {
