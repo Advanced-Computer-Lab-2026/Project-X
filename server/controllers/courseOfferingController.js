@@ -3,6 +3,7 @@ import CourseOffering from '../models/CourseOffering.js';
 import Course from '../models/Course.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import User from '../models/User.js';
+import { GERMAN_COURSE_FILTER } from '../services/germanCourses.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
@@ -17,6 +18,30 @@ import {
 
 const canQueryModel = (model) => {
   return mongoose.connection?.readyState === 1 || Boolean(model?.findOne?.mock || model?.find?.mock);
+};
+
+// Drafts only: an administrator supplies capacity; rooms and times are never invented.
+export const prepareGermanOfferings = async (req, res) => {
+  const { termId, capacity } = req.body || {};
+  const fail = (status, message, hint) => res.status(status).json({ success: false, message, hint });
+  if (!mongoose.isValidObjectId(termId)) return fail(400, 'Choose an academic term.', 'Select the target term and retry.');
+  if (!Number.isSafeInteger(capacity) || capacity < 1) return fail(400, 'Enter a positive whole-number capacity.', 'Use the verified capacity planned for each new German offering.');
+  try {
+    if (!await AcademicTerm.findById(termId).select('_id')) return fail(404, 'Academic term not found.', 'Refresh the terms and select an existing term.');
+    const courses = await Course.find(GERMAN_COURSE_FILTER).select('_id').lean();
+    if (!courses.length) return fail(409, 'No German courses are in the catalogue.', 'Add the German courses to the course catalogue first.');
+    const preparedAt = new Date();
+    const result = await CourseOffering.bulkWrite(courses.map(course => ({ updateOne: {
+      filter: { academicTerm: termId, course: course._id },
+      update: { $setOnInsert: { academicTerm: termId, course: course._id, status: 'Draft', capacity,
+        enrolledCount: 0, scheduleSlots: [], eligibleMajors: ['CS', 'DMET'], eligibleSemesters: [], createdAt: preparedAt, updatedAt: preparedAt,
+        notes: 'German is available every term. Verify capacity and add actual teaching slots before publishing.' } }, upsert: true, timestamps: false,
+    } })));
+    res.status(201).json({ success: true, data: { createdCount: result.upsertedCount || 0, existingCount: result.matchedCount || 0 },
+      message: `${result.upsertedCount || 0} German-course drafts prepared. Existing offerings were preserved.` });
+  } catch {
+    return fail(500, 'Could not prepare all German-course drafts.', 'Existing offerings are preserved. Retry to create any missing drafts, then review and publish them.');
+  }
 };
 const validInstructorNames = names => Array.isArray(names) && names.every(name => typeof name === 'string' && name.trim());
 const normalizeInstructorNames = names => [...new Set(names.map(name => name.trim()))];

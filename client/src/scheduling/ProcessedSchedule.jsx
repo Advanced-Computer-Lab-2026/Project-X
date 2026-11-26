@@ -33,6 +33,7 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       ? 'This draft is not complete, so the student cannot see it yet. Resolve the issues above, then mark it Ready for Student Review.'
       : data.status === 'Ready for Student Review' ? 'This schedule is ready for the student to review.' : 'This draft is complete but not yet marked Ready for Student Review.'}</p>}
     {!data.registeredCourses.length && <p className="schedule-help" role="status">No courses or timetable slots have been assigned yet.</p>}
+    <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>
     <div className="directory-panel schedule-block"><h3>Registered courses</h3>
       <div className="student-table-wrap"><table className="student-table schedule-table"><thead><tr><th>Course</th><th>Name</th><th>Credit hours</th></tr></thead>
         <tbody>{data.registeredCourses.map(c => <tr key={c.courseCode}
@@ -48,7 +49,6 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       <div className="student-table-wrap"><table className="student-table schedule-table schedule-component-table"><thead><tr><th>Component</th><th>Day</th><th>Time</th><th>Room</th></tr></thead>
         <tbody>{selectedSlots.map((s,i) => <tr key={`${s.slotId || s.type}-${i}`}><td>{s.type}{s.meetingNumber ? ` · Meeting ${s.meetingNumber}` : ''}</td><td>{s.day}</td><td>{s.startTime}–{s.endTime}</td><td>{s.location}</td></tr>)}</tbody></table></div>
       <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
-    <div className="directory-panel schedule-block"><h3>Weekly calendar</h3><WeeklyCalendar slots={data.schedule}/></div>
   </>;
 }
 export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
