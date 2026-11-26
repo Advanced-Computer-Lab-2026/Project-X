@@ -8,6 +8,7 @@ import { deriveTermWorkflows, WORKFLOW_SCHEDULE_FIELDS } from '../../services/ad
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
 import { getCoordinatorPendingWork, getCoordinatorFormalPendingWork, getCoordinatorLegacyReconciliation } from '../../controllers/coordinatorPendingWorkController.js';
+import { getAcademicStandingHistory, finalizeAcademicStanding, correctAcademicStanding } from '../../controllers/academicStandingController.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -148,6 +149,11 @@ router.get('/students', directoryAccess, async (req, res, next) => {
 router.get('/pending-work', pendingWorkAccess, getCoordinatorPendingWork);
 router.get('/pending-work/formal-requests', pendingWorkAccess, getCoordinatorFormalPendingWork);
 router.get('/pending-work/legacy-reconciliation', pendingWorkAccess, getCoordinatorLegacyReconciliation);
+
+// FR-118 standing records are finalized and corrected only by Administrators.
+router.get('/students/:studentId/semester-standing-history', requireRoles(ROLES.ADMINISTRATOR), getAcademicStandingHistory);
+router.post('/students/:studentId/semester-standing-history', requireRoles(ROLES.ADMINISTRATOR), finalizeAcademicStanding);
+router.patch('/students/:studentId/semester-standing-history/:recordId', requireRoles(ROLES.ADMINISTRATOR), correctAcademicStanding);
 
 router.get('/students/:id', directoryAccess, async (req, res, next) => {
   try {

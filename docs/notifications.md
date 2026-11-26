@@ -285,6 +285,14 @@ against a live database. No live integration test was run as part of this
 implementation. A replica-set integration run must use a separately approved,
 isolated disposable database, not the shared application database.
 
+## FR-118: academic probation warning email
+
+The FR-118 requirement is to receive an email after remaining on probation for two consecutive semesters. The message goes to the Advising Student's valid GUC student email after the second consecutive probation semester and says that failure to leave probation in the following semester may expose the student to termination. This is email delivery; an in-app notice is not used as a substitute.
+
+The approved support policies, finalization workflow, Winter/Spring academic-period sequencing, 3.70 threshold, durable outbox, retry/UNKNOWN handling, and deployment prerequisites are documented in [the FR-118 implementation guide](fr118-probation-warning-emails.md). Only finalized records count; existing profile GPA/standing and course grades are not backfilled. Academic enrollment must be active; login-account status does not determine eligibility. An external one-shot scheduler must invoke the runner after indexes, official history records, and SMTP configuration are prepared.
+
+Offline tests use synthetic records and mocked SMTP/transaction sessions only. Isolated replica-set transaction/index verification, SMTP acceptance verification, production scheduler setup, and official historical-data preparation remain pending. FR-118 is implemented in code, with deployment verification outstanding.
+
 ## Verification
 
 From `server`: `node --test test/notifications.test.js`.
