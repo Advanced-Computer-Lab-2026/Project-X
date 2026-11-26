@@ -1,5 +1,10 @@
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
+import GraduationDrafts from './GraduationDrafts.jsx';
+import ExitExamReview from './ExitExamReview.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
+import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
+import StudentExitExamRequests from './StudentExitExamRequests.jsx';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
@@ -750,6 +755,11 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
+  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id}/>;
+  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id}/>;
+  if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
   if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
@@ -781,10 +791,19 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
   const recordId = self ? 'me' : studentId;
   const { user } = useAuth();
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
-  const pageTabs = self ? selfTabs : [
-    ...tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff),
-    ...(['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) ? [{ id: 'schedule-history', label: 'Schedule history' }] : []),
-  ];
+  const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const submittedTab = { id: 'submitted-plans', label: 'Submitted graduation plans' };
+  const pageTabs = self
+    ? user?.role === 'ADVISING_STUDENT'
+      ? [...selfTabs, { id: 'accepted-plans', label: 'Accepted graduation plan' }, { id: 'my-exit-exams', label: 'Exit-exam requests' }]
+      : selfTabs
+    : user?.role === 'ADVISOR'
+      ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
+      : user?.role === 'COORDINATOR'
+        ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
+        : user?.role === 'ADMINISTRATOR'
+          ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }]
+          : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });

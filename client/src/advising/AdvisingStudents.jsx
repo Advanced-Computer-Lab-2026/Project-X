@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
 import { StaffAdvisingRequests } from './AdvisingRequests.jsx';
 import ExtraHoursRequests from './ExtraHoursRequests.jsx';
@@ -102,6 +103,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
+            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'graduation-plans'} className={`subtle-button${activeWorkspaceTab === 'graduation-plans' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('graduation-plans')}>Submitted graduation plans</button>
             <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'students'} className={`subtle-button${activeWorkspaceTab === 'students' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('students')}>Students</button>
             <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
             <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
@@ -119,6 +121,9 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
       )}
       {activeWorkspaceTab === 'extra-hours' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
         <ExtraHoursRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+      )}
+      {activeWorkspaceTab === 'graduation-plans' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
+        <SubmittedGraduationPlans onBack={() => setActiveWorkspaceTab('students')}/>
       )}
       {activeWorkspaceTab === 'students' && <>
 
