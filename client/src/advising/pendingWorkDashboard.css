@@ -13,6 +13,11 @@
 .pending-work-table th { white-space:nowrap; }
 .pending-work-table td { vertical-align:top; }
 .pending-work-table td small { display:block; }
+.pending-work-legacy { margin-top:9px; padding:8px; border-left:2px solid var(--gold); background:var(--surface); color:var(--muted); font-size:10px; }
+.pending-work-legacy > b { display:block; margin-bottom:5px; color:var(--ink); }
+.formal-pending-work-section { margin-top:26px; }
+.formal-pending-work-table { min-width:980px; }
+.formal-record-open { margin-right:5px; }
 .pending-work-request-list { display:grid; gap:7px; margin:0; padding-left:16px; }
 .pending-work-request-list li { padding-left:2px; }
 .pending-work-request-list small { color:var(--muted); }

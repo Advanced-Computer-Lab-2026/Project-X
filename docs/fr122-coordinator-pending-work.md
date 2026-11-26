@@ -1,114 +1,128 @@
 # FR-122: Coordinator Pending-Work Dashboard
 
-## Requirement scope
+## Exact requirement
 
-The official workbook defines FR-122 as a Coordinator view of every student's
-workflow status, blocking step, and requests awaiting action, grouped by student
-type, request type, and assigned Advisor. The dashboard status is system-derived
-and cannot be manually overwritten by an Advisor. The FR-6 vocabulary includes
-Normal-student schedule/swap states and Advising-student draft, review,
-change-request, approval, settlement, and processing states.
+> View a pending-work dashboard showing every student's workflow status,
+> blocking step and requests awaiting action, grouped by student type, request
+> type and Advisor.
 
-## API
+Business rule: “Statuses are system-derived from completed actions and cannot
+be manually overwritten by an Advisor. The dashboard includes open and
+completed normal-student group swaps and advising-student draft, review,
+change-request, approval, settlement and processing states.”
+
+Stakeholder: Coordinator. Dependency: FR-1. Sprint: 2. Marks: 2.
+
+## Dashboard sections and APIs
+
+The existing **Pending work** section remains term-scoped:
 
 `GET /api/admin/pending-work?academicTermId=<id>&groupBy=studentType|requestType|advisor&page=1&pageSize=25`
 
-The term is required because schedules and workflow requests are term-scoped.
-`groupBy` defaults to `studentType`; page size is limited to 100. Only
-Coordinator and Administrator roles may use this endpoint. It reads workflow
-records and persists overdue swap expiry using the existing swap workflow.
-Invalid
-terms, groupings, and pagination return a structured error with a next step.
+It requires a valid academic term because schedule, swap, approval, and
+settlement readiness is term-scoped. It includes every Normal and Advising
+student, including students without a schedule, requests, or assigned Advisor.
+Normal-student open/completed/withdrawn/expired swap states and all advising
+schedule states continue to use their existing persisted workflows and the
+shared authoritative readiness calculation. The controller continues to use
+the existing swap-expiry service so overdue open swaps are persisted as
+expired according to the same rule used by swap routes.
 
-The response includes the selected term, a paginated set of grouped student
-rows, full-result group counts, total student count, and total currently
-actionable/request-state records. For `requestType` grouping, a student appears
-in each applicable request-type group, while group counts count distinct
-students and requests separately. Pagination is over the unique student result
-set; grouping counts are calculated before pagination.
+**Formal academic-year requests** is a separate section and endpoint:
 
-## Authoritative sources and status derivation
+`GET /api/admin/pending-work/formal-requests?academicYear=<YYYY-YYYY>&groupBy=studentType|requestType|advisor&page=1&pageSize=25`
 
-| Student type / state | Persisted source | Dashboard status and blocker |
-| --- | --- | --- |
-| Normal, open swap | `ScheduleSwapRequest` for the selected term, requester | `Swap Request Open`; waiting for an eligible student to complete the swap; open request is listed until the request itself is closed. |
-| Normal, completed swap | `ScheduleSwapRequest`, requester and `completedBy` | `Swap Completed` for both participants, unless a later schedule update supersedes it. |
-| Normal, withdrawn/expired swap | `ScheduleSwapRequest`, requester | `Swap Withdrawn` / `Swap Expired`, unless a later schedule assignment supersedes it. |
-| Normal, schedule assigned | `StudentSchedule` for the selected term | `Schedule Assigned`. |
-| Normal, no schedule or swap | No term schedule/swap record | `Not Started`; blocker says the term schedule is awaiting assignment. |
-| Advising, draft/review/processed/reopened/ready-to-process | `StudentSchedule` plus `workflowHistory` and the shared term readiness calculation | Draft/reopened comes from the schedule/history. Review-ready schedules are revalidated; `Ready to Process` is returned only when the exact FR-81 gates pass. The persisted schedule remains `Ready for Student Review` until processing. |
-| Advising, slot change pending | `AdvisingSlotChangeRequest` | `Change Request Pending` when the schedule is ready for review; blocker includes the pending count. Each request is listed. |
-| Advising, approval pending | Pending `AdvisingRequest` and `ExtraHoursRequest` decision records | `Pending Approval`; blocker names every pending approval category. Multiple requests remain individually visible. |
-| Advising, settlement choice/pending payment | Approved `ExtraHoursRequest` with `Unsettled`, `Pending`, `Failed`, or `Cancelled` settlement state | `Awaiting Payment Choice`; blocker describes the student's payment/deferral step. |
-| Advising, confirmed deferral | Approved `ExtraHoursRequest` with `Deferred` state | The deferred obligation is listed separately as informational; FR-92 treats the choice as confirmed and activates the approved hours/courses, so it is not a processing blocker. |
-| Advising, ready to process | `StudentSchedule` is review-ready and complete; current validation and term-scoped request checks pass | `Ready to Process`; this is derived from the same calculation used by FR-81 and is never inferred from the stored `Student.workflowStatus`. |
-| Advising, no term schedule/request | No qualifying term records | `Not Started`; blocker says to create the draft schedule. |
+Omitting `academicYear` selects all stored academic years. This section loads
+without an academic-term selection and never maps an academic year to a term.
+Its rows are formal submitted GraduationPlan records and pending
+ExitExamRequest records only. It uses each record's persisted academicYear and
+the student's current `Student.advisor` assignment. Missing student/Advisor
+references are displayed as unavailable or unassigned, never inferred from
+historical submitters. Draft or accepted plans and approved or rejected exit
+exam requests are excluded. Private plan contents, reasons, eligibility
+evidence, decisions and response notes are not selected or returned.
 
-The controller loads students once, then performs a fixed set of batched reads
-for the selected term's schedules, swaps, slot-change requests, advising
-requests, extra-hours requests, validation context, and referenced Advisors. It does not expose GPA,
-standing, private notes, response notes, or payment details. Student name,
-GUC email, ID, type, major, semester, current Advisor, status, blocker, pending
-request type/status, and last update are shown for the FR-6 dashboard.
+**Legacy requests for reconciliation** is a third, independent section:
 
-## Request categories included
+`GET /api/admin/pending-work/legacy-reconciliation?groupBy=studentType|requestType|advisor&page=1&pageSize=25`
 
-- Open whole-schedule group swaps; completed, withdrawn, and expired swap
-  states remain reflected in Normal-student statuses.
-- Pending slot-change requests.
-- Pending mandatory-course-removal, extra-hours, exit-exam, and graduation-plan
-  requests recorded by the existing advising-request workflow.
-- Pending Coordinator extra-hours decisions and approved extra-hours settlement
-  choices, including confirmed deferrals.
+It shows pending generic Graduation Plan, Exit Exam, and Extra Hours
+`AdvisingRequest` records that have no academic-term link. These records cannot
+be assigned to a term or academic year without inventing a mapping, so they
+appear once in this unscoped section instead of being repeated in term or
+formal-year results. They are clearly marked as requiring administrative
+reconciliation and are excluded from actionable request totals. Pending
+generic requests with a real academic-term reference appear in the selected
+term's separate legacy list. No historical record is mutated or guessed to be
+a duplicate of a formal record.
 
-The current branch has no separate financial-reversal request model or pending
-reversal workflow. FR-122's business rule names approval and settlement states,
-not a reversal-request state; the existing refund/cancel settlement values are
-terminal outcomes, not requests awaiting action. FR-120 separately requires a
-financial-reversal request that needs Coordinator action. If that workflow is
-added, it must be surfaced here as an awaiting-action category using its own
-authoritative record; the dashboard does not invent that record or treat a
-completed `Refunded` value as pending work.
+All three endpoints allow only Coordinator and Administrator roles, following
+the project's staff authorization conventions. Advisor and student roles are
+denied. Filters are applied in database queries before totals and pagination.
+Each section has independent filters, loading, error/retry, empty state,
+pagination and totals. All support grouping by student type, request type and
+current assigned Advisor, including an Unassigned Advisor group. Pagination
+is applied to student rows in the term section and request rows in the two
+reconciliation sections. Group totals are calculated over the full filtered
+result before pagination. A student with multiple requests contributes once
+to a group's distinct-student count and once per request to its request count.
 
-FR-6's `Ready to Process` is derived from the shared `advisingWorkflowReadiness`
-service. It means that the same FR-81 gates currently pass; no student review
-acknowledgement is invented. The persisted schedule remains
-`Ready for Student Review`, so the student can continue to view it and submit
-pre-processing slot changes. The calculation ignores stale student-wide status
-copies, uses term-scoped records, preserves all blockers, and treats confirmed
-deferral as a resolved choice rather than a processing blocker. FR-81 reruns the
-calculation in its transaction. Schedule review/process/reopen, generic
-advising-request create/withdraw/decision, slot-change submit/withdraw/decision,
-extra-hours create/decision, and extra-hours settlement activation share a
-transactional student write fence so overlapping changes conflict and retry.
-A schedule-linked pending slot-change record with mismatched student or term
-references is surfaced as an integrity blocker and cannot be silently ignored.
+## Term-scoped authoritative sources
 
-Required approvals are not inferred from every pending request. A removal
-approval is tied to a currently missing mandatory course; extra-hours approval
-or settlement is tied to courses explicitly associated with that request or
-selected courses requiring hours beyond the allowance. Validation remains a
-separate blocker when the schedule exceeds active hours or otherwise becomes
-invalid.
+| Data | Source and treatment |
+| --- | --- |
+| Normal-student swaps | `ScheduleSwapRequest` for the selected term; statuses remain governed by the swap workflow. Completed swaps are reflected for both participants. |
+| Advising schedule state | `StudentSchedule`, workflow history, and the shared `advisingWorkflowReadiness` calculation used by schedule processing. Stored `Student.workflowStatus` is not trusted as authoritative. |
+| Slot changes | Pending `AdvisingSlotChangeRequest` records scoped by student and term; each is actionable and listed. |
+| Mandatory-course removal | Pending generic `AdvisingRequest` records of this type. These remain the only generic advising requests treated as actionable because the current staff decision route supports them. The shared readiness service decides whether a removal approval blocks processing. |
+| Extra-hours decision and settlement | Dedicated `ExtraHoursRequest` records. Pending Coordinator decisions and required student payment choices are listed. Confirmed deferrals are informational and are not blockers. |
+| Financial reversal | `ExtraHoursSettlement.reversalRequest.status: PENDING`, joined in batches to its associated `ExtraHoursRequest`. Settlement and request must agree on student and selected term. The row includes the settlement identity, request version, and request timestamp, but no payment details. It is a Coordinator action item and is not itself a schedule-processing blocker. Rejected, completed, non-active, or unlinked settlements are excluded. A rejected request resubmitted on the same settlement appears once with its current persisted requestVersion; old attempts are not presented as active requests. |
 
-Graduation-plan and exit-exam rows on this branch come from actual pending
-`AdvisingRequest` records created by the existing generic advising-request
-controller. The dedicated `GraduationPlan` and `ExitExamRequest` workflows
-available on `origin/graduation-plans` are separate sources and are not queried
-by this branch's dashboard; that branch must be integrated before its dedicated
-request records can be included.
+The financial-reversal query uses the persisted request state, not a paid,
+deferred, refunded, or cancelled settlement status alone. It does not alter
+FR-102 reversal behavior, FR-117 refund notifications, or FR-120 request
+notifications.
 
-Before returning dashboard rows, the endpoint invokes the scheduling module's
-shared persisted swap-expiry service for the selected term. The GET therefore
-has this bounded domain-state side effect: expired requests are marked
-`Expired` using the same deadline rule as the swap routes. The dashboard does
-not calculate or persist a competing expiry rule itself.
+The term response separates actionable `totalPendingRequests` from
+`totalLegacyRecords`. Pending generic Graduation Plan, Exit Exam, and Extra
+Hours records left by the older workflow are displayed as **Legacy records ·
+administrative reconciliation** on the associated student row. They are not
+presented as actionable requests and do not inflate actionable request counts.
+Resolved generic records are not shown in that legacy-pending list. No records
+are deleted, mutated, automatically deduplicated, or migrated. The dashboard
+does not guess that a generic row duplicates a formal plan, exit-exam request,
+or dedicated extra-hours request. A separate product/data-owner decision is
+still needed for reconciling any old records and deciding whether to migrate
+or close them. The existing shared FR-81 readiness guard may still treat a
+term-linked legacy generic Extra Hours request as a blocker when its existing
+course/allowance conditions match. It remains labeled as legacy reconciliation
+here; this dashboard does not invent or expose an unsupported decision action.
+
+## Readiness and privacy
+
+`Ready to Process` is derived from the same complete schedule snapshot and
+authoritative FR-81 checks used by the processing path. These include current
+validation, relevant pending slot changes, required mandatory-removal and
+extra-hours approvals, and unresolved payment choices. Confirmed deferral is
+resolved. Unrelated requests and other-term records do not become blockers.
+The dashboard does not introduce a student confirmation action or editable
+status. The persisted schedule remains `Ready for Student Review` until the
+existing processing transition succeeds.
+
+Request projections contain only identifiers, request type/status, timestamps,
+and fields needed to associate records. The formal section excludes private
+plan assignment snapshots, exit-exam reasons/evidence, response notes, and
+financial provider or wallet details. Existing student directory fields and
+navigation behavior in the term section are unchanged.
 
 ## Verification limits
 
-Offline tests cover state derivation, Normal swap participants, Advising
-statuses and blockers, multiple requests, unassigned Advisors, grouping totals,
-pagination, term filters, and route authorization. Offline mocks do not verify
-MongoDB transaction conflict/retry behavior. No live MongoDB integration test
-is run as part of this feature verification. The shared project database was not
-contacted.
+Offline tests cover the term dashboard, formal request selection and grouping,
+financial-reversal association, term-linked and unscoped legacy visibility and
+count separation, authorization, filters, pagination, safe projections, and
+independent UI states. They use mocks and do not prove live MongoDB read performance,
+transaction topology, deployed index availability, or production-data
+consistency. No database connection or migration is part of this feature
+change. Complete live verification only against an explicitly approved,
+isolated disposable database; the shared application database must not be
+used for integration fixtures.

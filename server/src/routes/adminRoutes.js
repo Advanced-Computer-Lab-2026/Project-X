@@ -7,7 +7,7 @@ import StudentSchedule from '../../models/StudentSchedule.js';
 import { deriveTermWorkflows, WORKFLOW_SCHEDULE_FIELDS } from '../../services/advisingStatus.js';
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
-import { getCoordinatorPendingWork } from '../../controllers/coordinatorPendingWorkController.js';
+import { getCoordinatorPendingWork, getCoordinatorFormalPendingWork, getCoordinatorLegacyReconciliation } from '../../controllers/coordinatorPendingWorkController.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -146,6 +146,8 @@ router.get('/students', directoryAccess, async (req, res, next) => {
 
 // FR-122: term-scoped status and pending requests; reuses the persisted swap-expiry workflow check.
 router.get('/pending-work', pendingWorkAccess, getCoordinatorPendingWork);
+router.get('/pending-work/formal-requests', pendingWorkAccess, getCoordinatorFormalPendingWork);
+router.get('/pending-work/legacy-reconciliation', pendingWorkAccess, getCoordinatorLegacyReconciliation);
 
 router.get('/students/:id', directoryAccess, async (req, res, next) => {
   try {
