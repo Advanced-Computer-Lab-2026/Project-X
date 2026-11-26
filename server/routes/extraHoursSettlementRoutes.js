@@ -1,6 +1,7 @@
 import express from 'express';
 import { ROLES } from '../constants/identity.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
+import { getMyExtraHoursFinancialHistory } from '../controllers/extraHoursFinancialHistoryController.js';
 import {
   putSettlementChoice, getSettlement, postPayWithWallet, postPayWithGateway, postRetryGateway,
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
@@ -14,6 +15,8 @@ const router = express.Router();
 const studentOnly = [requireAuth, requireRoles(ROLES.ADVISING_STUDENT)];
 const staffOnly = [requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), requireAdvisingMembership];
 const own = '/me/extra-hours-requests/:requestId';
+// FR97: all payment attempts and deferred charges belonging to the signed-in student.
+router.get('/me/extra-hours-financial-history', studentOnly, getMyExtraHoursFinancialHistory);
 
 router.get(`${own}/settlement`, studentOnly, getSettlement);
 router.put(`${own}/settlement-choice`, studentOnly, putSettlementChoice);
