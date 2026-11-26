@@ -830,7 +830,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
-          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
+          {!self && <div className="eyebrow">ADVISING DETAILS</div>}
           <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>

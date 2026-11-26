@@ -414,7 +414,7 @@ function DraftScheduleBuilder({ student }) {
 
   return (
     <>
-      <div className="section-heading" style={{ marginTop: 0 }}>
+      <div className="section-heading draft-schedule-heading" style={{ marginTop: 0 }}>
         <div>
           <div className="eyebrow">COURSE PLANNING <span className="eyebrow-dot">·</span> DRAFT SCHEDULE</div>
           <label className="assignment-select">Academic term
