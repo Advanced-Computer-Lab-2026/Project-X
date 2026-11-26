@@ -39,10 +39,16 @@ const extraHoursSettlementSchema = new mongoose.Schema({
   // = the request id while the record is SUCCEEDED/OUTSTANDING, absent otherwise. The unique sparse index below is
   // what guarantees a request can never be paid twice, or paid AND deferred.
   activeKey: { type: String, default: undefined },
+  // Req 102: reversal audit metadata (populated when refunded or deferred charge cancelled).
+  reversedAt: { type: Date, default: null },
+  reversedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  reversalReason: { type: String, trim: true, default: '' },
+  refundWalletTransactionId: { type: String, trim: true, default: null },
 }, { timestamps: true });
 
 extraHoursSettlementSchema.index({ reference: 1 }, { unique: true });
 extraHoursSettlementSchema.index({ request: 1, attempt: 1 }, { unique: true });
+extraHoursSettlementSchema.index({ status: 1, method: 1, createdAt: -1 });
 extraHoursSettlementSchema.index({ activeKey: 1 }, { unique: true, partialFilterExpression: { activeKey: { $exists: true } } });
 
 export const ExtraHoursSettlement = mongoose.models.ExtraHoursSettlement || mongoose.model('ExtraHoursSettlement', extraHoursSettlementSchema);

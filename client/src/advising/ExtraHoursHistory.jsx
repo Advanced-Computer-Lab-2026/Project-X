@@ -1,3 +1,5 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import DataTable from '../components/ui/DataTable.jsx';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, Clock3, History, LoaderCircle, X } from 'lucide-react';
 import { getExtraHoursHistoryStaff, getMyExtraHoursHistory } from './api.js';
@@ -16,7 +18,7 @@ export const fullDateTime = (value) => {
 };
 export const money = (amount, currency = 'EGP') => (typeof amount === 'number' ? `${currency} ${amount.toLocaleString()}` : '—');
 
-const statusTone = (status) => (status === 'Paid' ? 'green' : ['Refunded', 'Cancelled', 'Failed'].includes(status) ? 'gray' : 'gold');
+const statusTone = (status) => (status === 'Paid' ? 'green' : ['Refunded', 'Cancelled', 'Failed', 'Withdrawn'].includes(status) ? 'gray' : 'gold');
 
 // Status pill; the status is always written out so it is not conveyed by colour alone.
 export function DisplayStatusPill({ status }) {
@@ -72,7 +74,7 @@ export function ExtraHoursHistory({ requestId, staff = false, collapsible = fals
             <div><small>CURRENT STATUS</small><DisplayStatusPill status={data.displayStatus} />{!data.displayStatus && <span className="table-muted">Not yet open for settlement</span>}</div>
             <div>
               <small>COORDINATOR DECISION</small>
-              <span className={`extra-hours-badge badge-${String(decision?.value || 'pending').toLowerCase()}`}>{decision?.value || 'Pending'}</span>
+              <span className={`extra-hours-badge badge-${String(decision?.value || 'pending').toLowerCase()}`}>{data.displayStatus === 'Withdrawn' ? 'Not reviewed — request withdrawn' : decision?.value || 'Pending'}</span>
               {decision?.decidedAt && <span className="table-muted"> {fullDateTime(decision.decidedAt)}{decision.coordinator?.fullName ? ` · ${decision.coordinator.fullName}` : ''}</span>}
               {decision?.note && <p className="eh-note">“{decision.note}”</p>}
             </div>
@@ -97,7 +99,7 @@ export function ExtraHoursHistory({ requestId, staff = false, collapsible = fals
           <div className="drawer-section-title" style={{ marginTop: 14 }}>PAYMENT ATTEMPTS</div>
           {data.settlements?.length ? (
             <div className="student-table-wrap">
-              <table className="student-table">
+              <DataTable className="student-table">
                 <thead><tr><th>ATTEMPT</th><th>METHOD</th><th>STATUS</th><th>REFERENCE</th><th>AMOUNT</th><th>DATE</th><th>DETAILS</th></tr></thead>
                 <tbody>
                   {data.settlements.map((item) => (
@@ -116,7 +118,7 @@ export function ExtraHoursHistory({ requestId, staff = false, collapsible = fals
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           ) : <p className="table-muted">No payment attempts yet.</p>}
         </>
@@ -144,8 +146,8 @@ export function ExtraHoursHistoryModal({ requestId, onClose }) {
   }, [onClose]);
 
   return (
-    <div className="extra-hours-modal-overlay" onClick={onClose}>
-      <div className="extra-hours-modal" role="dialog" aria-modal="true" aria-labelledby="eh-history-title" onClick={(e) => e.stopPropagation()}>
+    <WorkspacePage title="Academic services" onBack={onClose}>
+      <div className="extra-hours-modal" role="region"  aria-labelledby="eh-history-title" onClick={(e) => e.stopPropagation()}>
         <div className="extra-hours-modal-head">
           <div>
             <div className="eyebrow">EXTRA CREDIT HOURS · REQ 95</div>
@@ -156,7 +158,7 @@ export function ExtraHoursHistoryModal({ requestId, onClose }) {
         <div className="extra-hours-modal-body"><ExtraHoursHistory requestId={requestId} /></div>
         <div className="extra-hours-modal-footer"><button type="button" className="subtle-button" onClick={onClose}>Close</button></div>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }
 

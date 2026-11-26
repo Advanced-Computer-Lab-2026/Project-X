@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import connectDB from './config/db.js';
 import { getAuthConfig } from './config/jwt.js';
 import authRoutes from './routes/auth.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import adminRoutes from './src/routes/adminRoutes.js';
 import advisorRoutes from './src/routes/advisorRoutes.js';
@@ -19,6 +20,8 @@ import academicMetaRoutes from './routes/academicMetaRoutes.js';
 import academicTermRoutes from './routes/academicTermRoutes.js';
 import courseRoutes from './routes/courseRoutes.js';
 import calendarRoutes from './routes/calendarRoutes.js';
+import graduationPlanRoutes from './routes/graduationPlanRoutes.js';
+import exitExamRoutes from './routes/exitExamRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -40,6 +43,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/coordinator/advisors', advisorRoutes);
@@ -53,6 +57,8 @@ app.use('/api/academic-meta', academicMetaRoutes);
 app.use('/api/academic-terms', academicTermRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/calendar', calendarRoutes);
+app.use('/api/graduation-plans', graduationPlanRoutes);
+app.use('/api/exit-exams', exitExamRoutes);
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,

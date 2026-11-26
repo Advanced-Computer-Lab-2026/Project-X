@@ -1,3 +1,5 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import DataTable from '../components/ui/DataTable.jsx';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Plus,
@@ -349,7 +351,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                       <DisplayStatusPill status={req.displayStatus} />
                       <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
-                        {req.coordinatorDecision}
+                        {req.displayStatus === 'Withdrawn' ? 'Not reviewed — withdrawn' : req.coordinatorDecision}
                       </span>
                       <span className="request-status-badge">
                         Settlement: {req.settlementStatus}
@@ -359,7 +361,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
 
                   {/* Itemized pricing breakdown table (Req 88) */}
                   <div style={{ margin: '14px 0', overflowX: 'auto' }}>
-                    <table className="extra-hours-table" style={{ width: '100%', fontSize: 10 }}>
+                    <DataTable className="extra-hours-table" style={{ width: '100%', fontSize: 10 }}>
                       <thead>
                         <tr>
                           <th>Course</th>
@@ -392,7 +394,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                           </td>
                         </tr>
                       </tbody>
-                    </table>
+                    </DataTable>
                   </div>
 
                   <div className="request-card-footer">
@@ -432,7 +434,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
 
       {/* Request Modal */}
       {activeModal && (
-        <div className="advising-modal-overlay" role="dialog" aria-modal="true">
+        <WorkspacePage title="Academic services" onBack={handleCloseModal}>
           <div className="advising-modal">
             <div className="advising-modal-header">
               <h4>{activeModal}</h4>
@@ -642,7 +644,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
               </div>
             </form>
           </div>
-        </div>
+        </WorkspacePage>
       )}
     </div>
   );
@@ -977,7 +979,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
 
       {/* Decision Modal */}
       {activeItem && (
-        <div className="advising-modal-overlay" role="dialog" aria-modal="true">
+        <WorkspacePage title="Academic services" onBack={handleCloseDecision}>
           <div className="advising-modal">
             <div className="advising-modal-header">
               <h4>
@@ -1063,7 +1065,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
               </div>
             </form>
           </div>
-        </div>
+        </WorkspacePage>
       )}
     </section>
   );

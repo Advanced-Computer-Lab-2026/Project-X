@@ -6,6 +6,7 @@ import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import { resolveCreditHours } from './schedulingRules.js';
+import { isGermanCourse } from './germanCourses.js';
 import { normalizeCode, latestAttemptsByCode, passedCodeSet, curriculumSemester } from './advisingAllowance.js';
 
 export { normalizeCode };
@@ -26,6 +27,7 @@ export function termSeason(term) {
 // GUC curriculum semesters alternate: odd semesters run in Winter, even ones in Spring.
 // Used only when the catalogue has no explicit offeringSeason for the course.
 export function courseSeason(course, major) {
+  if (isGermanCourse(course)) return 'All';
   if (course.offeringSeason) return String(course.offeringSeason).trim();
   const placement = (course.curriculumPlacements || []).find(p => p.scope === major)
     || (course.curriculumPlacements || []).find(p => p.scope === 'Common');
@@ -135,7 +137,7 @@ export function evaluateCourseEligibility(course, ctx, draftCodes = new Set()) {
   // Offered in the selected season?
   const termName = termSeason(ctx.term);
   const season = courseSeason(course, student.major);
-  if (termName && season && termName.toLowerCase() !== season.toLowerCase()) {
+  if (termName && season && season.toLowerCase() !== 'all' && termName.toLowerCase() !== season.toLowerCase()) {
     return no('NOT_OFFERED_IN_SEASON', `${course.code} is offered in ${season}, but the selected term is ${termName}.`, 'Choose a course offered in the selected term\'s season.');
   }
 
