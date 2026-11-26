@@ -26,5 +26,20 @@ test('merged advising workspaces retain both features and their role boundaries'
     const finance = render('COORDINATOR', 'financial-records');
     assert.ok(finance.includes('Financial records'));
     assert.ok(!finance.includes('aria-label="Submitted graduation plans"'));
+    // Check the actual portal navigation, including its hidden drawer markup.
+    const previousWindow = globalThis.window, previousStorage = globalThis.localStorage;
+    globalThis.window = { matchMedia: () => ({ matches: true }), location: { search: '', pathname: '/', hash: '' } };
+    globalThis.localStorage = { getItem: () => null };
+    try {
+      const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
+      for (const role of ['ADVISING_STUDENT', 'NORMAL_STUDENT', 'ADVISOR', 'COORDINATOR', 'ADMINISTRATOR']) {
+        const html = renderToStaticMarkup(React.createElement(AuthContext.Provider,
+          { value: { user: { id: 'user', role, fullName: 'Test User' }, loading: false } }, React.createElement(App)));
+        assert.equal(html.includes('<span>Exit-exam requests</span>'), role === 'ADVISING_STUDENT', role);
+      }
+    } finally {
+      if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+      if (previousStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = previousStorage;
+    }
   } finally { await vite.close(); }
 });
