@@ -192,7 +192,7 @@ const students = [
     },
     {
         studentId: '63-20101', fullName: 'Nour Ashraf', email: 'nour.ashraf@student.guc.edu.eg', major: 'CS', semester: 5,
-        standing: 'Good Academic Standing', gpa: 2.1, advisor: 'noura.hassan@guc.edu.eg', advisingReason: 'Transfer student',
+        standing: 'Good Academic Standing', gpa: 2.1, advisor: 'noura.hassan@guc.edu.eg', advisingReason: 'Unattended courses',
         workflowStatus: 'Not Started', blockingStep: 'Advisor review', pendingRequestType: 'None', updatedAt: '2026-11-27T10:00:00',
         preferences: [
             { category: 'Preferred Day', value: 'Sunday', priority: 1 },
@@ -213,7 +213,7 @@ const students = [
             ['ELCT 301', 'passed', 'A-', '2025-2026', 'Winter'],
             ['CSEN 301', 'passed', 'B', '2025-2026', 'Winter'],
             ['MATH 401', 'passed', 'B-', '2025-2026', 'Spring'],
-            ['CSEN 403', 'passed', 'C+', '2025-2026', 'Spring'],
+            ['CSEN 403', 'unattended', null, '2025-2026', 'Spring'],
             ['CSIS 402', 'passed', 'C', '2025-2026', 'Spring'],
             ['CSEN 401', 'passed', 'A-', '2025-2026', 'Spring'],
             ['ELCT 401', 'passed', 'B', '2025-2026', 'Spring'],
