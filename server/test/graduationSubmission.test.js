@@ -166,6 +166,13 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
     const context = await send('ADVISOR', OWNER, 'planning-context', 'GET');
     assert.equal(context.status, 200);
     assert.deepEqual((await context.json()).data.courseRecord.remaining.map(item => item.courseCode), ['A']);
+    const feasible = await send('ADVISOR', OWNER, 'feasibility?academicYear=2035-2036&eligible=true&extraHours=100', 'GET');
+    assert.equal(feasible.status, 200); assert.equal(feasible.headers.get('cache-control'), 'no-store');
+    assert.equal((await feasible.json()).data.feasibility.status, 'FEASIBLE');
+    assert.equal((await send('ADVISOR',OWNER,'feasibility?academicYear=bad','GET')).status,400);
+    assert.equal((await send('ADVISOR',OWNER,'feasibility?academicYear=2035-2036&planId=bad','GET')).status,400);
+    assert.equal((await send('ADVISOR',OTHER,`feasibility?academicYear=2035-2036&planId=${PLAN}`,'GET')).status,404);
+    assert.equal((await send('ADVISING_STUDENT',STUDENT,'feasibility?academicYear=2035-2036','GET')).status,403);
     assert.equal((await send('ADVISING_STUDENT', STUDENT, 'planning-context', 'GET')).status, 403);
     assert.equal((await send('ADVISING_STUDENT', STUDENT)).status, 403);
     assert.equal((await send('ADVISOR', OTHER)).status, 404);
@@ -197,5 +204,10 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
     assert.equal((await check()).valid, false);
     const refreshedContext = await send('ADVISOR', OWNER, 'planning-context', 'GET');
     assert.deepEqual((await refreshedContext.json()).data.courseRecord.remaining.map(item => item.courseCode), ['A', 'B']);
+    Student.findById.mock.mockImplementation(() => { throw Error('PRIVATE_FEASIBILITY_STORAGE'); });
+    const failedSearch = await send('ADVISOR',OWNER,'feasibility?academicYear=2035-2036','GET');
+    assert.equal(failedSearch.status,500); const failureBody = await failedSearch.json();
+    assert.equal(failureBody.error.code,'FEASIBILITY_READ_ERROR'); assert.ok(failureBody.error.hint);
+    assert.ok(!JSON.stringify(failureBody).includes('PRIVATE_FEASIBILITY_STORAGE'));
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); mock.restoreAll(); }
 });

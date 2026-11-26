@@ -11,6 +11,7 @@ import { requireAuth, requireRoles, requireAdvisingMembership } from '../middlew
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
 import submittedGraduationPlanRoutes from './submittedGraduationPlanRoutes.js';
 import { publicDecision } from '../services/graduationPlanDecision.js';
+import { loadGraduationFeasibility } from '../services/graduationFeasibility.js';
 import acceptedGraduationPlanRoutes from './acceptedGraduationPlanRoutes.js';
 
 const router = express.Router();
@@ -27,6 +28,21 @@ router.param('studentId', async (req, res, next, id) => {
   } catch (error) { next(error); }
 });
 const ownDraft = req => ({ student: req.params.studentId, createdBy: req.auth.id, status: 'Draft' });
+router.get('/:studentId/feasibility', async (req, res, next) => {
+  try {
+    const year = req.query.academicYear;
+    if (typeof year !== 'string' || !/^\d{4}-\d{4}$/.test(year) || Number(year.slice(5)) !== Number(year.slice(0,4)) + 1) return fail(res, 400, 'INVALID_YEAR', 'Choose a valid planning academic year.', 'Select the starting year in Graduation drafts, then check feasibility.');
+    let plan = null;
+    if (req.query.planId !== undefined) {
+      if (typeof req.query.planId !== 'string' || !mongoose.isObjectIdOrHexString(req.query.planId)) return fail(res, 400, 'INVALID_PLAN_ID', 'Invalid plan reference.', 'Open one of your own saved plans.');
+      plan = await GraduationPlan.findOne({ _id: req.query.planId, student: req.params.studentId, createdBy: req.auth.id, academicYear: year }).lean();
+      if (!plan) return fail(res, 404, 'PLAN_NOT_FOUND', 'Plan not found.', 'Open one of your own saved plans for this academic year.');
+    }
+    const feasibility = await loadGraduationFeasibility(req.params.studentId, year, { plan });
+    if (!feasibility) return fail(res, 404, 'STUDENT_NOT_FOUND', 'Advising student not found.', 'Return to the advising list.');
+    res.set('Cache-Control', 'no-store').json({ success: true, data: { feasibility } });
+  } catch (error) { next(error); }
+});
 router.get('/:studentId/planning-context', async (req, res, next) => {
   try {
     const student = await Student.findById(req.params.studentId).lean();
@@ -75,8 +91,9 @@ router.post('/:studentId/exit-exams', async (req, res, next) => {
 });
 router.get('/:studentId/plans', async (req, res, next) => {
   try {
-    const plans = await GraduationPlan.find({ student: req.params.studentId, createdBy: req.auth.id }).sort({ createdAt: -1 }).select('-assignments -submissionValidation -decisions').lean();
-    res.json({ success: true, data: { plans } });
+    const plans = await GraduationPlan.find({ student: req.params.studentId, createdBy: req.auth.id }).sort({ createdAt: -1 }).select('-assignments -submissionValidation').lean();
+    // Show the owner why a plan returned to Draft without exposing audit snapshots.
+    res.set('Cache-Control', 'no-store').json({ success: true, data: { plans: plans.map(({ decisions, ...plan }) => ({ ...plan, decision: publicDecision(decisions?.at(-1)) })) } });
   } catch (error) { next(error); }
 });
 router.get('/:studentId/plans/:planId', async (req, res, next) => {
@@ -176,6 +193,7 @@ router.delete('/:studentId/drafts/:draftId', async (req, res, next) => {
 });
 router.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
+  if (req.path.endsWith('/feasibility')) return fail(res, 500, 'FEASIBILITY_READ_ERROR', 'Graduation feasibility could not be checked.', 'Try again. If the problem continues, ask the Administrator to check the academic data and database connection.');
   if (req.path.endsWith('/exit-exams')) return fail(res, 500, 'EXIT_EXAM_STORAGE_ERROR', 'The exit-exam request could not be loaded or saved.', 'Try again. If this continues, ask the Administrator to check the database connection.');
   return fail(res, 500, 'DRAFT_STORAGE_ERROR', 'The graduation draft operation could not be completed.', 'Try again. If this continues, contact the Administrator to check the database connection.');
 });

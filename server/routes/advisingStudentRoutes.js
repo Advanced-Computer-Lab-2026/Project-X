@@ -32,6 +32,7 @@ import {
     getExtraHoursRequests,
     getExtraHoursRequestById,
     decideExtraHoursRequest,
+    withdrawExtraHoursRequest,
     getMyExtraHoursRequests,
     getMyExtraHoursRequestById,
 } from '../controllers/extraHoursController.js';
@@ -77,6 +78,7 @@ router.post('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINAT
 router.get('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequests);
 router.get('/extra-hours-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequestById);
 router.post('/extra-hours-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideExtraHoursRequest);
+router.post('/extra-hours-requests/:requestId/withdraw', requireRoles(ROLES.ADVISOR), withdrawExtraHoursRequest);
 
 router.get('/advising-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestsStaff);
 router.get('/advising-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestByIdStaff);

@@ -349,7 +349,7 @@ export function StudentAdvisingRequests({ termId, schedule }) {
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                       <DisplayStatusPill status={req.displayStatus} />
                       <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
-                        {req.coordinatorDecision}
+                        {req.displayStatus === 'Withdrawn' ? 'Not reviewed — withdrawn' : req.coordinatorDecision}
                       </span>
                       <span className="request-status-badge">
                         Settlement: {req.settlementStatus}

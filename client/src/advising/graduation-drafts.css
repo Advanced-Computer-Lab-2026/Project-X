@@ -80,5 +80,10 @@
 .submitted-graduation-plans .submitted-date-filter { gap: 4px; padding-left: 8px; font-size: 9px; }
 .submitted-graduation-plans .filterbar { flex-wrap: wrap; }
 .graduation-decision-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.graduation-rejection { border-left:3px solid var(--ink); }
+.graduation-rejection > b { display:block;margin-bottom:8px; }
+.graduation-prerequisites { margin-top: 7px; max-width: 480px; white-space: normal; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.graduation-prerequisites small { display: block; margin-top: 3px; }
+.graduation-prerequisites .graduation-prerequisite-blocked { color: var(--ink); font-weight: 600; }
 .submitted-graduation-plans .submitted-date-filter input { padding-right: 2px; max-width: 132px; }
 .submitted-graduation-plans .filter-select-wrap:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }

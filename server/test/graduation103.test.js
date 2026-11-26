@@ -37,10 +37,23 @@ test('FR103 retakes, normalized codes, missing outstanding courses and duplicate
   const result = graduationAcademicHistory(student, [catalogueCourse('CSEN 101'), catalogueCourse('CSEN101')], [{ courseCode: 'csen101', status: 'passed' }, { courseCode: 'MISSING', status: 'failed' }]);
   assert.equal(result.remaining.length, 0); assert.equal(result.requirementWarnings.length, 2);
 });
-test('FR103 contact hours never substitute for unknown credit hours', () => {
+test('FR103 uses MET/DMET Total Hours when a separate credit-hour value is absent', () => {
   const result = graduationAcademicHistory(student, [catalogueCourse('A', { creditHours: null, contactHours: { total: 6 } })], []);
-  assert.equal(result.remaining[0].creditHours, null);
-  assert.ok(codes({ remaining: result.remaining }).includes('MISSING_CREDIT_HOURS'));
+  assert.equal(result.remaining[0].creditHours, 6);
+  assert.ok(!codes({ remaining: result.remaining }).includes('MISSING_CREDIT_HOURS'));
+  const math = graduationAcademicHistory(student, [catalogueCourse('MATH 103', { creditHours: null, contactHours: { lecture: 4, tutorial: 4, lab: 0, total: 8 } })], []);
+  assert.equal(math.remaining[0].creditHours, 8); // Use total directly, not the count of two-hour sessions.
+});
+test('FR103 credit fallback matches main and still rejects missing/invalid totals', () => {
+  for (const total of [undefined, null, '', 0, -1, NaN, 'invalid']) {
+    const result = graduationAcademicHistory(student, [catalogueCourse('A', { creditHours: null, contactHours: { total } })], []);
+    assert.equal(result.remaining[0].creditHours, null);
+    assert.ok(codes({ remaining: result.remaining }).includes('MISSING_CREDIT_HOURS'));
+  }
+  const explicit = graduationAcademicHistory(student, [catalogueCourse('A', { creditHours: 4, contactHours: { total: 8 } })], []);
+  assert.equal(explicit.remaining[0].creditHours, 4);
+  const numeric = graduationAcademicHistory(student, [catalogueCourse('A', { creditHours: null, contactHours: { total: '8' } })], []);
+  assert.equal(numeric.remaining[0].creditHours, 8);
 });
 test('FR103 allowance reader scopes by student and term, aggregates payments/deferrals and confirms zero', async () => {
   let filter;
@@ -110,5 +123,5 @@ test('FR103 course-specific activated limits remain correct when an exit-exam ch
   const result = checkExitExamPlacement({ ...input(), remaining: [course('A', { offeringSeason: 'Spring' }), course('B', { offeringSeason: 'Spring', creditHours: 24 })],
     records: [{ courseCode: 'A', status: 'failed', academicYear: '2025-2026', term: 'Winter' }], activatedAllowances,
     plan: { status: 'Draft', academicYear: '2026-2027', assignments: [{ courseCode: 'B', term: 'Spring' }] } });
-  assert.equal(result.status, 'CAN_SCHEDULE'); assert.deepEqual(result.availableTerms, ['Spring']);
+  assert.equal(result.status, 'CAN_SCHEDULE'); assert.deepEqual(result.availableTerms, ['Spring', 'Summer']);
 });

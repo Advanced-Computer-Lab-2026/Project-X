@@ -38,6 +38,7 @@ export const createExtraHoursRequest = (data) => request('/extra-hours-requests'
 export const getExtraHoursRequests = (filters = {}, signal) => request('/extra-hours-requests', { params: filters, signal });
 export const getExtraHoursRequestById = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideExtraHoursRequest = (requestId, decisionData) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+export const withdrawExtraHoursRequest = (requestId) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
 export const getMyExtraHoursRequests = (params = {}, signal) => request('/me/extra-hours-requests', { params, signal });
 export const getMyExtraHoursRequestById = (requestId, signal) => request(`/me/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
 
