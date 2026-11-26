@@ -4,8 +4,8 @@ import { requireAuth, requireRoles, requireAdvisingMembership } from '../middlew
 import {
     getSummary, createDraft, getDraft, putMandatory, getEligibleCourses,
     addCourse, removeCourse, saveDraft, getValidation,
-    getBachelorProject, putBachelorProject, removeBachelorProject,
 } from '../controllers/advisingScheduleController.js';
+import { getBachelorProject, putBachelorProject, removeBachelorProject, checkBachelorProject } from '../controllers/bachelorProjectController.js';
 
 const router = express.Router();
 
@@ -22,9 +22,10 @@ router.get('/:studentId/draft/validation', editors, getValidation);
 router.get('/:studentId/eligible-courses', editors, getEligibleCourses);
 router.post('/:studentId/draft/courses', editors, addCourse);
 router.delete('/:studentId/draft/courses/:courseCode', editors, removeCourse);
-// FR60: Bachelor Project (Winter or Spring) with up to 4 additional courses held as extra hours.
+// FR60: Bachelor Project (Winter or Spring) with up to 4 additional courses requested as extra hours (Reqs 83-95).
 router.get('/:studentId/bachelor-project', editors, getBachelorProject);
 router.put('/:studentId/bachelor-project', editors, putBachelorProject);
+router.post('/:studentId/bachelor-project/check', editors, checkBachelorProject); // validation only, never saves
 router.delete('/:studentId/bachelor-project', editors, removeBachelorProject);
 
 export default router;

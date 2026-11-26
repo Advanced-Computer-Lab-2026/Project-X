@@ -1,3 +1,6 @@
+import PrepareGermanCourses from './PrepareGermanCourses.jsx';
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useState, useMemo } from 'react';
 import {
   Search, Plus, SlidersHorizontal, BookOpen, Clock, Users, MapPin,
@@ -17,6 +20,7 @@ import CreateOfferingModal from './CreateOfferingModal.jsx';
 import DuplicateOfferingsModal from './DuplicateOfferingsModal.jsx';
 
 export default function CourseOfferings({ setToast }) {
+  const [germanPage, setGermanPage] = useState(false);
   const [offerings, setOfferings] = useState([]);
   const [meta, setMeta] = useState({ courses: [], terms: [], staff: [] });
   const [loading, setLoading] = useState(true);
@@ -221,11 +225,12 @@ export default function CourseOfferings({ setToast }) {
           </p>
         </div>
         <div className="heading-actions">
+          <button className="subtle-button" onClick={() => setGermanPage(true)}>Prepare German courses</button>
           <button className="subtle-button" onClick={fetchData} title="Refresh offerings">
             <RefreshCw size={15} /> Refresh
           </button>
           <button className="subtle-button" onClick={() => setDuplicateModalOpen(true)} title="Copy offerings from a previous Winter, Spring or Summer term">
-            <Copy size={15} /> Duplicate Term
+            <Copy size={15} /> Duplicate Course
           </button>
           <button className="btn-primary" onClick={() => setCreateModalOpen(true)}>
             <Plus size={16} /> New Offering
@@ -403,7 +408,7 @@ export default function CourseOfferings({ setToast }) {
           </div>
         ) : (
           <div className="student-table-wrap">
-            <table className="student-table">
+            <DataTable className="student-table">
               <thead>
                 <tr>
                   <th>COURSE</th>
@@ -427,16 +432,14 @@ export default function CourseOfferings({ setToast }) {
                       key={offering._id}
                       onClick={() => setSelectedOfferingId(offering._id)}
                       tabIndex="0"
+                      onKeyDown={event => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setSelectedOfferingId(offering._id); } }}
                       className={selectedOfferingId === offering._id ? 'row-selected' : ''}
                       style={{ cursor: 'pointer' }}
                     >
                       <td>
                         <div className="person-cell">
-                          <span className={`student-avatar avatar-${offering.course?.major?.toLowerCase() || 'met'}`}>
-                            {offering.course?.code?.slice(0, 4) || 'CRS'}
-                          </span>
                           <span>
-                            <b>{offering.course?.code}</b>
+                            <button type="button" className="text-button" onClick={event => { event.stopPropagation(); setSelectedOfferingId(offering._id); }}>{offering.course?.code}</button>
                             <small>{offering.course?.name}</small>
                           </span>
                         </div>
@@ -474,34 +477,7 @@ export default function CourseOfferings({ setToast }) {
                         </div>
                       </td>
 
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                          <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                            {slots.length} assigned slot{slots.length === 1 ? '' : 's'}
-                          </span>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                            {slots.slice(0, 3).map((s, idx) => (
-                              <span
-                                key={idx}
-                                style={{
-                                  fontSize: '0.7rem',
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  background: 'var(--surface-subtle)',
-                                  border: '1px solid var(--border-color)',
-                                }}
-                              >
-                                {s.type[0]}: {s.day.slice(0, 3)} P{s.period} ({s.location})
-                              </span>
-                            ))}
-                            {slots.length > 3 && (
-                              <span style={{ fontSize: '0.7rem', opacity: 0.6 }}>
-                                +{slots.length - 3} more
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </td>
+                      <td><button type="button" className="subtle-button" onClick={event => { event.stopPropagation(); setSlotModalOffering(offering); }}><Clock size={16}/>Slots ({slots.length})</button></td>
 
                       <td>
                         <span style={{ fontSize: '0.85rem' }}>
@@ -518,15 +494,7 @@ export default function CourseOfferings({ setToast }) {
 
                       <td>
                         <div style={{ display: 'flex', gap: '6px' }}>
-                          <button
-                            type="button"
-                            className="subtle-button"
-                            style={{ padding: '4px 8px', fontSize: '0.8rem' }}
-                            onClick={(e) => { e.stopPropagation(); setSlotModalOffering(offering); }}
-                            title="Manage schedule slots & capacity"
-                          >
-                            <Clock size={13} style={{ marginRight: '4px' }} /> Slots
-                          </button>
+
                           <button
                             type="button"
                             className="subtle-button"
@@ -536,20 +504,18 @@ export default function CourseOfferings({ setToast }) {
                           >
                             <Edit3 size={13} style={{ marginRight: '4px' }} /> Edit
                           </button>
-                          <button className="row-open" aria-label={`Open ${offering.course?.code}`} onClick={(e) => { e.stopPropagation(); setSelectedOfferingId(offering._id); }}>
-                            <ArrowRight size={15} />
-                          </button>
                         </div>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </div>
 
+      {germanPage && <PrepareGermanCourses terms={meta.terms} termId={termFilter} onClose={() => setGermanPage(false)} onPrepared={message => { showToast('success', message); fetchData(); }}/>}
       {/* FR-25: Slots Management Modal */}
       {slotModalOffering && (
         <SlotManagerModal
@@ -646,7 +612,7 @@ export default function CourseOfferings({ setToast }) {
       )}
 
       {selectedOffering && (
-        <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setSelectedOfferingId(null)}>
+        <WorkspacePage title="Academic services" onBack={() => setSelectedOfferingId(null)}>
           <aside className="student-drawer" aria-label={`${selectedOffering.course?.code} details`}>
             <div className="drawer-top">
               <button className="back-button" onClick={() => setSelectedOfferingId(null)}>
@@ -732,7 +698,7 @@ export default function CourseOfferings({ setToast }) {
               <div className="workflow-card" style={{ overflowX: 'auto', padding: '0 10px' }}>
                 {selectedOffering.scheduleSlots?.length > 0 ? (
                   <div style={{ minWidth: '450px' }}>
-                    <table className="student-table" style={{ background: 'transparent', width: '100%' }}>
+                    <DataTable className="student-table" style={{ background: 'transparent', width: '100%' }}>
                       <thead>
                         <tr>
                           <th style={{ background: 'transparent', padding: '8px' }}>TYPE / GRP</th>
@@ -761,7 +727,7 @@ export default function CourseOfferings({ setToast }) {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </DataTable>
                   </div>
                 ) : (
                   <div className="empty-state" style={{ padding: '20px' }}>
@@ -801,7 +767,7 @@ export default function CourseOfferings({ setToast }) {
               ) : null}
             </div>
           </aside>
-        </div>
+        </WorkspacePage>
       )}
 
       {/* Floating Toast Notification (FR-27) */}

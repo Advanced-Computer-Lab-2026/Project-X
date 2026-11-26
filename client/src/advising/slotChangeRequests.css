@@ -60,12 +60,13 @@
 .slot-change-scope { margin:0;padding:11px 18px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--paper) 48%,var(--surface)); }
 .slot-request-filter-panel { display:grid;grid-template-columns:minmax(240px,1.5fr) repeat(5,minmax(115px,1fr)) auto;align-items:end;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--paper) 30%,var(--surface)); }
 .slot-request-filter-panel > label { display:flex;min-width:0;flex-direction:column;gap:5px;color:var(--muted);font-size:8px;font-weight:600; }
-.slot-request-filter-panel input,.slot-request-filter-panel select { width:100%;min-width:0;height:34px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:400 9px 'DM Sans',sans-serif; }
+.slot-request-filter-panel input,.slot-request-filter-panel select { width:100%;min-width:0;height:34px;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink);font:400 9px 'DM Sans',sans-serif;box-sizing:border-box; }
+.slot-request-filter-panel select { appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:calc(100% - 11px) center;padding-right:28px;cursor:pointer; }
 .slot-request-filter-panel input:focus,.slot-request-filter-panel select:focus { outline:2px solid color-mix(in srgb,var(--teal) 25%,transparent);border-color:var(--teal); }
 .slot-request-search { position:relative;display:flex;align-items:center; }
-.slot-request-search > svg { position:absolute;left:10px;color:var(--muted);pointer-events:none; }
+.slot-request-search > svg { position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;margin:0; }
 .slot-request-search input { padding-left:32px; }
-.slot-request-search button { position:absolute;right:5px;display:grid;place-items:center;width:24px;height:24px;border:0;background:transparent;color:var(--muted); }
+.slot-request-search button { position:absolute;right:5px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;border:0;background:transparent;color:var(--muted); }
 .slot-request-own-scope { display:grid;gap:5px;align-content:end;height:100%;padding:0 9px 5px;border:1px solid transparent;color:var(--muted);font-size:8px; }
 .slot-request-own-scope b { color:var(--ink);font-size:9px;font-weight:500; }
 .slot-request-clear-filters { min-height:34px;padding:0 9px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--muted);font:500 8px 'DM Sans',sans-serif;white-space:nowrap; }

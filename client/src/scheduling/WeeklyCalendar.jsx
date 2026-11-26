@@ -6,10 +6,10 @@ const inPeriod = (slot, period) => slot.startTime && slot.endTime
   ? slot.startTime < period.end && slot.endTime > period.start
   : Number(slot.period) === period.period;
 
-const slotCard = (slot, index) => <article className="schedule-slot" key={`${slot.slotId || slot._id}-${index}`} title={slot.courseName}>
+const slotCard = (slot, index) => <article className={`schedule-slot slot-${String(slot.type).toLowerCase()}`} key={`${slot.slotId || slot._id}-${index}`} title={slot.courseName}>
   <b>{slot.courseCode}</b>
   <strong>{slot.startTime}-{slot.endTime}</strong>
-  <span>{slot.type}{slot.meetingNumber ? ` · meeting ${slot.meetingNumber}` : ''}</span>
+  <span>{slot.type}</span>
   <span>{slot.location}</span>
 </article>;
 
@@ -17,6 +17,7 @@ export default function WeeklyCalendar({ slots = [] }) {
   const otherTimes = slots.filter(slot => days.includes(slot.day) && !DAILY_PERIODS.some(period => inPeriod(slot, period)));
   const unknownDays = slots.filter(slot => !days.includes(slot.day));
   return <>
+    <div className="schedule-legend" aria-label="Schedule component colors"><span className="legend-lecture">Lecture</span><span className="legend-tutorial">Tutorial</span><span className="legend-lab">Lab</span></div>
     <div className="student-table-wrap schedule-timetable-wrap">
       <table className="student-table schedule-timetable" aria-label="Weekly calendar">
         <thead><tr><th scope="col">TIME SLOT</th>{days.map((day) => <th scope="col" key={day}>{day}

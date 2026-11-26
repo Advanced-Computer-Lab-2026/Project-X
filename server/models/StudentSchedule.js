@@ -18,34 +18,37 @@ const studentScheduleSchema = new mongoose.Schema(
       creditHours: { type: Number, default: null },
       // Set by the advising draft flow (Req 63): failed/unattended courses selected as mandatory.
       mandatory: { type: Boolean, default: false },
+      // Reqs 90-95: set when the course was added by a paid/deferred extra-hours request. LOCKS the course: it can only
+      // leave through a refund or cancellation (Req 102), never through the normal remove-course flow.
+      extraHoursRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'ExtraHoursRequest', default: null },
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],
-    // FR60: the Bachelor Project of an eligible student and its additional courses. The additional courses are
-    // extra hours: they stay here, outside `courses`, until the extra-hours request is approved and paid.
+    // FR60: the Bachelor Project planned on this draft. The season is chosen by the Advisor/Coordinator and can differ
+    // from this schedule's term; academicTerm is the term of that season the project is taken in. The additional
+    // courses are extra hours: they are requested through extraHoursRequest (Reqs 83-95) and only join the usable
+    // schedule of academicTerm when that workflow activates them.
     bachelorProject: {
       type: new mongoose.Schema({
-        // Chosen by the Advisor/Coordinator; it does not have to match this schedule's own term.
         season: { type: String, enum: ['Winter', 'Spring'], required: true },
-        // The term of that season the additional courses were validated against (null when none exists yet).
-        academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', default: null },
-        academicTermName: { type: String, default: null },
+        academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', required: true },
+        academicTermName: { type: String, default: '' },
         additionalCourses: [{
+          _id: false,
           offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
           courseCode: { type: String, required: true },
           courseName: { type: String, required: true },
-          creditHours: { type: Number, required: true },
+          // Official catalogue credit hours only (null when the catalogue has none); contact hours are kept apart.
+          creditHours: { type: Number, default: null, min: 0 },
+          contactHours: { type: Number, default: null, min: 0 },
           category: { type: String, enum: ['Core', 'Humanities'], required: true },
         }],
-        extraHours: {
-          requestedHours: { type: Number, min: 0, default: 0 },
-          approvalStatus: { type: String, enum: ['Not Required', 'Pending Approval', 'Approved', 'Rejected'], default: 'Not Required' },
-          paymentStatus: { type: String, enum: ['Not Required', 'Not Started', 'Awaiting Payment', 'Paid'], default: 'Not Required' },
-        },
+        graduatingWithinOneYear: { type: Boolean, default: false },
+        extraHoursRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'ExtraHoursRequest', default: null },
         addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         addedByRole: String,
-        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         addedAt: Date,
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         updatedAt: Date,
       }, { _id: false }),
       default: null,

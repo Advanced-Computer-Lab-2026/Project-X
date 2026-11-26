@@ -1,3 +1,5 @@
+import InstructorDropdown from './InstructorDropdown.jsx';
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useState } from 'react';
 import { X, Sliders, AlertCircle, Trash2 } from 'lucide-react';
 import { updateOfferingStatus, deleteOffering } from './api.js';
@@ -29,7 +31,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         status,
         capacity: Number(capacity),
         coordinatorId: coordinatorId || null,
-        instructors: instructors.length > 0 ? instructors : undefined,
+        instructors,
         instructorNames: instructorNames.split(',').map(name => name.trim()).filter(Boolean),
         teachingAssistants: teachingAssistants.split(',').map(m => m.trim()).filter(Boolean),
         eligibleMajors: eligibleMajors.split(',').map(m => m.trim()).filter(Boolean),
@@ -69,8 +71,8 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '540px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
+    <WorkspacePage title="OfferingStatus" label="Course offerings" onBack={onClose}>
+      <div className="page-form offering-form">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -99,7 +101,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label className="field-label">Offering Status (FR-27)</label>
-                <select
+                <select aria-label="Offering Status (FR-27)"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
@@ -120,7 +122,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
               <div>
                 <label className="field-label">Total Student Capacity</label>
-                <input
+                <input aria-label="Total Student Capacity"
                   type="number"
                   min="1"
                   value={capacity}
@@ -133,7 +135,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
             <div>
               <label className="field-label">Course Coordinator</label>
-              <select
+              <select aria-label="Course Coordinator"
                 value={coordinatorId}
                 onChange={(e) => setCoordinatorId(e.target.value)}
                 style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
@@ -149,29 +151,17 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="field-label">Other Instructors</label>
-                <select
-                  multiple
-                  value={instructors}
-                  onChange={(e) => setInstructors(Array.from(e.target.selectedOptions, option => option.value))}
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
-                >
-                  {staffList.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.fullName || s.email}
-                    </option>
-                  ))}
-                </select>
+                <InstructorDropdown staff={staffList} value={instructors} onChange={setInstructors}/>
               </div>
 
               <div>
                 <label className="field-label">Teaching Assistants (comma separated)</label>
-                <textarea
-                  rows="2"
+                <input aria-label="Teaching Assistants (comma separated)"
+                  type="text"
                   value={teachingAssistants}
                   onChange={(e) => setTeachingAssistants(e.target.value)}
                   placeholder="e.g. TA Ahmed, TA Sara"
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
             </div>
@@ -185,7 +175,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label className="field-label">Eligible Majors (comma separated)</label>
-                <input
+                <input aria-label="Eligible Majors (comma separated)"
                   type="text"
                   value={eligibleMajors}
                   onChange={(e) => setEligibleMajors(e.target.value)}
@@ -196,7 +186,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
               <div>
                 <label className="field-label">Eligible Semesters (comma separated)</label>
-                <input
+                <input aria-label="Eligible Semesters (comma separated)"
                   type="text"
                   value={eligibleSemesters}
                   onChange={(e) => setEligibleSemesters(e.target.value)}
@@ -208,7 +198,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
 
             <div>
               <label className="field-label">Coordinator Notes / Advising Remarks</label>
-              <textarea
+              <textarea aria-label="Coordinator Notes / Advising Remarks"
                 rows="2"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -250,6 +240,6 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
           </div>
         </form>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }

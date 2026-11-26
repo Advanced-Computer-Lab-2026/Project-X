@@ -6,11 +6,13 @@ import { pathToFileURL } from 'node:url';
 import connectDB from './config/db.js';
 import { getAuthConfig } from './config/jwt.js';
 import authRoutes from './routes/auth.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import adminRoutes from './src/routes/adminRoutes.js';
 import advisorRoutes from './src/routes/advisorRoutes.js';
 import studentRoutes from './src/routes/studentRoutes.js';
 import advisingStudentRoutes from './routes/advisingStudentRoutes.js';
+import extraHoursSettlementRoutes from './routes/extraHoursSettlementRoutes.js';
 import advisingScheduleRoutes from './routes/advisingScheduleRoutes.js';
 import schedulingRoutes from './routes/schedulingRoutes.js';
 import courseOfferingRoutes from './routes/courseOfferingRoutes.js';
@@ -39,10 +41,12 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/coordinator/advisors', advisorRoutes);
 app.use('/api/students', studentRoutes);
+app.use('/api/advising-students', extraHoursSettlementRoutes); // Reqs 90-95; must precede advisingStudentRoutes (its staff-only guard)
 app.use('/api/advising-students', advisingStudentRoutes);
 app.use('/api/advising-schedules', advisingScheduleRoutes);
 app.use('/api/scheduling', schedulingRoutes);

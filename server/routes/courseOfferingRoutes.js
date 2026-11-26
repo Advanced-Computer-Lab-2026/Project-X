@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getOfferings,
+  prepareGermanOfferings,
   getOfferingById,
   createOffering,
   updateOfferingSlots,
@@ -9,6 +10,7 @@ import {
   publishTermOfferings,
   unpublishTermOfferings,
   duplicateTermOfferings,
+  getDuplicationSource,
 } from '../controllers/courseOfferingController.js';
 import { ROLES } from '../constants/identity.js';
 import { requireAuth, requireRoles } from '../middleware/auth.js';
@@ -22,7 +24,9 @@ router.post('/term/:termId/publish', publishTermOfferings);
 router.post('/term/:termId/unpublish', unpublishTermOfferings);
 
 // FR-24: Duplicate offerings from a previous Winter/Spring/Summer term into a target term
+router.get('/duplicate/source', getDuplicationSource);
 router.post('/duplicate', duplicateTermOfferings);
+router.post('/german/prepare', prepareGermanOfferings);
 
 // FR-26: View & Filter Offerings
 router.get('/', getOfferings);

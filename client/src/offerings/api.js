@@ -50,6 +50,7 @@ export const getOfferingById = (id, signal) =>
 // FR-22 / FR-23: Create new offering
 export const createCourseOffering = (payload, signal) =>
   request(`${API_URL}/api/offerings`, { method: 'POST', body: payload, signal });
+export const prepareGermanOfferings = (payload) => request(`${API_URL}/api/offerings/german/prepare`, { method: 'POST', body: payload });
 
 // FR-25: Define or update schedule slots and capacities
 export const updateOfferingSlots = (id, { scheduleSlots, capacity }, signal) =>
@@ -81,10 +82,18 @@ export const unpublishTermOfferings = (termId, signal) =>
   });
 
 // FR-24: Duplicate offerings from a previous Winter/Spring/Summer term into a target term
-export const duplicateTermOfferings = ({ sourceYear, sourceSeason, targetTermId }, signal) =>
+// sourceOfferingIds: the offerings of the source term to copy (omit to copy all of them).
+export const duplicateTermOfferings = ({ sourceYear, sourceSeason, targetTermId, sourceOfferingIds }, signal) =>
   request(`${API_URL}/api/offerings/duplicate`, {
     method: 'POST',
-    body: { sourceYear, sourceSeason, targetTermId },
+    body: { sourceYear, sourceSeason, targetTermId, ...(sourceOfferingIds ? { sourceOfferingIds } : {}) },
+    signal,
+  });
+
+// FR-24: offerings of the source term for the selection checklist (targetTermId is optional).
+export const getDuplicationSource = ({ sourceYear, sourceSeason, targetTermId }, signal) =>
+  request(`${API_URL}/api/offerings/duplicate/source`, {
+    params: { sourceYear, sourceSeason, targetTermId },
     signal,
   });
 

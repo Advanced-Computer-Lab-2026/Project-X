@@ -8,6 +8,7 @@ import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import CourseOffering from '../models/CourseOffering.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { resolveCreditHours, SchedulingError } from '../services/schedulingRules.js';
 import { inTransaction, releaseCourseSlots } from '../services/advisingSlots.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
@@ -16,12 +17,8 @@ import {
     calculateAllowance, getEffectiveExtraHours, hoursSummary, selectedHoursOf, deriveAdvisingReasons, bachelorEligibility,
     projectWorkflowStatus, deriveBlockingStep, normalizeCode, PROBATION_REDUCTION_PERCENT,
 } from '../services/advisingAllowance.js';
-import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses, termSeason } from '../services/advisingEligibility.js';
+import { loadAdvisingContext, getMandatoryCourses, evaluateCourseEligibility, listEligibleCourses } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed, issueToString, groupIssues } from '../services/advisingValidation.js';
-import {
-    BachelorProjectError, requireProjectSeason, findProjectTerm, resolveAdditionalCourses, listAdditionalCandidates, countSelection,
-    nextExtraHours, canActivateAdditionalCourses, extraHoursBlocker, PROJECT_SEASONS,
-} from '../services/bachelorProject.js';
 
 const MAX_MANDATORY_CODES = 50;
 const MAX_COURSE_CODE_LENGTH = 30;
@@ -51,9 +48,6 @@ const handle = (action, fn) => async (req, res) => {
     } catch (error) {
         // Errors raised by requireRule in the shared services have no specific code.
         if (error instanceof SchedulingError) return fail(res, error.status, error.code || 'ADVISING_SCHEDULE_ERROR', error.message, error.hint);
-        if (error instanceof BachelorProjectError) {
-            return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message, hint: error.hint, ...(error.details ? { details: error.details } : {}) } });
-        }
         return serverError(res, error, action);
     }
 };
@@ -147,6 +141,8 @@ const serializeDraft = (schedule) => ({
         courseName: course.courseName,
         creditHours: course.creditHours ?? null,
         mandatory: Boolean(course.mandatory),
+        extraHoursLocked: Boolean(course.extraHoursRequest),
+        extraHoursRequest: course.extraHoursRequest ?? null,
         slots: course.slots || [],
     })),
     createdAt: schedule.createdAt,
@@ -265,6 +261,13 @@ export const getSummary = handle('load the advising summary', async (req, res) =
             updatedAt: schedule?.updatedAt ?? null,
         },
         bachelorProject: bachelorEligibility({ student, records: ctx.records, catalogue: ctx.catalogue }),
+        extraHoursRequests: await ExtraHoursRequest.find({
+            student: student._id,
+            ...(term ? { academicTerm: term._id } : {}),
+        })
+        .sort({ createdAt: -1 })
+        .populate('coordinator', 'fullName email')
+        .lean(),
     });
 });
 
@@ -397,12 +400,6 @@ export const addCourse = handle('add the course to the draft', async (req, res) 
     if (inDraft.has(code)) {
         throw new ApiError(409, 'COURSE_ALREADY_IN_DRAFT', `${course.code} is already in the draft.`, 'Pick a course that is not in the draft yet.');
     }
-    // FR60: a Bachelor Project additional course waits for extra-hours approval and payment; it must not
-    // enter the usable schedule through the normal add-course step.
-    if ((schedule.bachelorProject?.additionalCourses || []).some(c => normalizeCode(c.courseCode) === code)) {
-        throw new ApiError(409, 'COURSE_IS_BACHELOR_EXTRA', `${course.code} is already selected as a Bachelor Project additional course.`,
-            'It joins the schedule once its extra hours are approved and paid. Remove it from the Bachelor Project first to add it normally.');
-    }
     const eligibility = evaluateCourseEligibility(course, ctx, inDraft);
     if (!eligibility.eligible) {
         throw new ApiError(eligibility.code === 'MANDATORY_COURSE' ? 409 : 422, eligibility.code,
@@ -447,6 +444,10 @@ export const removeCourse = handle('remove the course from the draft', async (re
     if (!entry) {
         throw new ApiError(404, 'COURSE_NOT_IN_DRAFT', `${rawCode} is not in this draft.`, 'Refresh the draft to see its current courses.');
     }
+    if (entry.extraHoursRequest) {
+        throw new ApiError(409, 'EXTRA_HOURS_COURSE_LOCKED', `${entry.courseCode} was paid for or deferred through an extra-hours request, so it cannot be removed here.`,
+            'This course was paid for or deferred through an extra-hours request and can only be removed by a refund or cancellation.');
+    }
     const base = await loadBase(student, term);
     const isMandatory = entry.mandatory === true
         || getMandatoryCourses(base.ctx, new Set()).some(c => normalizeCode(c.courseCode) === code);
@@ -461,7 +462,7 @@ export const removeCourse = handle('remove the course from the draft', async (re
         await releaseCourseSlots(schedule._id, entry.courseCode, session);
         const saved = await StudentSchedule.findOneAndUpdate(
             { _id: schedule._id, status: 'Draft' },
-            { $pull: { courses: { courseCode: entry.courseCode, mandatory: { $ne: true } } } },
+            { $pull: { courses: { courseCode: entry.courseCode, mandatory: { $ne: true }, extraHoursRequest: null } } },
             { new: true, session },
         ).lean();
         if (!saved) {
@@ -503,149 +504,4 @@ export const getValidation = handle('validate the draft schedule', async (req, r
         groups: groupIssues(detailed),
         ...hours,
     });
-});
-
-// ---------------------------------------------------------------- FR60
-// Bachelor Project: an Advisor or Coordinator adds the project to an eligible student's draft and chooses whether
-// it is taken in Winter or Spring (stored on its own; it need not match the draft's term). Up to 4 additional
-// courses (max 2 Core, max 2 Humanities) are validated against the published offerings of the chosen season's
-// term. They are extra hours: kept on the project, outside the usable schedule, until approved and paid.
-
-const termRef = (term) => (term ? { _id: term._id, name: term.name } : null);
-
-const serializeProject = (project) => {
-    if (!project) return null;
-    const additionalCourses = (project.additionalCourses || []).map(c => ({
-        offeringId: c.offeringId, courseCode: c.courseCode, courseName: c.courseName, creditHours: c.creditHours, category: c.category,
-    }));
-    const extraHours = {
-        requestedHours: project.extraHours?.requestedHours ?? 0,
-        approvalStatus: project.extraHours?.approvalStatus ?? 'Not Required',
-        paymentStatus: project.extraHours?.paymentStatus ?? 'Not Required',
-    };
-    const view = { season: project.season, additionalCourses, extraHours };
-    return {
-        ...view,
-        academicTerm: project.academicTerm ? { _id: project.academicTerm, name: project.academicTermName ?? '' } : null,
-        counts: countSelection(additionalCourses),
-        additionalCoursesActive: canActivateAdditionalCourses(view),
-        blocker: extraHoursBlocker(view),
-        addedAt: project.addedAt ?? null,
-        updatedAt: project.updatedAt ?? null,
-        addedByRole: project.addedByRole ?? null,
-    };
-};
-
-// The term a project of each season would be taken in, with the offerings context of that term.
-async function seasonContexts(student, draftTerm, base) {
-    const terms = await AcademicTerm.find().lean();
-    const result = {};
-    for (const season of PROJECT_SEASONS) {
-        const term = findProjectTerm(terms, season, draftTerm);
-        const ctx = !term ? null
-            : String(term._id) === String(draftTerm._id) ? base.ctx
-                : await loadAdvisingContext({ student, term, records: base.ctx.records });
-        result[season] = { term, ctx };
-    }
-    return result;
-}
-
-async function bachelorView(student, term, schedule, base) {
-    const eligibility = bachelorEligibility({ student, records: base.ctx.records, catalogue: base.ctx.catalogue });
-    const contexts = await seasonContexts(student, term, base);
-    const inDraft = draftCodeSet(schedule);
-    const seasons = Object.fromEntries(PROJECT_SEASONS.map(season => {
-        const { term: projectTerm, ctx } = contexts[season];
-        return [season, {
-            academicTerm: termRef(projectTerm),
-            candidates: schedule && ctx ? listAdditionalCandidates(ctx, inDraft) : [],
-            note: projectTerm ? null : `No ${season} academic term exists after ${term.name} yet, so additional courses cannot be checked for a ${season} project.`,
-        }];
-    }));
-    return {
-        academicTerm: { _id: term._id, name: term.name, season: termSeason(term) },
-        seasons,
-        eligibility,
-        hasDraft: Boolean(schedule),
-        draftStatus: schedule?.status ?? null,
-        editable: Boolean(schedule) && schedule.status === 'Draft',
-        probation: base.allowance.probation,
-        project: serializeProject(schedule?.bachelorProject),
-        limits: countSelection([]).limits,
-    };
-}
-
-// GET /api/advising-schedules/:studentId/bachelor-project?academicTermId=
-export const getBachelorProject = handle('load the bachelor project', async (req, res) => {
-    const { student, term, schedule } = await loadScope(req);
-    const base = await loadBase(student, term);
-    ok(res, await bachelorView(student, term, schedule, base));
-});
-
-// PUT /api/advising-schedules/:studentId/bachelor-project   body { academicTermId, season, additionalCourseCodes: [] }
-export const putBachelorProject = handle('save the bachelor project', async (req, res) => {
-    const { student, term, schedule } = await loadScope(req, { needDraft: true, editable: true });
-    const season = requireProjectSeason(req.body.season);
-    const base = await loadBase(student, term);
-
-    const eligibility = bachelorEligibility({ student, records: base.ctx.records, catalogue: base.ctx.catalogue });
-    if (!eligibility.eligible) {
-        throw new ApiError(422, 'BACHELOR_NOT_ELIGIBLE', `${student.fullName} is not eligible for the Bachelor Project. ${eligibility.reason}`,
-            'Only students who meet the bachelor-project eligibility shown in the advising summary can have the project added.');
-    }
-
-    const { term: projectTerm, ctx: projectCtx } = (await seasonContexts(student, term, base))[season];
-    const requested = req.body.additionalCourseCodes;
-    if (Array.isArray(requested) && requested.length > 0 && !projectTerm) {
-        throw new ApiError(422, 'PROJECT_TERM_NOT_FOUND', `No ${season} academic term exists after ${term.name}, so the additional courses cannot be checked against its offerings.`,
-            `Ask the Administrator to create the ${season} term and the Coordinator to publish its offerings, or save the project without additional courses for now.`);
-    }
-    const additionalCourses = resolveAdditionalCourses(requested, projectCtx || base.ctx, draftCodeSet(schedule));
-    if (additionalCourses.length && base.allowance.probation) {
-        throw new ApiError(422, 'EXTRA_HOURS_NOT_ALLOWED_ON_PROBATION',
-            'This student is on probation, so the additional courses cannot be taken as extra hours.',
-            'Add the Bachelor Project without additional courses. Extra hours are never approved for students on probation.');
-    }
-
-    const previous = schedule.bachelorProject || null;
-    const now = new Date();
-    const project = {
-        season,
-        academicTerm: projectTerm?._id ?? null,
-        academicTermName: projectTerm?.name ?? null,
-        additionalCourses,
-        extraHours: nextExtraHours(previous, additionalCourses, season),
-        addedBy: previous?.addedBy ?? req.auth?.id,
-        addedByRole: previous?.addedByRole ?? req.auth?.role,
-        addedAt: previous?.addedAt ?? now,
-        updatedBy: req.auth?.id,
-        updatedAt: now,
-    };
-    const saved = await StudentSchedule.findOneAndUpdate(
-        { _id: schedule._id, status: 'Draft' },
-        { $set: { bachelorProject: project } },
-        { new: true, runValidators: true },
-    ).lean();
-    if (!saved) {
-        throw new ApiError(409, 'DRAFT_CHANGED', 'The draft changed while the Bachelor Project was being saved.', 'Reload the draft and try again.');
-    }
-    ok(res, await bachelorView(student, term, saved, base), previous ? 200 : 201);
-});
-
-// DELETE /api/advising-schedules/:studentId/bachelor-project?academicTermId=
-export const removeBachelorProject = handle('remove the bachelor project', async (req, res) => {
-    const { student, term, schedule } = await loadScope(req, { needDraft: true, editable: true });
-    if (!schedule.bachelorProject) {
-        throw new ApiError(404, 'BACHELOR_PROJECT_NOT_FOUND', 'This draft has no Bachelor Project.', 'Refresh the page to see the current draft.');
-    }
-    const saved = await StudentSchedule.findOneAndUpdate(
-        { _id: schedule._id, status: 'Draft' },
-        { $set: { bachelorProject: null } },
-        { new: true },
-    ).lean();
-    if (!saved) {
-        throw new ApiError(409, 'DRAFT_CHANGED', 'The draft changed while the Bachelor Project was being removed.', 'Reload the draft and try again.');
-    }
-    const base = await loadBase(student, term);
-    ok(res, await bachelorView(student, term, saved, base));
 });

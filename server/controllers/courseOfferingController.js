@@ -3,6 +3,7 @@ import CourseOffering from '../models/CourseOffering.js';
 import Course from '../models/Course.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import User from '../models/User.js';
+import { GERMAN_COURSE_FILTER } from '../services/germanCourses.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
@@ -10,6 +11,8 @@ import {
   SEASONS,
   normalizeSeason,
   findTermsBySeasonAndYear,
+  findAmbiguousYearTerms,
+  checkPreviousTerm,
   buildDuplicatePlan,
   findDuplicationConflicts,
   findSlotsWithoutInstructor,
@@ -17,6 +20,30 @@ import {
 
 const canQueryModel = (model) => {
   return mongoose.connection?.readyState === 1 || Boolean(model?.findOne?.mock || model?.find?.mock);
+};
+
+// Drafts only: an administrator supplies capacity; rooms and times are never invented.
+export const prepareGermanOfferings = async (req, res) => {
+  const { termId, capacity } = req.body || {};
+  const fail = (status, message, hint) => res.status(status).json({ success: false, message, hint });
+  if (!mongoose.isValidObjectId(termId)) return fail(400, 'Choose an academic term.', 'Select the target term and retry.');
+  if (!Number.isSafeInteger(capacity) || capacity < 1) return fail(400, 'Enter a positive whole-number capacity.', 'Use the verified capacity planned for each new German offering.');
+  try {
+    if (!await AcademicTerm.findById(termId).select('_id')) return fail(404, 'Academic term not found.', 'Refresh the terms and select an existing term.');
+    const courses = await Course.find(GERMAN_COURSE_FILTER).select('_id').lean();
+    if (!courses.length) return fail(409, 'No German courses are in the catalogue.', 'Add the German courses to the course catalogue first.');
+    const preparedAt = new Date();
+    const result = await CourseOffering.bulkWrite(courses.map(course => ({ updateOne: {
+      filter: { academicTerm: termId, course: course._id },
+      update: { $setOnInsert: { academicTerm: termId, course: course._id, status: 'Draft', capacity,
+        enrolledCount: 0, scheduleSlots: [], eligibleMajors: ['CS', 'DMET'], eligibleSemesters: [], createdAt: preparedAt, updatedAt: preparedAt,
+        notes: 'German is available every term. Verify capacity and add actual teaching slots before publishing.' } }, upsert: true, timestamps: false,
+    } })));
+    res.status(201).json({ success: true, data: { createdCount: result.upsertedCount || 0, existingCount: result.matchedCount || 0 },
+      message: `${result.upsertedCount || 0} German-course drafts prepared. Existing offerings were preserved.` });
+  } catch {
+    return fail(500, 'Could not prepare all German-course drafts.', 'Existing offerings are preserved. Retry to create any missing drafts, then review and publish them.');
+  }
 };
 const validInstructorNames = names => Array.isArray(names) && names.every(name => typeof name === 'string' && name.trim());
 const normalizeInstructorNames = names => [...new Set(names.map(name => name.trim()))];
@@ -752,52 +779,165 @@ export const unpublishTermOfferings = async (req, res) => {
   }
 };
 
+const MAX_SELECTED_OFFERINGS = 1000;
+class DuplicationInputError extends Error {
+  constructor(status, message, hint, extra = {}) {
+    super(message);
+    this.status = status;
+    this.hint = hint;
+    this.extra = extra;
+  }
+}
+
+/**
+ * FR-24: resolve and validate the source term (season + year) and, when given, the target term.
+ * The source must be a previous term (it starts before the target). Throws DuplicationInputError.
+ */
+async function resolveDuplicationTerms({ sourceYear, sourceSeason, targetTermId }, { requireTarget = true } = {}) {
+  const year = Number(sourceYear);
+  if (sourceYear === undefined || sourceYear === null || String(sourceYear).trim() === '' || !Number.isInteger(year) || year < 1900 || year > 9999) {
+    throw new DuplicationInputError(400, 'Select a valid source academic year.', 'Choose the four-digit year of the term you want to copy from, for example 2027.');
+  }
+  const season = normalizeSeason(sourceSeason);
+  if (!season) {
+    throw new DuplicationInputError(400, 'Select a valid source season.', `The source season must be one of: ${SEASONS.join(', ')}.`);
+  }
+  const hasTarget = targetTermId !== undefined && targetTermId !== null && targetTermId !== '';
+  if ((requireTarget || hasTarget) && (!hasTarget || !mongoose.isValidObjectId(targetTermId))) {
+    throw new DuplicationInputError(400, 'Select a valid target academic term.', 'Choose an existing academic term to copy the offerings into.');
+  }
+
+  let targetTerm = null;
+  if (hasTarget) {
+    targetTerm = await AcademicTerm.findById(targetTermId);
+    if (!targetTerm) {
+      throw new DuplicationInputError(404, 'The target academic term was not found.', 'Refresh the page and choose an existing target term, or create the term first (FR-16).');
+    }
+  }
+
+  const allTerms = await AcademicTerm.find();
+  const sourceTerms = findTermsBySeasonAndYear(allTerms, season, year);
+  if (sourceTerms.length === 0) {
+    const ambiguous = findAmbiguousYearTerms(allTerms, season, year);
+    if (ambiguous.length) {
+      throw new DuplicationInputError(409, `The year of ${ambiguous.map((t) => t.name).join(', ')} is ambiguous: the name lists two years and the start date does not fall in either of them.`,
+        'Rename the term with the single year in which it starts (for example "Winter 2026"), or correct its start date, then retry.');
+    }
+    throw new DuplicationInputError(404, `No ${season} ${year} academic term was found.`, 'Check the source year and season. The source term name must include its season and year, for example "Winter 2027".');
+  }
+  if (sourceTerms.length > 1) {
+    throw new DuplicationInputError(409, `More than one ${season} ${year} academic term exists (${sourceTerms.map((t) => t.name).join(', ')}).`, 'Rename the duplicate terms so only one matches this season and year, then retry.');
+  }
+  const sourceTerm = sourceTerms[0];
+  if (targetTerm) {
+    const invalid = checkPreviousTerm(sourceTerm, targetTerm);
+    if (invalid) throw new DuplicationInputError(invalid.status, invalid.message, invalid.hint, { code: invalid.code });
+  }
+  return { season, year, sourceTerm, targetTerm };
+}
+
+const loadTermOfferings = (termId) => CourseOffering.find({ academicTerm: termId })
+  .populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
+
+/** Validate the optional list of selected source offering ids (format only; membership is checked later). */
+function readSelectedIds(value) {
+  if (value === undefined) return null; // not sent: every offering of the source term (original FR-24 behaviour)
+  if (!Array.isArray(value)) {
+    throw new DuplicationInputError(400, 'sourceOfferingIds must be a list of offering ids.', 'Select the offerings to duplicate from the list.');
+  }
+  if (value.length === 0) {
+    throw new DuplicationInputError(400, 'Select at least one course offering to duplicate.', 'Tick one or more offerings, or use Select All.');
+  }
+  if (value.length > MAX_SELECTED_OFFERINGS) {
+    throw new DuplicationInputError(400, `At most ${MAX_SELECTED_OFFERINGS} offerings can be duplicated at once.`, 'Duplicate the term in smaller batches.');
+  }
+  const invalid = value.filter((entry) => typeof entry !== 'string' || !mongoose.isValidObjectId(entry) || !/^[a-f\d]{24}$/i.test(entry));
+  if (invalid.length) {
+    throw new DuplicationInputError(400, `${invalid.length} selected offering id(s) are not valid.`, 'Refresh the list of source offerings and select them again.', { invalidIds: invalid.map(String).slice(0, 20) });
+  }
+  if (new Set(value.map((entry) => entry.toLowerCase())).size !== value.length) {
+    throw new DuplicationInputError(400, 'The same offering was selected more than once.', 'Select each offering only once.');
+  }
+  return value.map((entry) => entry.toLowerCase());
+}
+
+const sendInputError = (res, error) => res.status(error.status).json({
+  success: false, message: error.message, hint: error.hint, ...(error.extra && Object.keys(error.extra).length ? error.extra : {}),
+});
+
+/**
+ * FR-24: List the offerings of a source term so the Administrator can choose which to duplicate.
+ * GET /api/offerings/duplicate/source?sourceYear=&sourceSeason=&targetTermId=   (targetTermId optional)
+ */
+export const getDuplicationSource = async (req, res) => {
+  try {
+    const { sourceTerm, targetTerm, season, year } = await resolveDuplicationTerms(req.query || {}, { requireTarget: false });
+    const sourceOfferings = await loadTermOfferings(sourceTerm._id);
+    const targetCourses = targetTerm ? new Set((await CourseOffering.find({ academicTerm: targetTerm._id }).select('course').lean()).map((o) => String(o.course?._id ?? o.course))) : new Set();
+    const offerings = (sourceOfferings || []).map((o) => {
+      const courseId = String(o.course?._id ?? o.course ?? '');
+      const cancelled = o.status === 'Cancelled';
+      return {
+        _id: String(o._id),
+        courseCode: o.course?.code || 'Unknown course',
+        courseName: o.course?.name || '',
+        status: o.status,
+        slotCount: o.scheduleSlots?.length || 0,
+        capacity: o.capacity,
+        existsInTarget: Boolean(targetTerm) && targetCourses.has(courseId),
+        selectable: !cancelled && Boolean(courseId),
+        unavailableReason: cancelled ? 'Cancelled offerings are never duplicated.' : !courseId ? 'This offering has no course.' : null,
+      };
+    }).sort((a, b) => a.courseCode.localeCompare(b.courseCode));
+    return res.json({
+      success: true,
+      data: {
+        sourceTerm: { _id: String(sourceTerm._id), name: sourceTerm.name, season, year, termStart: sourceTerm.termStart },
+        targetTerm: targetTerm ? { _id: String(targetTerm._id), name: targetTerm.name, termStart: targetTerm.termStart } : null,
+        offerings,
+      },
+    });
+  } catch (error) {
+    if (error instanceof DuplicationInputError) return sendInputError(res, error);
+    return res.status(500).json({ success: false, message: 'Failed to load the source offerings.', hint: 'Check the database connection and try again.' });
+  }
+};
+
 /**
  * FR-24: Duplicate course offerings from a previous Winter, Spring or Summer term
  * POST /api/offerings/duplicate
- * Body: { sourceYear, sourceSeason, targetTermId }
+ * Body: { sourceYear, sourceSeason, targetTermId, sourceOfferingIds? }
+ * sourceOfferingIds limits the copy to the selected offerings of the source term (omitted = all of them).
  * Copies become unpublished Drafts with no student data. Existing target offerings are
  * skipped, never overwritten. Room and instructor clashes are reported, not changed.
  */
 export const duplicateTermOfferings = async (req, res) => {
   const fail = (status, message, hint) => res.status(status).json({ success: false, message, hint });
   try {
-    const { sourceYear, sourceSeason, targetTermId } = req.body || {};
+    const body = req.body || {};
+    const selectedIds = readSelectedIds(body.sourceOfferingIds);
+    const { sourceTerm, targetTerm, season, year } = await resolveDuplicationTerms(body);
 
-    const year = Number(sourceYear);
-    if (sourceYear === undefined || sourceYear === null || String(sourceYear).trim() === '' || !Number.isInteger(year) || year < 1900 || year > 9999) {
-      return fail(400, 'Select a valid source academic year.', 'Choose the four-digit academic year of the term you want to copy from, for example 2027.');
-    }
-    const season = normalizeSeason(sourceSeason);
-    if (!season) {
-      return fail(400, 'Select a valid source season.', `The source season must be one of: ${SEASONS.join(', ')}.`);
-    }
-    if (!targetTermId || !mongoose.isValidObjectId(targetTermId)) {
-      return fail(400, 'Select a valid target academic term.', 'Choose an existing academic term to copy the offerings into.');
-    }
-
-    const targetTerm = await AcademicTerm.findById(targetTermId);
-    if (!targetTerm) {
-      return fail(404, 'The target academic term was not found.', 'Refresh the page and choose an existing target term, or create the term first (FR-16).');
-    }
-
-    const sourceTerms = findTermsBySeasonAndYear(await AcademicTerm.find(), season, year);
-    if (sourceTerms.length === 0) {
-      return fail(404, `No ${season} ${year} academic term was found.`, 'Check the source year and season. The source term name must include its season and year, for example "Winter 2027".');
-    }
-    if (sourceTerms.length > 1) {
-      return fail(409, `More than one ${season} ${year} academic term exists (${sourceTerms.map((t) => t.name).join(', ')}).`, 'Rename the duplicate terms so only one matches this season and year, then retry.');
-    }
-    const sourceTerm = sourceTerms[0];
-    if (String(sourceTerm._id) === String(targetTerm._id)) {
-      return fail(400, 'The source and target terms are the same.', 'Choose a different target term to copy the offerings into.');
-    }
-
-    const sourceOfferings = await CourseOffering.find({ academicTerm: sourceTerm._id }).populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
-    if (!sourceOfferings?.length) {
+    const allSourceOfferings = await loadTermOfferings(sourceTerm._id);
+    if (!allSourceOfferings?.length) {
       return fail(404, `${sourceTerm.name} has no course offerings to duplicate.`, 'Choose a source term that has course offerings, or create offerings first (FR-22).');
     }
-    const existingTarget = await CourseOffering.find({ academicTerm: targetTerm._id }).populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
+    let sourceOfferings = allSourceOfferings;
+    if (selectedIds) {
+      const inSource = new Set(allSourceOfferings.map((o) => String(o._id).toLowerCase()));
+      const foreign = selectedIds.filter((entry) => !inSource.has(entry));
+      if (foreign.length) {
+        return res.status(422).json({
+          success: false,
+          message: `${foreign.length} selected offering(s) do not belong to ${sourceTerm.name}.`,
+          hint: 'Only offerings of the selected source term can be duplicated. Refresh the list and select them again.',
+          invalidIds: foreign.slice(0, 20),
+        });
+      }
+      const wanted = new Set(selectedIds);
+      sourceOfferings = allSourceOfferings.filter((o) => wanted.has(String(o._id).toLowerCase()));
+    }
+    const existingTarget = await loadTermOfferings(targetTerm._id);
 
     const { toCreate, skipped } = buildDuplicatePlan(sourceOfferings, existingTarget, targetTerm._id);
     const created = [];
@@ -837,7 +977,7 @@ export const duplicateTermOfferings = async (req, res) => {
 
     const conflicts = findDuplicationConflicts(created, existingTarget);
     const instructorNotSet = findSlotsWithoutInstructor(created);
-    const parts = [`Duplicated ${created.length} offering(s) from ${sourceTerm.name} into ${targetTerm.name} as unpublished drafts`];
+    const parts = [`Duplicated ${created.length} of ${sourceOfferings.length} selected offering(s) from ${sourceTerm.name} into ${targetTerm.name} as unpublished drafts`];
     if (skipped.length) parts.push(`skipped ${skipped.length}`);
     if (failed.length) parts.push(`${failed.length} could not be saved`);
     if (conflicts.length) parts.push(`${conflicts.length} timetable conflict warning(s)`);
@@ -850,6 +990,9 @@ export const duplicateTermOfferings = async (req, res) => {
       data: {
         sourceTerm: { _id: String(sourceTerm._id), name: sourceTerm.name, season, year },
         targetTerm: { _id: String(targetTerm._id), name: targetTerm.name },
+        selectedCount: sourceOfferings.length,
+        sourceOfferingCount: allSourceOfferings.length,
+        selectionMode: selectedIds ? 'selected' : 'all',
         createdCount: created.length,
         skippedCount: skipped.length,
         failedCount: failed.length,
@@ -861,6 +1004,7 @@ export const duplicateTermOfferings = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error instanceof DuplicationInputError) return sendInputError(res, error);
     return res.status(500).json({
       success: false,
       message: 'Failed to duplicate course offerings.',

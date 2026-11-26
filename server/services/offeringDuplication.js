@@ -30,13 +30,65 @@ export function parseTermSeason(term) {
   return { season: seasonMatch ? normalizeSeason(seasonMatch[1]) : null, years };
 }
 
-/** Terms whose name matches the requested season and academic year. */
+const startOf = (term) => {
+  const time = term?.termStart ? new Date(term.termStart).getTime() : NaN;
+  return Number.isNaN(time) ? null : time;
+};
+
+/**
+ * The single year a term belongs to. Project convention (every stored term and the approved-terms
+ * script): the year in a term name is the calendar year in which the term STARTS, e.g. "Winter 2026"
+ * starts on 2026-09-15 and ends in January 2027. A one-year name uses that year.
+ * A two-year name such as "Winter 2026/2027" does not say which year is meant, so it is resolved with
+ * the same convention only when the term's start date falls in one of the two named years. Otherwise
+ * the year is reported as ambiguous and the term is never matched to an arbitrary year.
+ */
+export function resolveTermYear(term) {
+  const years = [...new Set(parseTermSeason(term).years)];
+  if (years.length <= 1) return { year: years[0] ?? null, years, ambiguous: false, resolvedBy: years.length ? 'name' : null };
+  const start = startOf(term);
+  const startYear = start === null ? null : new Date(start).getUTCFullYear();
+  if (startYear !== null && years.includes(startYear)) return { year: startYear, years, ambiguous: false, resolvedBy: 'termStart' };
+  return { year: null, years, ambiguous: true, resolvedBy: null };
+}
+
+/** Terms whose name matches the requested season and (resolved) year. */
 export function findTermsBySeasonAndYear(terms, season, year) {
+  return (terms || []).filter((term) => parseTermSeason(term).season === season && resolveTermYear(term).year === year);
+}
+
+/** Terms of the season whose two-year name mentions the year but cannot be resolved to one year. */
+export function findAmbiguousYearTerms(terms, season, year) {
   return (terms || []).filter((term) => {
-    const parsed = parseTermSeason(term);
-    return parsed.season === season && parsed.years.includes(year);
+    const resolved = resolveTermYear(term);
+    return parseTermSeason(term).season === season && resolved.ambiguous && resolved.years.includes(year);
   });
 }
+
+/**
+ * FR-24 copies from a PREVIOUS term: the source must start strictly before the target.
+ * Returns null when valid, otherwise { status, code, message, hint }.
+ */
+export function checkPreviousTerm(sourceTerm, targetTerm) {
+  if (toId(sourceTerm) === toId(targetTerm)) {
+    return { status: 400, code: 'SAME_TERM', message: 'The source and target terms are the same.', hint: 'Choose a different target term to copy the offerings into.' };
+  }
+  const source = startOf(sourceTerm);
+  const target = startOf(targetTerm);
+  if (source === null || target === null) {
+    const missing = [source === null && sourceTerm?.name, target === null && targetTerm?.name].filter(Boolean).join(' and ');
+    return { status: 422, code: 'TERM_DATES_MISSING', message: `The start date of ${missing || 'a term'} is missing or invalid, so it cannot be confirmed that the source is a previous term.`,
+      hint: 'Ask the Administrator to set the term start dates (FR-16), then retry.' };
+  }
+  if (source >= target) {
+    return { status: 400, code: 'SOURCE_NOT_PREVIOUS', message: `${sourceTerm.name} does not start before ${targetTerm.name}. Offerings can only be duplicated from a previous term.`,
+      hint: 'Choose a source term that starts before the target term, or choose a later target term.' };
+  }
+  return null;
+}
+
+/** Offerings that can produce timetable clashes: everything except Cancelled offerings. */
+export const isActiveOffering = (offering) => offering?.status !== 'Cancelled';
 
 /**
  * Build the new draft offering documents. Only the teaching structure is copied:
@@ -197,11 +249,13 @@ export function findSlotsWithoutInstructor(newOfferings) {
 
 /**
  * Report room and instructor clashes that involve at least one newly duplicated offering,
- * either among the copies themselves or against offerings already in the target term.
+ * either among the copies themselves or against ACTIVE offerings already in the target term
+ * (Cancelled target offerings never hold a room or an instructor, so they are ignored).
  * The schedules are never changed; the Administrator resolves the warnings during review.
  */
-export function findDuplicationConflicts(newOfferings, existingOfferings) {
-  const resolveInstructors = buildInstructorResolver([...(newOfferings || []), ...(existingOfferings || [])]);
+export function findDuplicationConflicts(newOfferings, allExistingOfferings) {
+  const existingOfferings = (allExistingOfferings || []).filter(isActiveOffering);
+  const resolveInstructors = buildInstructorResolver([...(newOfferings || []), ...existingOfferings]);
   const entries = [];
   const add = (offering, isNew) => {
     for (const slot of offering.scheduleSlots || []) {

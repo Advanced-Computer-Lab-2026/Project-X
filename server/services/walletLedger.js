@@ -49,51 +49,69 @@ export async function getWalletOverview(studentId) {
 
 // This internal-only primitive is for future financial modules. There is no
 // route that lets a client post ledger entries directly.
-export async function postWalletTransaction(posting) {
+// Optional { session }: when a caller passes its own session it is already inside that caller's transaction, so the
+// posting joins it (this function then neither starts a transaction nor ends the session) and the debit/credit
+// commits or rolls back together with the caller's other writes. Without it the behaviour is unchanged.
+export async function postWalletTransaction(posting, { session: callerSession } = {}) {
   const entry = normalizePosting(posting);
+  if (callerSession) {
+    try {
+      return await applyPosting(entry, callerSession);
+    } catch (error) {
+      throw mapPostingError(error);
+    }
+  }
   const session = await mongoose.startSession();
   let result;
   try {
     await session.withTransaction(async () => {
-      const duplicate = await WalletTransaction.findOne({
-        student: entry.student,
-        sourceEventId: entry.sourceEventId,
-      }).session(session).lean();
-      if (duplicate) {
-        throw new WalletLedgerError('DUPLICATE_WALLET_EVENT', 'This financial event has already been added to the wallet.', 'Do not post the same source event more than once.', 409);
-      }
-
-      const wallet = entry.direction === 'CREDIT'
-        ? await creditWallet(entry, session)
-        : await Wallet.findOneAndUpdate(
-          { student: entry.student, balance: { $gte: entry.amount } },
-          { $inc: { balance: -entry.amount } },
-          { new: true, session },
-        );
-
-      if (!wallet) {
-        throw new WalletLedgerError('INSUFFICIENT_WALLET_BALANCE', 'This debit would make the wallet balance negative.', 'Confirm that the student has enough wallet balance before posting the debit.', 409);
-      }
-
-      const [transaction] = await WalletTransaction.create([{
-        ...entry,
-        balanceAfter: wallet.balance,
-      }], { session });
-      result = { balance: wallet.balance, transaction };
+      result = await applyPosting(entry, session);
     });
     return result;
   } catch (error) {
-    if (error instanceof WalletLedgerError) throw error;
-    if (error?.code === 11000) {
-      throw new WalletLedgerError('DUPLICATE_WALLET_EVENT', 'This financial event has already been added to the wallet.', 'Do not post the same source event more than once.', 409);
-    }
-    if (error?.message?.includes('Transaction numbers are only allowed')) {
-      throw new WalletLedgerError('WALLET_TRANSACTION_UNAVAILABLE', 'Wallet posting requires MongoDB transaction support, which is unavailable on this database deployment.', 'Use a MongoDB replica set or compatible managed deployment before posting financial events.', 503);
-    }
-    throw error;
+    throw mapPostingError(error);
   } finally {
     await session.endSession();
   }
+}
+
+async function applyPosting(entry, session) {
+  const duplicate = await WalletTransaction.findOne({
+    student: entry.student,
+    sourceEventId: entry.sourceEventId,
+  }).session(session).lean();
+  if (duplicate) {
+    throw new WalletLedgerError('DUPLICATE_WALLET_EVENT', 'This financial event has already been added to the wallet.', 'Do not post the same source event more than once.', 409);
+  }
+
+  const wallet = entry.direction === 'CREDIT'
+    ? await creditWallet(entry, session)
+    : await Wallet.findOneAndUpdate(
+      { student: entry.student, balance: { $gte: entry.amount } },
+      { $inc: { balance: -entry.amount } },
+      { new: true, session },
+    );
+
+  if (!wallet) {
+    throw new WalletLedgerError('INSUFFICIENT_WALLET_BALANCE', 'This debit would make the wallet balance negative.', 'Confirm that the student has enough wallet balance before posting the debit.', 409);
+  }
+
+  const [transaction] = await WalletTransaction.create([{
+    ...entry,
+    balanceAfter: wallet.balance,
+  }], { session });
+  return { balance: wallet.balance, transaction };
+}
+
+function mapPostingError(error) {
+  if (error instanceof WalletLedgerError) return error;
+  if (error?.code === 11000) {
+    return new WalletLedgerError('DUPLICATE_WALLET_EVENT', 'This financial event has already been added to the wallet.', 'Do not post the same source event more than once.', 409);
+  }
+  if (error?.message?.includes('Transaction numbers are only allowed')) {
+    return new WalletLedgerError('WALLET_TRANSACTION_UNAVAILABLE', 'Wallet posting requires MongoDB transaction support, which is unavailable on this database deployment.', 'Use a MongoDB replica set or compatible managed deployment before posting financial events.', 503);
+  }
+  return error;
 }
 
 async function creditWallet(entry, session) {

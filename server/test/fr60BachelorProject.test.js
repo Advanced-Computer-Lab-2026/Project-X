@@ -1,5 +1,5 @@
-// FR60: Bachelor Project in Winter or Spring with up to 4 additional courses (max 2 Core, max 2 Humanities),
-// held as extra hours until approved and paid. All database access is mocked; no real database is touched.
+// FR60: Bachelor Project with up to 4 additional courses (max 2 Core, max 2 Humanities) that go through the REAL
+// extra-hours request workflow (Reqs 83-95). All database access is mocked; no real database is touched.
 import { test, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -9,9 +9,11 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import router from '../routes/advisingScheduleRoutes.js';
 import {
-  classifyCourse, normalizeProjectSeason, requireProjectSeason, findProjectTerm, countSelection, nextExtraHours,
-  canActivateAdditionalCourses, extraHoursBlocker, BachelorProjectError,
+  classifyCourse, normalizeProjectSeason, requireProjectSeason, findProjectTerm, countSelection,
+  additionalCoursesUsable, activationBlocker, isRecognisedHumanities, BachelorProjectError,
 } from '../services/bachelorProject.js';
+import { bachelorEligibility } from '../services/advisingAllowance.js';
+import { evaluateCourseEligibility } from '../services/advisingEligibility.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import CourseRecord from '../models/CourseRecord.js';
@@ -19,526 +21,754 @@ import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 
 afterEach(() => mock.restoreAll());
 
 const oid = (n) => n.toString(16).padStart(24, '0');
 const STUDENT_ID = oid(1);
-const STAFF_ID = oid(0x10);
-const TERM_ID = oid(0xa1);
-const SCHEDULE_ID = oid(0x5000);
-const T = `academicTermId=${TERM_ID}`;
-
+const ADVISOR_ID = oid(0x10);
+const OTHER_ADVISOR_ID = oid(0x11);
+const COORDINATOR_ID = oid(0x12);
 const ids = new Map();
 const idFor = (key) => { if (!ids.has(key)) ids.set(key, oid(0x1000 + ids.size)); return ids.get(key); };
 const query = (value) => {
-  const q = { select: () => q, populate: () => q, sort: () => q, lean: () => q, session: () => q, then: (ok, ko) => Promise.resolve(value).then(ok, ko) };
+  const q = { select: () => q, populate: () => q, sort: () => q, lean: () => q, session: () => q, limit: () => q, then: (ok, ko) => Promise.resolve(value).then(ok, ko) };
   return q;
+};
+const clone = (value) => (value == null ? value : structuredClone(value));
+
+// Terms. Convention: a term is named after the calendar year in which it starts.
+const T = {
+  spring27: { _id: oid(0xa0), name: 'Spring 2027', termStart: new Date('2027-02-06') },
+  winter27: { _id: oid(0xa1), name: 'Winter 2027', termStart: new Date('2027-09-18') },
+  spring28: { _id: oid(0xa2), name: 'Spring 2028', termStart: new Date('2028-02-05') },
+  summer28: { _id: oid(0xa3), name: 'Summer 2028', termStart: new Date('2028-07-01') },
+  winter28: { _id: oid(0xa4), name: 'Winter 2028', termStart: new Date('2028-09-16') },
 };
 
 const makeStudent = (over = {}) => ({
   _id: STUDENT_ID, studentId: '64-12345', fullName: 'Bachelor Student', email: 'bachelor@student.guc.edu.eg',
   type: 'Advising', major: 'CS', faculty: 'MET', semester: 8, gpa: 2.1, standing: 'Good Academic Standing',
-  workflowStatus: 'Draft', blockingStep: '', preferences: [], ...over,
+  workflowStatus: 'Draft', blockingStep: '', preferences: [], advisor: { _id: ADVISOR_ID, fullName: 'Dr. Advisor' }, ...over,
 });
 
 const course = (code, over = {}) => ({
-  _id: idFor(`course:${code}`), code, name: `${code} course`, creditHours: 4, type: 'core', major: 'CS',
+  _id: idFor(`course:${code}`), code, name: `${code} course`, creditHours: 2, type: 'core', major: 'CS',
   recommendedSemester: null, offeringSeason: null, prerequisites: [], curriculumPlacements: [], ...over,
 });
-const placed = (semester) => ({ curriculumPlacements: [{ semester, scope: 'Common', worksheetRow: 1 }] });
+const placed = (semester, scope = 'Common') => ({ curriculumPlacements: [{ semester, scope, worksheetRow: 1 }] });
 
-// Semester 1-6 requirements (incl. the four English courses) decide FR59 eligibility.
+// FR59 requirements: the four English courses and the semester 1-6 courses.
 const REQUIRED = [
-  course('AS102', { type: 'huma', ...placed(1) }), course('SM101', { type: 'huma', ...placed(2) }),
-  course('CPS402', { type: 'huma', ...placed(4) }), course('RPW401', { type: 'huma', ...placed(4) }),
-  course('CSEN102', placed(1)), course('CSEN601', placed(6)),
+  course('AS 102', { name: 'Academic English', type: 'huma', ...placed(1) }), course('SM 101', { name: 'English for Academic Purposes', type: 'huma', ...placed(2) }),
+  course('CPS 402', { name: 'Communication & Presentation Skills', type: 'huma', ...placed(4) }), course('RPW 401', { name: 'Research Paper Writing', type: 'huma', ...placed(4) }),
+  course('CSEN 102', placed(1)), course('CSEN 601', placed(6)),
 ];
-// Candidates to take alongside the project. Humanities names follow the official curriculum typing.
+// Courses that can be taken with the project. Credit hours are kept small so the existing extra-hours limit
+// (34 hours in total) is not what these tests exercise.
 const CANDIDATES = [
-  course('CSEN701'), course('CSEN702'), course('CSEN703'),
-  course('DE303', { name: 'German 3', type: 'huma' }), course('DE404', { name: 'German 4', type: 'huma' }),
-  course('HUMA1001', { name: 'Project Management', type: 'huma', creditHours: 2 }),
-  course('CSEN710', { type: 'elective' }),
-  course('CSEN799', { type: null }),
+  course('CSEN 701'), course('CSEN 702', { prerequisites: ['CSEN 601'] }), course('CSEN 703'),
+  course('DE 303', { name: 'German 3', type: 'huma' }), course('DE 404', { name: 'German 4', type: 'huma' }),
+  course('SEMR 1001', { name: 'Seminar', type: 'huma' }),
+  course('MNGT 602', { name: 'Introduction to Management', type: 'huma' }),
+  course('HUMA 1001', { name: 'Project Management', type: 'huma', ...placed(10) }),
 ];
-const PASSED = REQUIRED.map(c => c.code);
-
-const record = (code, status) => ({
-  _id: idFor(`record:${code}`), student: STUDENT_ID, courseCode: code, courseName: `${code} course`, creditHours: 4,
-  semester: 3, academicYear: '2025-2026', term: 'Winter', status, grade: status === 'passed' ? 'B' : 'F', removalApproved: false,
-});
-
-const draft = (over = {}) => ({
-  _id: SCHEDULE_ID, student: STUDENT_ID, academicTerm: TERM_ID, status: 'Draft', template: null, groupNumber: '',
-  complete: false, validationIssues: [], courses: [], bachelorProject: null, createdAt: new Date(), updatedAt: new Date(), ...over,
-});
-
-// Terms: the draft is Winter 2027 (TERM_ID). The next Spring is Spring 2027; an older Spring 2026 must be ignored.
-const SPRING_ID = oid(0xa2);
-const WINTER = { _id: TERM_ID, name: 'Winter 2027', termStart: new Date('2026-10-01') };
-const SPRING = { _id: SPRING_ID, name: 'Spring 2027', termStart: new Date('2027-02-15') };
-const OLD_SPRING = { _id: oid(0xa0), name: 'Spring 2026', termStart: new Date('2026-02-15') };
-const offeringFor = (code, termId, over = {}) => ({
-  _id: idFor(`offering:${code}:${termId}`), course: idFor(`course:${code}`), academicTerm: termId, status: 'Open',
-  capacity: 60, enrolledCount: 0, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: [], ...over,
-});
-// Every candidate is published in Winter 2027; only CSEN702, DE404 and HUMA1001 are published in Spring 2027.
-const OFFERINGS = () => [
-  ...CANDIDATES.map(c => offeringFor(c.code, TERM_ID)),
-  ...['CSEN702', 'DE404', 'HUMA1001'].map(code => offeringFor(code, SPRING_ID)),
-  offeringFor('DE303', SPRING_ID, { status: 'Draft' }),
-  ...CANDIDATES.map(c => offeringFor(c.code, OLD_SPRING._id)),
+const OTHER = [
+  course('CSEN 710', { type: 'elective' }), // not Core or Humanities
+  course('CSEN 799', { type: null }), // unclassified
+  course('ENGL 900', { name: 'Advanced English', type: 'huma' }), // 'huma' but not an FR60 Humanities course
+  course('CSEN 704', { prerequisites: ['CSEN 999'] }), // prerequisite not passed
+  course('DMET 901', { ...placed(9, 'DMET') }), // other major's curriculum
+  course('CSEN 705'), // offering only open to DMET
+  course('CSEN 706'), // unpublished offering
+  course('CSEN 707'), // no offering at all
 ];
+const PASSED = REQUIRED.map((c) => c.code);
+const record = (code, status) => ({ _id: idFor(`record:${code}`), student: STUDENT_ID, courseCode: code, courseName: code, creditHours: 2, semester: 3, academicYear: '2025-2026', term: 'Winter', status, grade: null, removalApproved: false });
+
+const offeringFor = (code, term, over = {}) => ({ _id: idFor(`offering:${code}:${term._id}`), course: idFor(`course:${code}`), academicTerm: term._id, status: 'Open', capacity: 60, enrolledCount: 0, eligibleMajors: [], eligibleCohorts: [], scheduleSlots: [], ...over });
+const offeringsIn = (term) => [
+  ...CANDIDATES.map((c) => offeringFor(c.code, term)),
+  ...['CSEN 710', 'CSEN 799', 'ENGL 900', 'CSEN 704', 'DMET 901'].map((code) => offeringFor(code, term)),
+  offeringFor('CSEN 705', term, { eligibleMajors: ['DMET'] }),
+  offeringFor('CSEN 706', term, { status: 'Draft' }),
+];
+const offId = (code, term) => idFor(`offering:${code}:${term._id}`);
+
+const draft = (term, over = {}) => ({ _id: idFor(`schedule:${term._id}`), student: STUDENT_ID, academicTerm: term._id, status: 'Draft', template: null, groupNumber: '', complete: false, validationIssues: [], courses: [], bachelorProject: null, ...over });
 
 const baseDb = (over = {}) => ({
   student: makeStudent(),
-  term: WINTER,
-  terms: [OLD_SPRING, WINTER, SPRING],
-  records: PASSED.map(code => record(code, 'passed')),
-  catalogue: [...REQUIRED, ...CANDIDATES],
-  offerings: OFFERINGS(),
-  schedule: draft(),
-  writes: [],
+  terms: Object.values(T),
+  records: PASSED.map((code) => record(code, 'passed')),
+  catalogue: [...REQUIRED, ...CANDIDATES, ...OTHER],
+  offerings: [T.winter27, T.spring28, T.winter28, T.spring27].flatMap(offeringsIn),
+  schedules: [draft(T.winter27)],
+  requests: [],
+  studentUpdates: [],
   ...over,
 });
 
-function installMocks(db, role) {
-  const account = { _id: STAFF_ID, role, email: 'staff@guc.edu.eg', fullName: 'Staff Member', accountStatus: 'ACTIVE' };
+function installMocks(db, account) {
+  const matches = (doc, filter) => Object.entries(filter).every(([key, value]) => {
+    if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date) && !mongoose.isValidObjectId(value)) {
+      if ('$in' in value) return value.$in.map(String).includes(String(doc[key]));
+      if ('$ne' in value) return String(doc[key]) !== String(value.$ne);
+      return true;
+    }
+    return String(doc[key]) === String(value);
+  });
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(User, 'findById', () => query(account));
-  mock.method(Student, 'findById', (id) => query(String(id) === String(db.student._id) ? db.student : null));
-  mock.method(Student, 'findOne', () => query(db.student));
-  mock.method(Student, 'updateOne', async () => ({ acknowledged: true }));
-  mock.method(AcademicTerm, 'findById', (id) => query(String(id) === String(db.term._id) ? db.term : null));
-  mock.method(AcademicTerm, 'find', () => query(db.terms));
-  mock.method(CourseRecord, 'find', () => query(db.records));
-  mock.method(Course, 'find', () => query(db.catalogue));
-  mock.method(CourseOffering, 'find', (filter) => query(db.offerings.filter(o => String(o.academicTerm) === String(filter.academicTerm))));
-  mock.method(CourseOffering, 'findOneAndUpdate', () => { db.writes.push('CourseOffering.findOneAndUpdate'); return query(null); });
-  mock.method(StudentSchedule, 'findOne', () => query(db.schedule));
+  mock.method(Student, 'findOne', () => query(clone(db.student)));
+  mock.method(Student, 'findById', () => query(clone(db.student)));
+  mock.method(Student, 'updateOne', async (filter, update) => { db.studentUpdates.push(update); return { acknowledged: true }; });
+  mock.method(AcademicTerm, 'findById', (id) => query(clone(db.terms.find((t) => String(t._id) === String(id)) || null)));
+  mock.method(AcademicTerm, 'find', () => query(clone(db.terms)));
+  mock.method(CourseRecord, 'find', () => query(clone(db.records)));
+  mock.method(Course, 'find', () => query(clone(db.catalogue)));
+  mock.method(CourseOffering, 'find', (filter) => query(clone(db.offerings.filter((o) => String(o.academicTerm) === String(filter.academicTerm)))));
+  mock.method(StudentSchedule, 'findOne', (filter) => query(clone(db.schedules.find((s) => matches(s, filter)) || null)));
   mock.method(StudentSchedule, 'findOneAndUpdate', (filter, update) => {
-    db.writes.push('StudentSchedule.findOneAndUpdate');
-    const s = db.schedule;
-    if (!s || String(s._id) !== String(filter._id) || (filter.status && s.status !== filter.status)) return query(null);
-    if (update.$set) Object.assign(s, structuredClone(update.$set));
-    if (update.$push) for (const [field, value] of Object.entries(update.$push)) s[field].push(...(value.$each ?? [value]));
-    return query(s);
+    const s = db.schedules.find((x) => matches(x, filter));
+    if (!s) return query(null);
+    if (update.$set) Object.assign(s, clone(update.$set));
+    return query(clone(s));
+  });
+  mock.method(ExtraHoursRequest, 'findById', (id) => query(clone(db.requests.find((r) => String(r._id) === String(id)) || null)));
+  mock.method(ExtraHoursRequest, 'findOne', (filter) => query(clone(db.requests.find((r) => matches(r, filter)) || null)));
+  mock.method(ExtraHoursRequest, 'create', async (docs) => {
+    const created = docs.map((doc) => {
+      // Validate against the real schema so FR60 sends a request the workflow accepts.
+      const instance = new ExtraHoursRequest(doc);
+      const invalid = instance.validateSync();
+      if (invalid) throw invalid;
+      const stored = { ...clone(doc), _id: idFor(`request:${db.requests.length}`), createdAt: new Date() };
+      db.requests.push(stored);
+      return stored;
+    });
+    return created;
+  });
+  mock.method(ExtraHoursRequest, 'findOneAndUpdate', (filter, update) => {
+    const r = db.requests.find((x) => matches(x, filter));
+    if (!r) return query(null);
+    if (update.$set) Object.assign(r, clone(update.$set));
+    if (update.$push?.statusHistory) r.statusHistory = [...(r.statusHistory || []), clone(update.$push.statusHistory)];
+    return query(clone(r));
   });
   mock.method(mongoose, 'startSession', async () => ({ withTransaction: async (fn) => fn(), endSession: async () => {} }));
 }
 
-async function withServer(role, db, run) {
+const ACCOUNTS = {
+  ADVISOR: { _id: ADVISOR_ID, role: 'ADVISOR', email: 'advisor@guc.edu.eg', fullName: 'Dr. Advisor', accountStatus: 'ACTIVE' },
+  OTHER_ADVISOR: { _id: OTHER_ADVISOR_ID, role: 'ADVISOR', email: 'other@guc.edu.eg', fullName: 'Dr. Other', accountStatus: 'ACTIVE' },
+  COORDINATOR: { _id: COORDINATOR_ID, role: 'COORDINATOR', email: 'coordinator@guc.edu.eg', fullName: 'Coordinator', accountStatus: 'ACTIVE' },
+  ADMINISTRATOR: { _id: oid(0x13), role: 'ADMINISTRATOR', email: 'admin@guc.edu.eg', fullName: 'Admin', accountStatus: 'ACTIVE' },
+};
+
+async function withServer(who, db, run) {
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRES_IN = '1h';
-  installMocks(db, role);
+  const account = ACCOUNTS[who];
+  installMocks(db, account);
   const app = express();
   app.use(express.json());
   app.use('/api/advising-schedules', router);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}/api/advising-schedules/${STUDENT_ID}`;
-  const token = jwt.sign({ id: STAFF_ID, role }, process.env.JWT_SECRET, { expiresIn: '1h' });
-  const call = async (method, path, body, { auth = true } = {}) => {
-    const headers = auth ? { Authorization: `Bearer ${token}` } : {};
+  const token = jwt.sign({ id: account._id, role: account.role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  const call = async (method, path, body) => {
+    const headers = { Authorization: `Bearer ${token}` };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const res = await fetch(`${origin}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
   };
-  try { await run(call, db); } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  try { await run(call, db); } finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
 }
 
-const put = (call, season, additionalCourseCodes = []) => call('PUT', '/bachelor-project', { academicTermId: TERM_ID, season, additionalCourseCodes });
-const assertFailure = (res, status, code) => {
+const termQ = (term = T.winter27) => `academicTermId=${term._id}`;
+const put = (call, season, codes = [], { draftTerm = T.winter27, projectTerm, graduating = true } = {}) => {
+  const target = projectTerm || (season === 'Spring' ? T.spring28 : T.winter27);
+  return call('PUT', '/bachelor-project', { academicTermId: draftTerm._id, season, additionalOfferingIds: codes.map((c) => offId(c, target)), graduatingWithinOneYear: graduating });
+};
+const get = (call, term = T.winter27) => call('GET', `/bachelor-project?${termQ(term)}`);
+const fails = (res, status, code) => {
   assert.equal(res.status, status, `expected ${status}, got ${res.status}: ${JSON.stringify(res.body)}`);
   assert.equal(res.body.success, false);
   assert.equal(res.body.error.code, code);
-  assert.ok(res.body.error.message.length > 0);
-  assert.ok(res.body.error.hint.length > 0);
-  assert.equal(JSON.stringify(res.body).includes('    at '), false, 'no stack trace may reach the client');
+  assert.ok(res.body.error.message);
+  assert.ok(res.body.error.hint);
+  assert.equal(JSON.stringify(res.body).includes('    at '), false);
 };
 
-// ------------------------------------------------------------------ pure rules
-test('FR60 classification uses the catalogue type: core -> Core, huma -> Humanities, others are invalid', () => {
-  assert.equal(classifyCourse({ type: 'core' }), 'Core');
-  assert.equal(classifyCourse({ type: 'huma' }), 'Humanities');
-  assert.equal(classifyCourse({ type: 'elective' }), null);
-  assert.equal(classifyCourse({ type: null }), null);
-});
-
-test('FR60 project season accepts only Winter or Spring, independent of the draft term', () => {
-  assert.equal(normalizeProjectSeason('winter'), 'Winter');
-  assert.equal(normalizeProjectSeason(' SPRING '), 'Spring');
-  assert.equal(normalizeProjectSeason('Summer'), null);
-  assert.equal(requireProjectSeason('Spring'), 'Spring');
-  for (const bad of ['Summer', '', undefined, 3]) {
-    assert.throws(() => requireProjectSeason(bad), (e) => e instanceof BachelorProjectError && e.code === 'INVALID_PROJECT_SEASON');
+// ======================================================================== pure rules
+test('classification: core -> Core; FR60 Humanities only for German, Seminar, Introduction to Management, Project Management', () => {
+  assert.equal(classifyCourse({ type: 'core', code: 'CSEN 701' }), 'Core');
+  for (const c of [{ code: 'DE 404', name: 'German 4' }, { code: 'X 1', name: 'Seminar' }, { code: 'MNGT 601', name: 'Introduction to Management' }, { code: 'HUMA 1001', name: 'Project Management' }]) {
+    assert.equal(classifyCourse({ ...c, type: 'huma' }), 'Humanities', c.name);
+    assert.equal(isRecognisedHumanities(c), true);
   }
+  assert.equal(classifyCourse({ type: 'huma', code: 'ENGL 900', name: 'Advanced English' }), null, 'other huma courses are not FR60 Humanities');
+  assert.equal(classifyCourse({ type: 'huma', code: 'RPW 401', name: 'Research Paper Writing' }), null);
+  assert.equal(classifyCourse({ type: 'elective', code: 'CSEN 710' }), null);
+  assert.equal(classifyCourse({ type: null, code: 'DE 999', name: 'German 9' }), null, 'a missing type is never guessed');
 });
 
-test('FR60 the project term is the draft term when the seasons match, else the next term of that season', () => {
-  const terms = [OLD_SPRING, WINTER, SPRING];
-  assert.equal(findProjectTerm(terms, 'Winter', WINTER), WINTER);
-  assert.equal(findProjectTerm(terms, 'Spring', WINTER), SPRING, 'the older Spring 2026 is ignored');
-  assert.equal(findProjectTerm([OLD_SPRING, WINTER], 'Spring', WINTER), null);
-  const summer = { _id: oid(0xa3), name: 'Summer 2026', termStart: new Date('2026-07-01') };
-  assert.equal(findProjectTerm([...terms, summer], 'Winter', summer), WINTER);
+test('seasons: only Winter or Spring', () => {
+  assert.equal(normalizeProjectSeason('winter'), 'Winter');
+  assert.equal(normalizeProjectSeason('SPRING'), 'Spring');
+  assert.equal(normalizeProjectSeason('Summer'), null);
+  assert.throws(() => requireProjectSeason('Summer'), (e) => e instanceof BachelorProjectError && e.code === 'INVALID_PROJECT_SEASON');
 });
 
-test('FR60 extra hours: a new or changed selection restarts at Pending Approval; activation needs approval AND payment', () => {
-  const courses = [{ courseCode: 'CSEN701', creditHours: 4 }, { courseCode: 'DE404', creditHours: 4 }];
-  assert.deepEqual(nextExtraHours(null, []), { requestedHours: 0, approvalStatus: 'Not Required', paymentStatus: 'Not Required' });
-  assert.deepEqual(nextExtraHours(null, courses), { requestedHours: 8, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' });
-  const approvedPaid = { additionalCourses: courses, extraHours: { requestedHours: 8, approvalStatus: 'Approved', paymentStatus: 'Paid' } };
-  assert.deepEqual(nextExtraHours(approvedPaid, [...courses].reverse()), { requestedHours: 8, approvalStatus: 'Approved', paymentStatus: 'Paid' });
-  assert.equal(nextExtraHours(approvedPaid, [courses[0]]).approvalStatus, 'Pending Approval');
-
-  assert.equal(canActivateAdditionalCourses(approvedPaid), true);
-  const approvedUnpaid = { ...approvedPaid, extraHours: { ...approvedPaid.extraHours, paymentStatus: 'Awaiting Payment' } };
-  assert.equal(canActivateAdditionalCourses(approvedUnpaid), false);
-  assert.match(extraHoursBlocker(approvedUnpaid), /pay/);
-  const pending = { ...approvedPaid, extraHours: { requestedHours: 8, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' } };
-  assert.equal(canActivateAdditionalCourses(pending), false);
-  assert.match(extraHoursBlocker(pending), /approved/);
-  assert.equal(countSelection([{ category: 'Core' }, { category: 'Humanities' }, { category: 'Core' }]).core, 2);
+test('project term: the draft term for its own season, else the next later term of that season, never an older one', () => {
+  const terms = Object.values(T);
+  assert.equal(findProjectTerm(terms, 'Winter', T.winter27), T.winter27);
+  assert.equal(findProjectTerm(terms, 'Spring', T.winter27), T.spring28, 'Spring 2027 is older and is ignored');
+  assert.equal(findProjectTerm(terms, 'Winter', T.spring28), T.winter28);
+  assert.equal(findProjectTerm([T.spring27, T.winter27], 'Spring', T.winter27), null);
+  assert.equal(findProjectTerm(terms, 'Winter', { ...T.summer28 }), T.winter28);
 });
 
-// ------------------------------------------------------------------ eligibility and seasons over HTTP
-test('FR60 eligible bachelor student: Winter project with 2 Core + 2 Humanities is saved', async () => {
+test('activation is decided only by the real request and schedule', () => {
+  const courses = [{ courseCode: 'CSEN 701' }];
+  const request = (coordinatorDecision, settlementStatus) => ({ _id: 'r1', coordinatorDecision, settlementStatus });
+  const lockedSchedule = { courses: [{ courseCode: 'CSEN 701', extraHoursRequest: 'r1' }] };
+  assert.equal(additionalCoursesUsable(request('Pending', 'Unsettled'), lockedSchedule, courses), false, 'pending approval');
+  assert.equal(additionalCoursesUsable(request('Approved', 'Unsettled'), lockedSchedule, courses), false, 'approved, not paid');
+  assert.equal(additionalCoursesUsable(request('Pending', 'Settled'), lockedSchedule, courses), false, 'paid, not approved');
+  assert.equal(additionalCoursesUsable(request('Rejected', 'Settled'), lockedSchedule, courses), false);
+  assert.equal(additionalCoursesUsable(request('Approved', 'Settled'), { courses: [] }, courses), false, 'not activated into the schedule');
+  assert.equal(additionalCoursesUsable(request('Approved', 'Settled'), lockedSchedule, courses), true, 'approved, paid and activated');
+  assert.equal(additionalCoursesUsable(request('Approved', 'Deferred'), lockedSchedule, courses), true, 'the workflow\'s next-installment option');
+  assert.match(activationBlocker(request('Pending', 'Unsettled'), false), /approve/);
+  assert.match(activationBlocker(request('Approved', 'Unsettled'), false), /pay/);
+});
+
+// ======================================================================== eligibility
+test('eligible bachelor student: Winter project with 2 Core + 2 Humanities creates a real pending extra-hours request', async () => {
   await withServer('ADVISOR', baseDb(), async (call, db) => {
-    const res = await put(call, 'Winter', ['CSEN701', 'CSEN702', 'DE303', 'DE404']);
+    const res = await put(call, 'Winter', ['CSEN 701', 'CSEN 702', 'DE 303', 'DE 404']);
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    const { project } = res.body.data;
+    const { project, eligibility } = res.body.data;
+    assert.equal(eligibility.eligible, true);
     assert.equal(project.season, 'Winter');
+    assert.equal(project.academicTerm.name, 'Winter 2027');
     assert.deepEqual(project.counts, { core: 2, humanities: 2, total: 4, limits: { core: 2, humanities: 2, total: 4 } });
-    assert.deepEqual(project.additionalCourses.map(c => `${c.courseCode}:${c.category}`), ['CSEN701:Core', 'CSEN702:Core', 'DE303:Humanities', 'DE404:Humanities']);
-    assert.equal(db.schedule.bachelorProject.season, 'Winter');
-    assert.equal(res.body.data.eligibility.eligible, true);
+    assert.equal(res.body.data.extraHoursAction, 'create');
+    // The real request.
+    assert.equal(db.requests.length, 1);
+    const request = db.requests[0];
+    assert.equal(String(request.student), STUDENT_ID);
+    assert.equal(String(request.advisor), ADVISOR_ID);
+    assert.equal(String(request.academicTerm), T.winter27._id);
+    assert.deepEqual(request.courses.map((c) => c.courseCode), ['CSEN701', 'CSEN702', 'DE303', 'DE404']);
+    assert.equal(request.requestedHours, 8, 'sum of the catalogue credit hours');
+    assert.equal(request.coordinatorDecision, 'Pending');
+    assert.equal(request.settlementStatus, 'Unsettled');
+    assert.equal(request.statusHistory[0].status, 'Submitted');
+    assert.equal(String(db.schedules[0].bachelorProject.extraHoursRequest), String(request._id));
+    assert.deepEqual(db.studentUpdates.at(-1), { $set: { pendingRequestType: 'Extra Hours' } });
+    // Shown with its actual status; not usable yet.
+    assert.equal(project.extraHoursRequest.coordinatorDecision, 'Pending');
+    assert.equal(project.extraHoursRequest.displayStatus, 'Pending');
+    assert.equal(project.additionalCoursesUsable, false);
+    assert.equal(db.schedules[0].courses.length, 0, 'the usable schedule is untouched');
   });
 });
 
-test('FR60 ineligible bachelor student is refused with the FR59 reason', async () => {
-  const records = PASSED.filter(c => c !== 'CSEN601').map(code => record(code, 'passed')).concat(record('CSEN601', 'unattended'));
+test('ineligible bachelor student is refused with the FR59 reason; FR59 rules are unchanged', async () => {
+  const records = PASSED.filter((c) => c !== 'CSEN 601').map((code) => record(code, 'passed')).concat(record('CSEN 601', 'unattended'));
   await withServer('COORDINATOR', baseDb({ records }), async (call, db) => {
-    const res = await put(call, 'Winter');
-    assertFailure(res, 422, 'BACHELOR_NOT_ELIGIBLE');
-    assert.match(res.body.error.message, /not passed/);
-    assert.equal(db.schedule.bachelorProject, null);
+    const view = await get(call);
+    assert.equal(view.body.data.eligibility.eligible, false);
+    fails(await put(call, 'Winter'), 422, 'BACHELOR_NOT_ELIGIBLE');
+    assert.equal(db.requests.length, 0);
   });
+  const catalogue = [...REQUIRED, ...CANDIDATES];
+  assert.equal(bachelorEligibility({ student: { major: 'CS' }, records: PASSED.map((c) => record(c, 'passed')), catalogue }).eligible, true);
+  assert.equal(bachelorEligibility({ student: { major: 'CS' }, records: PASSED.filter((c) => c !== 'RPW 401').map((c) => record(c, 'passed')), catalogue }).eligible, false);
 });
 
-test('FR60 English incomplete makes the student ineligible (FR59 rule reused, nothing new invented)', async () => {
-  const records = PASSED.filter(c => c !== 'RPW401').map(code => record(code, 'passed'));
-  await withServer('ADVISOR', baseDb({ records }), async (call) => {
-    const res = await put(call, 'Winter');
-    assertFailure(res, 422, 'BACHELOR_NOT_ELIGIBLE');
-    assert.match(res.body.error.message, /RPW401/);
-  });
-});
-
-test('FR60 Spring selection on a Spring draft is saved and retrieved', async () => {
-  const springDraft = { _id: TERM_ID, name: 'Spring 2027', termStart: new Date('2027-02-15') };
-  await withServer('COORDINATOR', baseDb({ term: springDraft, terms: [WINTER, springDraft] }), async (call) => {
-    const saved = await put(call, 'spring', ['HUMA1001']);
-    assert.equal(saved.status, 201, JSON.stringify(saved.body));
-    assert.equal(saved.body.data.project.season, 'Spring');
-    const loaded = await call('GET', `/bachelor-project?${T}`);
-    assert.equal(loaded.status, 200);
-    assert.equal(loaded.body.data.project.season, 'Spring');
-    assert.equal(loaded.body.data.academicTerm.season, 'Spring');
-    assert.equal(loaded.body.data.project.academicTerm.name, 'Spring 2027');
-    assert.deepEqual(loaded.body.data.project.additionalCourses.map(c => c.courseCode), ['HUMA1001']);
-  });
-});
-
-test('FR60 a Winter draft can plan a Spring project; courses are checked against the Spring term offerings', async () => {
+// ======================================================================== seasons
+test('Spring project planned on a Winter draft uses the next Spring term and its offerings', async () => {
   await withServer('ADVISOR', baseDb(), async (call, db) => {
-    const res = await put(call, 'Spring', ['CSEN702', 'DE404']);
+    const res = await put(call, 'Spring', ['DE 404']);
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal(res.body.data.project.season, 'Spring');
-    assert.equal(res.body.data.project.academicTerm.name, 'Spring 2027');
-    assert.equal(String(db.schedule.bachelorProject.academicTerm), SPRING_ID);
-    assert.deepEqual(res.body.data.project.additionalCourses.map(c => String(c.offeringId)), [idFor(`offering:CSEN702:${SPRING_ID}`), idFor(`offering:DE404:${SPRING_ID}`)]);
-    // CSEN701 is published only in Winter, DE303's Spring offering is not published.
-    assertFailure(await put(call, 'Spring', ['CSEN701']), 422, 'NO_PUBLISHED_OFFERING');
-    assertFailure(await put(call, 'Spring', ['DE303']), 422, 'NO_PUBLISHED_OFFERING');
-    assertFailure(await put(call, 'Summer'), 400, 'INVALID_PROJECT_SEASON');
-    assertFailure(await put(call, undefined), 400, 'INVALID_PROJECT_SEASON');
+    assert.equal(res.body.data.project.academicTerm.name, 'Spring 2028');
+    assert.equal(String(db.requests[0].academicTerm), T.spring28._id, 'the request is for the project term');
+    assert.equal(String(db.schedules[0].bachelorProject.additionalCourses[0].offeringId), offId('DE 404', T.spring28));
+    // A Winter-term offering is not accepted for a Spring project.
+    fails(await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Spring', additionalOfferingIds: [offId('DE 404', T.winter27)], graduatingWithinOneYear: true }), 422, 'OFFERING_NOT_IN_PROJECT_TERM');
   });
 });
 
-test('FR60 the GET view lists Winter and Spring candidates from each season\'s own term', async () => {
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    const { data } = (await call("GET", `/bachelor-project?${T}`)).body;
-    assert.equal(data.seasons.Winter.academicTerm.name, 'Winter 2027');
-    assert.equal(data.seasons.Spring.academicTerm.name, 'Spring 2027');
-    assert.deepEqual(data.seasons.Spring.candidates.map(c => c.courseCode), ['CSEN702', 'DE404', 'HUMA1001']);
-  });
-});
-
-test('FR60 without a later term of the chosen season the project is saved alone, and courses are refused', async () => {
-  await withServer('ADVISOR', baseDb({ terms: [OLD_SPRING, WINTER] }), async (call) => {
-    const view = await call('GET', `/bachelor-project?${T}`);
-    assert.equal(view.body.data.seasons.Spring.academicTerm, null);
-    assert.match(view.body.data.seasons.Spring.note, /No Spring academic term/);
-    assertFailure(await put(call, 'Spring', ['DE404']), 422, 'PROJECT_TERM_NOT_FOUND');
-    const alone = await put(call, 'Spring', []);
-    assert.equal(alone.status, 201);
-    assert.equal(alone.body.data.project.season, 'Spring');
-    assert.equal(alone.body.data.project.academicTerm, null);
-  });
-});
-
-test('FR60 a Summer draft may still record a Winter or Spring project', async () => {
-  const summer = { _id: TERM_ID, name: 'Summer 2026', termStart: new Date('2026-07-01') };
-  const winter = { ...WINTER, _id: oid(0xa4) };
-  await withServer('COORDINATOR', baseDb({ term: summer, terms: [summer, winter], offerings: [] }), async (call) => {
-    const res = await put(call, 'Winter', []);
+test('Winter project planned on a Spring draft uses the next Winter term', async () => {
+  await withServer('COORDINATOR', baseDb({ schedules: [draft(T.spring28)] }), async (call) => {
+    const view = (await get(call, T.spring28)).body.data;
+    assert.equal(view.seasons.Winter.academicTerm.name, 'Winter 2028');
+    assert.equal(view.seasons.Spring.academicTerm.name, 'Spring 2028');
+    const res = await put(call, 'Winter', ['CSEN 703'], { draftTerm: T.spring28, projectTerm: T.winter28 });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal(res.body.data.project.academicTerm.name, 'Winter 2027');
+    assert.equal(res.body.data.project.academicTerm.name, 'Winter 2028');
   });
 });
 
-test('FR60 changing only the project season restarts extra-hours approval', async () => {
-  const project = {
-    season: 'Winter',
-    additionalCourses: [{ offeringId: idFor(`offering:CSEN702:${TERM_ID}`), courseCode: 'CSEN702', courseName: 'CSEN702 course', creditHours: 4, category: 'Core' }],
-    extraHours: { requestedHours: 4, approvalStatus: 'Approved', paymentStatus: 'Paid' },
-  };
-  await withServer('ADVISOR', baseDb({ schedule: draft({ bachelorProject: project }) }), async (call) => {
-    const res = await put(call, 'Spring', ['CSEN702']);
-    assert.deepEqual(res.body.data.project.extraHours, { requestedHours: 4, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' });
+test('Spring project on a Spring draft, saved and read back', async () => {
+  await withServer('ADVISOR', baseDb({ schedules: [draft(T.spring28)] }), async (call) => {
+    assert.equal((await put(call, 'Spring', ['DE 303'], { draftTerm: T.spring28, projectTerm: T.spring28 })).status, 201);
+    const view = (await get(call, T.spring28)).body.data;
+    assert.equal(view.project.season, 'Spring');
+    assert.equal(view.project.academicTerm.name, 'Spring 2028');
+    assert.deepEqual(view.project.additionalCourses.map((c) => c.courseCode), ['DE 303']);
   });
 });
 
-test('FR60 the project can be added without any additional courses (no extra hours requested)', async () => {
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    const res = await put(call, 'Winter', []);
+test('no suitable term for the season is reported, never guessed; Summer is rejected', async () => {
+  await withServer('ADVISOR', baseDb({ terms: [T.spring27, T.winter27] }), async (call, db) => {
+    const view = (await get(call)).body.data;
+    assert.equal(view.seasons.Spring.academicTerm, null);
+    assert.match(view.seasons.Spring.note, /No Spring academic term/);
+    fails(await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Spring', additionalOfferingIds: [] }), 422, 'PROJECT_TERM_NOT_FOUND');
+    fails(await put(call, 'Summer'), 400, 'INVALID_PROJECT_SEASON');
+    assert.equal(db.schedules[0].bachelorProject, null);
+  });
+});
+
+test('the project can be saved without additional courses (no extra-hours request)', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    const res = await put(call, 'Winter', [], { graduating: false });
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body.data.project.extraHours, { requestedHours: 0, approvalStatus: 'Not Required', paymentStatus: 'Not Required' });
-    assert.equal(res.body.data.project.blocker, null);
+    assert.equal(res.body.data.project.extraHoursRequest, null);
+    assert.equal(db.requests.length, 0);
   });
 });
 
-// ------------------------------------------------------------------ limits
-test('FR60 at most two Core courses: two pass, three are refused', async () => {
+// ======================================================================== limits and course rules
+test('at most 2 Core: two pass, three are refused', async () => {
   await withServer('ADVISOR', baseDb(), async (call, db) => {
-    assert.equal((await put(call, 'Winter', ['CSEN701', 'CSEN702'])).status, 201);
-    const res = await put(call, 'Winter', ['CSEN701', 'CSEN702', 'CSEN703']);
-    assertFailure(res, 422, 'TOO_MANY_CORE_COURSES');
+    assert.equal((await put(call, 'Winter', ['CSEN 701', 'CSEN 702'])).status, 201);
+    const res = await put(call, 'Winter', ['CSEN 701', 'CSEN 702', 'CSEN 703']);
+    fails(res, 422, 'TOO_MANY_CORE_COURSES');
     assert.equal(res.body.error.details.core, 3);
-    assert.equal(db.schedule.bachelorProject.additionalCourses.length, 2, 'the earlier valid selection is kept');
+    assert.equal(db.requests.length, 1, 'no extra request for a refused selection');
   });
 });
 
-test('FR60 at most two Humanities courses: two pass, three are refused', async () => {
+test('at most 2 Humanities: two pass, three are refused', async () => {
   await withServer('ADVISOR', baseDb(), async (call) => {
-    assert.equal((await put(call, 'Winter', ['DE303', 'DE404'])).status, 201);
-    const res = await put(call, 'Winter', ['DE303', 'DE404', 'HUMA1001']);
-    assertFailure(res, 422, 'TOO_MANY_HUMANITIES_COURSES');
-    assert.equal(res.body.error.details.humanities, 3);
+    assert.equal((await put(call, 'Winter', ['DE 303', 'SEMR 1001'])).status, 201);
+    fails(await put(call, 'Winter', ['DE 303', 'SEMR 1001', 'MNGT 602']), 422, 'TOO_MANY_HUMANITIES_COURSES');
   });
 });
 
-test('FR60 at most four additional courses in total: four pass, five or six are refused', async () => {
+test('at most 4 courses in total', async () => {
   await withServer('ADVISOR', baseDb(), async (call) => {
-    assert.equal((await put(call, 'Winter', ['CSEN701', 'CSEN702', 'DE303', 'DE404'])).status, 200 + 1);
-    const five = await put(call, 'Winter', ['CSEN701', 'CSEN702', 'CSEN703', 'DE303', 'DE404']);
-    assertFailure(five, 422, 'TOO_MANY_ADDITIONAL_COURSES');
-    assert.match(five.body.error.message, /at most 4/);
-    const six = await put(call, 'Winter', ['CSEN701', 'CSEN702', 'CSEN703', 'DE303', 'DE404', 'HUMA1001']);
-    assertFailure(six, 422, 'TOO_MANY_ADDITIONAL_COURSES');
-    assert.match(six.body.error.message, /Core.*Humanities.*additional/);
+    assert.equal((await put(call, 'Winter', ['CSEN 701', 'CSEN 703', 'DE 404', 'MNGT 602'])).status, 201);
+    const res = await put(call, 'Winter', ['CSEN 701', 'CSEN 702', 'CSEN 703', 'DE 303', 'DE 404']);
+    fails(res, 422, 'TOO_MANY_ADDITIONAL_COURSES');
+    assert.match(res.body.error.message, /at most 4/);
   });
 });
 
-test('FR60 invalid classifications are refused: elective, unclassified, unknown and duplicate codes', async () => {
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    const elective = await put(call, 'Winter', ['CSEN710']);
-    assertFailure(elective, 422, 'INVALID_COURSE_CLASSIFICATION');
-    assert.match(elective.body.error.message, /elective/);
-    assertFailure(await put(call, 'Winter', ['CSEN799']), 422, 'INVALID_COURSE_CLASSIFICATION');
-    assertFailure(await put(call, 'Winter', ['XYZ999']), 404, 'COURSE_NOT_FOUND');
-    assertFailure(await put(call, 'Winter', ['CSEN701', 'csen 701']), 400, 'DUPLICATE_COURSE_CODES');
-    assertFailure(await put(call, 'Winter', 'CSEN701'), 400, 'INVALID_COURSE_CODES');
-    assertFailure(await put(call, 'Winter', ['CSEN601']), 422, 'ALREADY_COMPLETED');
-  });
-});
-
-test('FR60 GET lists only valid candidates, classified as Core or Humanities, with the limits', async () => {
-  await withServer('COORDINATOR', baseDb(), async (call) => {
-    const res = await call('GET', `/bachelor-project?${T}`);
-    assert.equal(res.status, 200);
-    const codes = res.body.data.seasons.Winter.candidates.map(c => `${c.courseCode}:${c.category}`);
-    assert.deepEqual(codes, ['CSEN701:Core', 'CSEN702:Core', 'CSEN703:Core', 'DE303:Humanities', 'DE404:Humanities', 'HUMA1001:Humanities']);
-    assert.deepEqual(res.body.data.limits, { core: 2, humanities: 2, total: 4 });
-    assert.equal(res.body.data.project, null);
-    assert.equal(res.body.data.eligibility.eligible, true);
-  });
-});
-
-// ------------------------------------------------------------------ extra hours, approval and payment
-test('FR60 additional courses are extra hours pending approval and never enter the usable schedule or take seats', async () => {
-  await withServer('ADVISOR', baseDb(), async (call, db) => {
-    const res = await put(call, 'Winter', ['CSEN701', 'HUMA1001']);
-    const { project } = res.body.data;
-    assert.deepEqual(project.extraHours, { requestedHours: 6, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' });
-    assert.equal(project.additionalCoursesActive, false);
-    assert.match(project.blocker, /approved/);
-    assert.equal(db.schedule.courses.length, 0, 'usable schedule untouched');
-    assert.equal(db.writes.includes('CourseOffering.findOneAndUpdate'), false, 'no seat is taken before activation');
-  });
-});
-
-test('FR60 approval alone is not enough: payment is still required before activation', async () => {
-  const project = {
-    season: 'Winter',
-    additionalCourses: [{ offeringId: idFor('offering:CSEN701'), courseCode: 'CSEN701', courseName: 'CSEN701 course', creditHours: 4, category: 'Core' }],
-    extraHours: { requestedHours: 4, approvalStatus: 'Approved', paymentStatus: 'Awaiting Payment' },
-  };
-  await withServer('ADVISOR', baseDb({ schedule: draft({ bachelorProject: project }) }), async (call) => {
-    const view = await call('GET', `/bachelor-project?${T}`);
-    assert.equal(view.body.data.project.additionalCoursesActive, false);
-    assert.match(view.body.data.project.blocker, /pay/);
-  });
-});
-
-test('FR60 changing an approved and paid selection restarts approval and payment (no bypass)', async () => {
-  const project = {
-    season: 'Winter',
-    additionalCourses: [{ offeringId: idFor('offering:CSEN701'), courseCode: 'CSEN701', courseName: 'CSEN701 course', creditHours: 4, category: 'Core' }],
-    extraHours: { requestedHours: 4, approvalStatus: 'Approved', paymentStatus: 'Paid' },
-  };
-  await withServer('ADVISOR', baseDb({ schedule: draft({ bachelorProject: project }) }), async (call) => {
-    const same = await put(call, 'Winter', ['CSEN701']);
-    assert.equal(same.status, 200);
-    assert.equal(same.body.data.project.additionalCoursesActive, true, 'an unchanged approved and paid selection stays active');
-    const changed = await put(call, 'Winter', ['CSEN701', 'DE404']);
-    assert.deepEqual(changed.body.data.project.extraHours, { requestedHours: 8, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' });
-    assert.equal(changed.body.data.project.additionalCoursesActive, false);
-  });
-});
-
-test('FR60 students on probation may add the project but no additional courses (extra hours are never approved)', async () => {
-  await withServer('ADVISOR', baseDb({ student: makeStudent({ gpa: 3.8 }) }), async (call) => {
-    assertFailure(await put(call, 'Winter', ['CSEN701']), 422, 'EXTRA_HOURS_NOT_ALLOWED_ON_PROBATION');
-    assert.equal((await put(call, 'Winter', [])).status, 201);
-  });
-});
-
-test('FR60 a pending additional course cannot be added to the usable schedule through the normal add-course step', async () => {
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    await put(call, 'Winter', ['CSEN701']);
-    const res = await call('POST', '/draft/courses', { academicTermId: TERM_ID, courseCode: 'CSEN701' });
-    assertFailure(res, 409, 'COURSE_IS_BACHELOR_EXTRA');
-  });
-});
-
-// ------------------------------------------------------------------ draft state and removal
-test('FR60 requires an editable draft for the selected term', async () => {
-  await withServer('ADVISOR', baseDb({ schedule: null }), async (call) => {
-    assertFailure(await put(call, 'Winter'), 404, 'DRAFT_NOT_FOUND');
-  });
-  await withServer('ADVISOR', baseDb({ schedule: draft({ status: 'Ready for Student Review', complete: true }) }), async (call) => {
-    assertFailure(await put(call, 'Winter'), 409, 'SCHEDULE_NOT_EDITABLE');
-  });
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    assertFailure(await call('PUT', '/bachelor-project', { season: 'Winter' }), 400, 'ACADEMIC_TERM_REQUIRED');
-  });
-});
-
-test('FR60 the project can be removed from a draft', async () => {
-  await withServer('COORDINATOR', baseDb(), async (call, db) => {
-    assertFailure(await call('DELETE', `/bachelor-project?${T}`), 404, 'BACHELOR_PROJECT_NOT_FOUND');
-    await put(call, 'Winter', ['DE404']);
-    const res = await call('DELETE', `/bachelor-project?${T}`);
-    assert.equal(res.status, 200);
-    assert.equal(res.body.data.project, null);
-    assert.equal(db.schedule.bachelorProject, null);
-  });
-});
-
-// ------------------------------------------------------------------ authorization
-test('FR60 only Advisors and Coordinators may view, add or remove the Bachelor Project', async () => {
-  for (const role of ['ADMINISTRATOR', 'ADVISING_STUDENT', 'NORMAL_STUDENT']) {
-    await withServer(role, baseDb(), async (call, db) => {
-      // Administrators are refused by role (403). Student tokens are refused before any handler runs (401/403).
-      const refused = role === 'ADMINISTRATOR' ? [403] : [401, 403];
-      for (const res of [await call('GET', `/bachelor-project?${T}`), await put(call, 'Winter'), await call('DELETE', `/bachelor-project?${T}`)]) {
-        assert.ok(refused.includes(res.status), `${role} got ${res.status}`);
-      }
-      assert.equal(db.schedule.bachelorProject, null);
+test('every FR60 Humanities course is accepted: German, Seminar, Introduction to Management, Project Management', async () => {
+  // Project Management is placed in semester 10, so (with no explicit offering season) it runs in Spring.
+  for (const [season, pair] of [['Winter', ['DE 303', 'DE 404']], ['Winter', ['SEMR 1001', 'MNGT 602']], ['Spring', ['HUMA 1001']]]) {
+    await withServer('ADVISOR', baseDb(), async (call) => {
+      const res = await put(call, season, pair);
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.ok(res.body.data.project.additionalCourses.every((c) => c.category === 'Humanities'));
     });
   }
-  await withServer('ADVISOR', baseDb(), async (call) => {
-    assert.equal((await call('GET', `/bachelor-project?${T}`, undefined, { auth: false })).status, 401);
+});
+
+test('a semester 10 course (Project Management) is accepted for an eligible semester 7 student', async () => {
+  const student = makeStudent({ semester: 7 });
+  const pm = CANDIDATES.find((c) => c.code === 'HUMA 1001');
+  // The normal Req 70 rule would refuse it: the exemption is specific to FR60.
+  const ctx = { student, term: T.winter27, passed: new Set(PASSED.map((c) => c.replace(/\s+/g, ''))), latestAttempts: new Map(), offeringByCourseId: new Map([[pm._id, offeringFor('HUMA 1001', T.winter27)]]) };
+  assert.equal(evaluateCourseEligibility(pm, ctx).code, 'SEMESTER_NOT_REACHED');
+  await withServer('ADVISOR', baseDb({ student }), async (call) => {
+    const view = (await get(call)).body.data;
+    assert.ok(view.seasons.Spring.candidates.some((c) => c.courseCode === 'HUMA 1001' && c.semester === 10));
+    assert.equal((await put(call, 'Spring', ['HUMA 1001'])).status, 201);
+    // The season rule still applies: a Winter project cannot take this Spring course.
+    fails(await put(call, 'Winter', ['HUMA 1001']), 422, 'NOT_OFFERED_IN_SEASON');
   });
 });
 
-test('FR60 the StudentSchedule schema stores the project season, courses and extra-hours state', async () => {
+test('invalid classification, missing/unpublished offering, prerequisite, wrong major and duplicates are refused', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    fails(await put(call, 'Winter', ['CSEN 710']), 422, 'INVALID_COURSE_CLASSIFICATION');
+    fails(await put(call, 'Winter', ['CSEN 799']), 422, 'INVALID_COURSE_CLASSIFICATION');
+    fails(await put(call, 'Winter', ['ENGL 900']), 422, 'INVALID_COURSE_CLASSIFICATION');
+    fails(await put(call, 'Winter', ['CSEN 706']), 422, 'OFFERING_NOT_PUBLISHED');
+    fails(await put(call, 'Winter', ['CSEN 704']), 422, 'PREREQUISITES_NOT_MET');
+    fails(await put(call, 'Winter', ['DMET 901']), 422, 'NOT_IN_CURRICULUM');
+    fails(await put(call, 'Winter', ['CSEN 705']), 422, 'OFFERING_NOT_FOR_MAJOR');
+    fails(await put(call, 'Winter', ['CSEN 707']), 422, 'OFFERING_NOT_IN_PROJECT_TERM', 'a course with no offering has no id to select');
+    fails(await put(call, 'Winter', ['CSEN 701', 'CSEN 701']), 400, 'DUPLICATE_COURSE_SELECTION');
+    fails(await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Winter', additionalOfferingIds: ['not-an-id'] }), 400, 'INVALID_COURSE_SELECTION');
+    fails(await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Winter', additionalOfferingIds: 'CSEN 701' }), 400, 'INVALID_COURSE_SELECTION');
+    assert.equal(db.requests.length, 0);
+    const listed = (await get(call)).body.data.seasons.Winter.candidates.map((c) => c.courseCode);
+    for (const code of ['CSEN 710', 'CSEN 799', 'ENGL 900', 'CSEN 706', 'CSEN 704', 'DMET 901', 'CSEN 705', 'CSEN 707']) assert.ok(!listed.includes(code), code);
+  });
+});
+
+test('the browser cannot inject categories or eligibility: the server re-reads the catalogue', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    const res = await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Winter', additionalOfferingIds: [offId('CSEN 710', T.winter27)], categories: { 'CSEN 710': 'Core' }, eligible: true });
+    fails(res, 422, 'INVALID_COURSE_CLASSIFICATION');
+    assert.equal(db.requests.length, 0);
+  });
+});
+
+// ======================================================================== real extra-hours workflow
+test('the existing extra-hours rules apply: probation, and 3 hours when not graduating within one year', async () => {
+  await withServer('ADVISOR', baseDb({ student: makeStudent({ gpa: 3.8 }) }), async (call, db) => {
+    const res = await put(call, 'Winter', ['CSEN 701']);
+    assert.equal(res.status, 422);
+    assert.match(res.body.error.message, /Probation/);
+    assert.equal(db.requests.length, 0);
+  });
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    const res = await put(call, 'Winter', ['CSEN 701', 'DE 303'], { graduating: false }); // 4 hours
+    assert.equal(res.status, 422);
+    assert.match(res.body.error.message, /at most three hours/);
+    assert.equal(db.requests.length, 0);
+  });
+});
+
+test('saving the same selection again does not create a duplicate request', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701', 'DE 303']);
+    const again = await put(call, 'Winter', ['DE 303', 'CSEN 701']);
+    assert.equal(again.status, 200);
+    assert.equal(again.body.data.extraHoursAction, 'keep');
+    assert.equal(db.requests.length, 1);
+  });
+});
+
+test('another pending extra-hours request for the same term blocks a second one (Req 83 rule)', async () => {
+  const pending = { _id: oid(0x7000), student: STUDENT_ID, advisor: ADVISOR_ID, academicTerm: T.winter27._id, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', courses: [{ courseCode: 'CSEN901', creditHours: 3 }] };
+  await withServer('ADVISOR', baseDb({ requests: [pending] }), async (call, db) => {
+    fails(await put(call, 'Winter', ['CSEN 701']), 409, 'DUPLICATE_PENDING_REQUEST');
+    assert.equal(db.requests.length, 1);
+    assert.equal(db.schedules[0].bachelorProject, null);
+  });
+});
+
+test('changing the selection while the request is pending updates that same request', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    const res = await put(call, 'Winter', ['CSEN 701', 'MNGT 602']);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.extraHoursAction, 'update');
+    assert.equal(db.requests.length, 1);
+    assert.deepEqual(db.requests[0].courses.map((c) => c.courseCode), ['CSEN701', 'MNGT602']);
+    assert.equal(db.requests[0].requestedHours, 4);
+    assert.deepEqual(db.requests[0].statusHistory.map((h) => h.status), ['Submitted', 'Updated']);
+    // Moving the project to Spring moves the pending request to the Spring term.
+    const spring = await put(call, 'Spring', ['DE 404']);
+    assert.equal(spring.status, 200);
+    assert.equal(String(db.requests[0].academicTerm), T.spring28._id);
+  });
+});
+
+test('pending courses cannot be removed (the workflow has no withdrawal); after a rejection a new request is created', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    fails(await put(call, 'Winter', []), 409, 'EXTRA_HOURS_REQUEST_OPEN');
+    fails(await call('DELETE', `/bachelor-project?${termQ()}`), 409, 'EXTRA_HOURS_REQUEST_OPEN');
+    db.requests[0].coordinatorDecision = 'Rejected';
+    const view = (await get(call)).body.data.project;
+    assert.equal(view.extraHoursRequest.coordinatorDecision, 'Rejected');
+    assert.match(view.blocker, /rejected/);
+    const resubmitted = await put(call, 'Winter', ['CSEN 703']);
+    assert.equal(resubmitted.body.data.extraHoursAction, 'create');
+    assert.equal(db.requests.length, 2);
+    assert.equal(db.requests[0].coordinatorDecision, 'Rejected', 'the rejected request is kept as history');
+  });
+});
+
+test('approved requests lock the selection; FR60 never approves, pays or activates', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    const request = db.requests[0];
+    assert.equal(request.coordinatorDecision, 'Pending');
+    assert.equal(request.settlementStatus, 'Unsettled');
+    request.coordinatorDecision = 'Approved'; // the Coordinator, through Req 87
+    let project = (await get(call)).body.data.project;
+    assert.equal(project.extraHoursRequest.displayStatus, 'Awaiting Payment Choice');
+    assert.equal(project.additionalCoursesUsable, false, 'approved but unpaid');
+    assert.match(project.blocker, /pay/);
+    fails(await put(call, 'Winter', ['CSEN 703']), 409, 'EXTRA_HOURS_ALREADY_APPROVED');
+    assert.equal((await put(call, 'Winter', ['CSEN 701'])).body.data.extraHoursAction, 'keep');
+
+    request.settlementStatus = 'Settled'; // the student paid (Reqs 90-95)
+    project = (await get(call)).body.data.project;
+    assert.equal(project.extraHoursRequest.displayStatus, 'Paid');
+    assert.equal(project.additionalCoursesUsable, false, 'paid but the activation has not put the course in the schedule');
+
+    db.schedules[0].courses.push({ offeringId: offId('CSEN 701', T.winter27), courseCode: 'CSEN 701', courseName: 'CSEN 701 course', creditHours: 2, slots: [], mandatory: false, extraHoursRequest: request._id });
+    project = (await get(call)).body.data.project;
+    assert.equal(project.additionalCoursesUsable, true, 'approved, paid and activated by the extra-hours workflow');
+    assert.equal(project.blocker, null);
+    // Saving the same selection after activation keeps everything as it is.
+    const same = await put(call, 'Winter', ['CSEN 701']);
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    assert.equal(same.body.data.extraHoursAction, 'keep');
+  });
+});
+
+test('paid without approval is never usable', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    db.requests[0].settlementStatus = 'Settled';
+    db.schedules[0].courses.push({ courseCode: 'CSEN 701', extraHoursRequest: db.requests[0]._id });
+    assert.equal((await get(call)).body.data.project.additionalCoursesUsable, false);
+  });
+});
+
+test('a draft that is not editable, or missing, is refused', async () => {
+  await withServer('ADVISOR', baseDb({ schedules: [] }), async (call) => {
+    fails(await put(call, 'Winter'), 404, 'DRAFT_NOT_FOUND');
+  });
+  await withServer('ADVISOR', baseDb({ schedules: [draft(T.winter27, { status: 'Ready for Student Review', complete: true })] }), async (call) => {
+    fails(await put(call, 'Winter'), 409, 'SCHEDULE_NOT_EDITABLE');
+  });
+});
+
+test('the project without an open request can be removed', async () => {
+  await withServer('COORDINATOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', []);
+    const res = await call('DELETE', `/bachelor-project?${termQ()}`);
+    assert.equal(res.status, 200);
+    assert.equal(db.schedules[0].bachelorProject, null);
+  });
+});
+
+// ======================================================================== authorization
+test('authorization: assigned Advisor and Coordinator allowed; other Advisor, Administrator and students refused', async () => {
+  await withServer('COORDINATOR', baseDb(), async (call, db) => {
+    assert.equal((await put(call, 'Winter', ['CSEN 701'])).status, 201);
+    assert.equal(String(db.requests[0].advisor), COORDINATOR_ID, 'the request records who submitted it');
+  });
+  await withServer('OTHER_ADVISOR', baseDb(), async (call, db) => {
+    fails(await get(call), 403, 'STUDENT_NOT_ASSIGNED');
+    fails(await put(call, 'Winter', ['CSEN 701']), 403, 'STUDENT_NOT_ASSIGNED');
+    assert.equal(db.requests.length, 0);
+  });
+  await withServer('ADMINISTRATOR', baseDb(), async (call, db) => {
+    assert.equal((await get(call)).status, 403);
+    assert.equal((await put(call, 'Winter', ['CSEN 701'])).status, 403);
+    assert.equal(db.requests.length, 0);
+  });
+  for (const role of ['ADVISING_STUDENT', 'NORMAL_STUDENT']) {
+    const db = baseDb();
+    installMocks(db, ACCOUNTS.ADVISOR);
+    mock.restoreAll();
+    await withServer('ADVISOR', db, async () => {});
+    const app = express();
+    app.use(express.json());
+    app.use('/api/advising-schedules', router);
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
+    installMocks(db, { _id: STUDENT_ID, role, email: 'bachelor@student.guc.edu.eg', fullName: 'S', accountStatus: 'ACTIVE' });
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const token = jwt.sign({ id: STUDENT_ID, role }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedules/${STUDENT_ID}/bachelor-project?${termQ()}`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.ok([401, 403].includes(res.status), `${role} got ${res.status}`);
+    server.closeAllConnections(); await new Promise((resolve) => server.close(resolve));
+    mock.restoreAll();
+  }
+});
+
+test('the StudentSchedule schema stores the project with its request link', async () => {
   const doc = new StudentSchedule({
-    student: STUDENT_ID, academicTerm: TERM_ID, status: 'Draft',
-    bachelorProject: {
-      season: 'Spring',
-      additionalCourses: [{ offeringId: idFor('offering:DE404'), courseCode: 'DE404', courseName: 'German 4', creditHours: 4, category: 'Humanities' }],
-      extraHours: { requestedHours: 4, approvalStatus: 'Pending Approval', paymentStatus: 'Not Started' },
-    },
+    student: STUDENT_ID, academicTerm: T.winter27._id,
+    bachelorProject: { season: 'Spring', academicTerm: T.spring28._id, academicTermName: 'Spring 2028', graduatingWithinOneYear: true, extraHoursRequest: oid(0x9000),
+      additionalCourses: [{ offeringId: offId('DE 404', T.spring28), courseCode: 'DE 404', courseName: 'German 4', creditHours: 4, category: 'Humanities' }] },
   });
   await doc.validate();
   assert.equal(doc.bachelorProject.season, 'Spring');
-  assert.equal(new StudentSchedule({ student: STUDENT_ID, academicTerm: TERM_ID }).bachelorProject, null);
-  const bad = new StudentSchedule({ student: STUDENT_ID, academicTerm: TERM_ID, bachelorProject: { season: 'Summer' } });
-  await assert.rejects(bad.validate(), /Summer/);
+  assert.equal(new StudentSchedule({ student: STUDENT_ID, academicTerm: T.winter27._id }).bachelorProject, null);
+  await assert.rejects(new StudentSchedule({ student: STUDENT_ID, academicTerm: T.winter27._id, bachelorProject: { season: 'Summer', academicTerm: T.summer28._id } }).validate(), /Summer/);
 });
 
-// ------------------------------------------------------------------ semester exemption (FR60 only)
-test('FR60 a semester 10 Humanities course (Project Management) can be selected by an eligible student in semester 7', async () => {
-  const pm = course('HUMA1001', { name: 'Project Management', type: 'huma', creditHours: 2, curriculumPlacements: [{ semester: 10, scope: 'Common', worksheetRow: 102 }] });
-  const catalogue = [...REQUIRED, ...CANDIDATES.filter(c => c.code !== 'HUMA1001'), pm];
-  const db = baseDb({ student: makeStudent({ semester: 7 }), catalogue });
+test('a project saved before the extra-hours integration shows that no request exists yet, and saving submits it', async () => {
+  const legacy = { season: 'Winter', academicTerm: T.winter27._id, academicTermName: 'Winter 2027', additionalCourses: [{ offeringId: offId('CSEN 701', T.winter27), courseCode: 'CSEN 701', courseName: 'CSEN 701 course', creditHours: 2, category: 'Core' }], extraHours: { approvalStatus: 'Pending Approval' } };
+  await withServer('COORDINATOR', baseDb({ schedules: [draft(T.winter27, { bachelorProject: legacy })] }), async (call, db) => {
+    const project = (await get(call)).body.data.project;
+    assert.equal(project.requestMissing, true);
+    assert.equal(project.additionalCoursesUsable, false);
+    assert.match(project.blocker, /No extra-hours request/);
+    const saved = await put(call, 'Winter', ['CSEN 701']);
+    assert.equal(saved.body.data.extraHoursAction, 'create');
+    assert.equal(db.requests.length, 1);
+    assert.equal(saved.body.data.project.requestMissing, false);
+  });
+});
+// ======================================================================== official credit hours vs contact hours
+const withoutCredits = (db, codes) => {
+  db.catalogue = db.catalogue.map((c) => (codes.includes(c.code) ? { ...c, creditHours: null, contactHours: { total: 4 } } : c));
+  return db;
+};
 
-  // The normal Req 70 rule would refuse it, so the exemption is specific to FR60.
-  const { evaluateCourseEligibility } = await import('../services/advisingEligibility.js');
-  const ctx = {
-    student: db.student, term: WINTER, catalogue, passed: new Set(PASSED), latestAttempts: new Map(),
-    offeringByCourseId: new Map(db.offerings.filter(o => o.academicTerm === TERM_ID).map(o => [String(o.course), o])),
-  };
-  assert.equal(evaluateCourseEligibility(pm, ctx).code, 'SEMESTER_NOT_REACHED');
-
-  await withServer('ADVISOR', db, async (call) => {
-    const view = (await call('GET', `/bachelor-project?${T}`)).body.data;
-    // Semester 10 is an even curriculum semester, so without an explicit offering season it runs in Spring.
-    assert.ok(view.seasons.Spring.candidates.some(c => c.courseCode === 'HUMA1001' && c.category === 'Humanities'));
-    const res = await put(call, 'Spring', ['HUMA1001']);
-    assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.deepEqual(res.body.data.project.additionalCourses.map(c => `${c.courseCode}:${c.category}`), ['HUMA1001:Humanities']);
-    assert.equal(res.body.data.project.academicTerm.name, 'Spring 2027');
-    // The season rule still applies: a Winter project cannot take this Spring course.
-    assertFailure(await put(call, 'Winter', ['HUMA1001']), 422, 'NOT_OFFERED_IN_SEASON');
+test('courses without official credit hours are listed with contact hours kept apart, never as credit hours', async () => {
+  await withServer('ADVISOR', withoutCredits(baseDb(), ['DE 404']), async (call) => {
+    const rows = Object.fromEntries((await get(call)).body.data.seasons.Winter.candidates.map((c) => [c.courseCode, c]));
+    assert.deepEqual([rows['DE 404'].creditHours, rows['DE 404'].contactHours, rows['DE 404'].officialCreditHoursMissing], [null, 4, true]);
+    assert.deepEqual([rows['DE 303'].creditHours, rows['DE 303'].officialCreditHoursMissing], [2, false]);
   });
 });
 
-test('FR60 the semester exemption does not weaken other rules: prerequisites, major, offering and classification still apply', async () => {
-  const placed10 = { curriculumPlacements: [{ semester: 10, scope: 'Common', worksheetRow: 1 }] };
-  const catalogue = [
-    ...REQUIRED,
-    course('HUMA1001', { name: 'Project Management', type: 'huma', ...placed10, prerequisites: ['MNGT601'] }),
-    course('DE404', { name: 'German 4', type: 'huma', ...placed10 }),
-    course('CSEN703', placed10),
-    course('CSEN710', { type: 'elective', ...placed10 }),
-    course('CSEN702', { curriculumPlacements: [{ semester: 9, scope: 'DMET', worksheetRow: 1 }] }),
-  ];
-  const offerings = [
-    offeringFor('HUMA1001', SPRING_ID), offeringFor('CSEN710', SPRING_ID), offeringFor('CSEN702', SPRING_ID),
-    offeringFor('DE404', SPRING_ID, { eligibleMajors: ['DMET'] }),
-    offeringFor('CSEN703', SPRING_ID, { status: 'Draft' }),
-  ];
-  await withServer('ADVISOR', baseDb({ student: makeStudent({ semester: 7 }), catalogue, offerings }), async (call) => {
-    assertFailure(await put(call, 'Spring', ['HUMA1001']), 422, 'PREREQUISITES_NOT_MET');
-    assertFailure(await put(call, 'Spring', ['DE404']), 422, 'OFFERING_NOT_FOR_MAJOR');
-    assertFailure(await put(call, 'Spring', ['CSEN703']), 422, 'NO_PUBLISHED_OFFERING');
-    assertFailure(await put(call, 'Spring', ['CSEN710']), 422, 'INVALID_COURSE_CLASSIFICATION');
-    assertFailure(await put(call, 'Spring', ['CSEN702']), 422, 'NOT_IN_CURRICULUM');
+test('no new extra-hours request is submitted for a course without official credit hours', async () => {
+  await withServer('ADVISOR', withoutCredits(baseDb(), ['DE 404']), async (call, db) => {
+    const res = await put(call, 'Winter', ['CSEN 701', 'DE 404']);
+    fails(res, 422, 'OFFICIAL_CREDIT_HOURS_MISSING');
+    assert.match(res.body.error.message, /DE 404 has no official credit hours/);
+    assert.deepEqual(res.body.error.details.courses, [{ courseCode: 'DE 404', contactHours: 4 }]);
+    assert.equal(db.requests.length, 0, 'no financial request');
+    assert.equal(db.schedules[0].bachelorProject, null, 'nothing saved');
+    // Courses with official credit hours still work, and the project can be saved alone.
+    assert.equal((await put(call, 'Winter', ['CSEN 701'])).status, 201);
+    assert.equal(db.requests[0].requestedHours, 2);
+  });
+});
+
+test('a pending request is not updated with a course that has no official credit hours', async () => {
+  await withServer('ADVISOR', withoutCredits(baseDb(), ['DE 404']), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    const snapshot = structuredClone(db.requests[0]);
+    fails(await put(call, 'Winter', ['CSEN 701', 'DE 404']), 422, 'OFFICIAL_CREDIT_HOURS_MISSING');
+    assert.deepEqual(db.requests[0], snapshot, 'the existing request is left exactly as it was');
+  });
+});
+
+test('an existing request built earlier from contact hours is preserved, never recalculated', async () => {
+  // Saved by an earlier version: HUMA 1001 priced on 4 contact hours, request Pending.
+  const db = withoutCredits(baseDb(), ['MNGT 602']);
+  const request = { _id: oid(0x7100), student: STUDENT_ID, advisor: ADVISOR_ID, academicTerm: T.winter27._id, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', settlementOption: 'None',
+    requestedHours: 4, totalHours: 28, totalCost: 3200, graduatingWithinOneYear: true, courses: [{ courseCode: 'MNGT602', courseName: 'Introduction to Management', creditHours: 4, isRepeated: false, pricePerHour: 800, subtotal: 3200 }], statusHistory: [{ status: 'Submitted' }] };
+  db.requests = [request];
+  db.schedules = [draft(T.winter27, { bachelorProject: { season: 'Winter', academicTerm: T.winter27._id, academicTermName: 'Winter 2027', graduatingWithinOneYear: true, extraHoursRequest: request._id,
+    additionalCourses: [{ offeringId: offId('MNGT 602', T.winter27), courseCode: 'MNGT 602', courseName: 'Introduction to Management', creditHours: 4, category: 'Humanities' }] } })];
+  const snapshot = structuredClone(request);
+  await withServer('ADVISOR', db, async (call) => {
+    const project = (await get(call)).body.data.project;
+    assert.deepEqual([project.additionalCourses[0].creditHours, project.additionalCourses[0].contactHours, project.additionalCourses[0].officialCreditHoursMissing], [null, 4, true],
+      'the stored 4 is not presented as official credit hours');
+    assert.equal(project.extraHoursRequest.requestedHours, 4, 'the request is shown as it was recorded');
+    const same = await put(call, 'Winter', ['MNGT 602']);
+    assert.equal(same.status, 200, JSON.stringify(same.body));
+    assert.equal(same.body.data.extraHoursAction, 'keep');
+    assert.deepEqual(db.requests[0], snapshot, 'not recalculated or modified');
+  });
+});
+
+// ======================================================================== selection check (preview / validation only)
+const check = (call, season, codes = [], { graduating = true, projectTerm } = {}) => {
+  const target = projectTerm || (season === 'Spring' ? T.spring28 : T.winter27);
+  return call('POST', '/bachelor-project/check', { academicTermId: T.winter27._id, season, additionalOfferingIds: codes.map((c) => offId(c, target)), graduatingWithinOneYear: graduating });
+};
+const ALL_FR60 = ['CSEN 701', 'CSEN 702', 'CSEN 703', 'DE 303', 'DE 404', 'SEMR 1001', 'MNGT 602'];
+
+test('check: courses without official credit hours can be selected to test the 2/2/4 limits, never saved or priced', async () => {
+  await withServer('ADVISOR', withoutCredits(baseDb(), ALL_FR60), async (call, db) => {
+    const before = JSON.stringify(db.schedules);
+    const ok = await check(call, 'Winter', ['CSEN 701', 'CSEN 702', 'DE 303', 'DE 404']);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(ok.body.data.counts, { core: 2, humanities: 2, total: 4, limits: { core: 2, humanities: 2, total: 4 } });
+    assert.equal(ok.body.data.courseRulesValid, true);
+    assert.equal(ok.body.data.financial.validated, false);
+    assert.equal(ok.body.data.financial.status, 'OFFICIAL_CREDIT_HOURS_MISSING');
+    assert.match(ok.body.data.financial.message, /Not financially validated/);
+    assert.ok(ok.body.data.courses.every((c) => c.creditHours === null && c.contactHours === 4), 'contact hours are never shown as credit hours');
+    assert.equal(ok.body.data.canSubmit, false);
+    assert.equal(ok.body.data.saved, false);
+    fails(await check(call, 'Winter', ['CSEN 701', 'CSEN 702', 'CSEN 703']), 422, 'TOO_MANY_CORE_COURSES');
+    fails(await check(call, 'Winter', ['DE 303', 'DE 404', 'SEMR 1001']), 422, 'TOO_MANY_HUMANITIES_COURSES');
+    fails(await check(call, 'Winter', ['CSEN 701', 'CSEN 702', 'DE 303', 'DE 404', 'SEMR 1001']), 422, 'TOO_MANY_ADDITIONAL_COURSES');
+    fails(await check(call, 'Winter', ['CSEN 710']), 422, 'INVALID_COURSE_CLASSIFICATION');
+    // Nothing was written by any check.
+    assert.equal(db.requests.length, 0);
+    assert.equal(JSON.stringify(db.schedules), before);
+    assert.equal(db.studentUpdates.length, 0);
+  });
+});
+
+test('check: with official credit hours the real extra-hours rules are evaluated, still without saving', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    const valid = await check(call, 'Winter', ['CSEN 701', 'DE 303']);
+    assert.equal(valid.body.data.financial.status, 'VALID');
+    assert.equal(valid.body.data.financial.requestedHours, 4);
+    assert.equal(valid.body.data.canSubmit, true);
+    const rule = await check(call, 'Winter', ['CSEN 701', 'DE 303'], { graduating: false });
+    assert.equal(rule.status, 200);
+    assert.equal(rule.body.data.financial.status, 'EXTRA_HOURS_RULE_ERROR');
+    assert.match(rule.body.data.financial.message, /at most three hours/);
+    assert.equal(db.requests.length, 0);
+    assert.equal(db.schedules[0].bachelorProject, null);
+  });
+});
+
+test('save stays blocked for courses without official credit hours even after a successful check', async () => {
+  await withServer('ADVISOR', withoutCredits(baseDb(), ALL_FR60), async (call, db) => {
+    assert.equal((await check(call, 'Winter', ['CSEN 701', 'DE 404'])).status, 200);
+    fails(await put(call, 'Winter', ['CSEN 701', 'DE 404']), 422, 'OFFICIAL_CREDIT_HOURS_MISSING');
+    assert.equal(db.requests.length, 0);
+    assert.equal(db.schedules[0].bachelorProject, null);
+  });
+});
+
+test('check is limited to Advisors (assigned) and Coordinators', async () => {
+  await withServer('OTHER_ADVISOR', baseDb(), async (call) => { fails(await check(call, 'Winter', ['CSEN 701']), 403, 'STUDENT_NOT_ASSIGNED'); });
+  await withServer('ADMINISTRATOR', baseDb(), async (call) => { assert.equal((await check(call, 'Winter', ['CSEN 701'])).status, 403); });
+});
+
+// ======================================================================== the project alone, without additional courses
+test('the project alone is saved without any official credit hours and without an extra-hours request', async () => {
+  await withServer('COORDINATOR', withoutCredits(baseDb(), ALL_FR60), async (call, db) => {
+    const winter = await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Winter', additionalOfferingIds: [] });
+    assert.equal(winter.status, 201, JSON.stringify(winter.body));
+    assert.equal(winter.body.data.extraHoursAction, 'none');
+    assert.equal(winter.body.data.project.extraHoursRequest, null);
+    assert.deepEqual(winter.body.data.project.additionalCourses, []);
+    // Changing only the season is saved too, still without a request.
+    const spring = await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Spring', additionalOfferingIds: [] });
+    assert.equal(spring.status, 200);
+    assert.equal(spring.body.data.project.academicTerm.name, 'Spring 2028');
+    assert.equal(db.requests.length, 0, 'no extra-hours request is ever created for the project alone');
+    assert.equal(db.studentUpdates.length, 0, 'the student is not flagged with a pending extra-hours request');
+  });
+});
+
+test('saving the project alone leaves an existing rejected request untouched', async () => {
+  const rejected = { _id: oid(0x7200), student: STUDENT_ID, advisor: ADVISOR_ID, academicTerm: T.winter27._id, coordinatorDecision: 'Rejected', settlementStatus: 'Unsettled', requestedHours: 4, courses: [{ courseCode: 'CSEN701', creditHours: 4 }], statusHistory: [{ status: 'Submitted' }, { status: 'Rejected' }] };
+  const db = baseDb({ requests: [rejected], schedules: [draft(T.winter27, { bachelorProject: { season: 'Winter', academicTerm: T.winter27._id, academicTermName: 'Winter 2027', extraHoursRequest: rejected._id,
+    additionalCourses: [{ offeringId: offId('CSEN 701', T.winter27), courseCode: 'CSEN 701', courseName: 'CSEN 701 course', creditHours: 2, category: 'Core' }] } })] });
+  const snapshot = structuredClone(rejected);
+  await withServer('ADVISOR', db, async (call) => {
+    const res = await call('PUT', '/bachelor-project', { academicTermId: T.winter27._id, season: 'Winter', additionalOfferingIds: [] });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.extraHoursAction, 'none');
+    assert.equal(db.requests.length, 1);
+    assert.deepEqual(db.requests[0], snapshot);
+  });
+});
+
+test('German courses are offered every term (shared rule from main), so they can be taken with a Winter or Spring project', async () => {
+  const db = baseDb();
+  // A placement in an odd semester would otherwise mean Winter only; German overrides that ('All').
+  db.catalogue = db.catalogue.map((c) => (c.code === 'DE 303' ? { ...c, ...placed(9) } : c));
+  await withServer('ADVISOR', db, async (call) => {
+    const view = (await get(call)).body.data;
+    assert.ok(view.seasons.Spring.candidates.some((c) => c.courseCode === 'DE 303'));
+    assert.equal((await put(call, 'Spring', ['DE 303'])).status, 201);
   });
 });

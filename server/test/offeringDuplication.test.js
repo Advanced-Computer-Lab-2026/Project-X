@@ -22,10 +22,11 @@ const query = (value) => {
 };
 
 const TERMS = {
-  winter: { _id: id(101), name: 'Winter 2027' },
-  spring: { _id: id(102), name: 'Spring 2027' },
-  summer: { _id: id(103), name: 'Summer 2027' },
-  target: { _id: id(200), name: 'Winter 2028' },
+  // Project convention: the year in a term name is the calendar year in which the term starts.
+  winter: { _id: id(101), name: 'Winter 2027', termStart: new Date('2027-09-18') },
+  spring: { _id: id(102), name: 'Spring 2027', termStart: new Date('2027-02-06') },
+  summer: { _id: id(103), name: 'Summer 2027', termStart: new Date('2027-07-03') },
+  target: { _id: id(200), name: 'Winter 2028', termStart: new Date('2028-09-16') },
 };
 const COURSES = {
   csen: { _id: id(301), code: 'CSEN401', name: 'Computer Programming Lab' },
@@ -525,4 +526,278 @@ test('the endpoint uses slot instructors only and reports slots with no instruct
   assert.equal(notSet[0].slotType, 'Tutorial');
   assert.match(notSet[0].message, /Instructor not set — conflicts not checked/);
   assert.match(r.body.message, /1 slot\(s\) with no instructor set/);
+});
+
+// ======================================================================== Audit fix A: previous source term
+import { checkPreviousTerm, resolveTermYear, findTermsBySeasonAndYear, isActiveOffering } from '../services/offeringDuplication.js';
+import { getDuplicationSource } from '../controllers/courseOfferingController.js';
+
+test('A: a source term that starts before the target is accepted (Winter -> Winter, Summer -> Winter)', async () => {
+  const winter = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(winter.status, 201);
+  db.created = [];
+  db.offerings[TERMS.target._id] = [];
+  const summer = await duplicate({ sourceYear: 2027, sourceSeason: 'Summer', targetTermId: TERMS.target._id });
+  assert.equal(summer.status, 201);
+});
+
+test('A: different seasons are allowed when the source is earlier (Winter 2027 -> Spring 2028)', async () => {
+  const spring28 = { _id: id(201), name: 'Spring 2028', termStart: new Date('2028-02-05') };
+  db.terms.push(spring28);
+  db.offerings[spring28._id] = [];
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: spring28._id });
+  assert.equal(r.status, 201);
+  assert.ok(db.created.every((o) => String(o.academicTerm) === spring28._id));
+});
+
+test('A: the same source and target term is rejected', async () => {
+  const r = await duplicate({ sourceYear: 2028, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, 'SAME_TERM');
+  assert.equal(db.created.length, 0);
+});
+
+test('A: a source term that starts after the target is rejected with a clear message', async () => {
+  // Winter 2027 starts in September 2027, after Spring 2027 (February 2027).
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.spring._id });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, 'SOURCE_NOT_PREVIOUS');
+  assert.match(r.body.message, /previous term/);
+  assert.ok(r.body.hint);
+  assert.equal(db.created.length, 0);
+  // Two terms starting on the same day are not "previous" either.
+  assert.ok(checkPreviousTerm({ _id: 'a', name: 'A', termStart: '2027-02-01' }, { _id: 'b', name: 'B', termStart: '2027-02-01' }));
+});
+
+test('A: missing or invalid term start dates are rejected instead of guessed', async () => {
+  db.terms = db.terms.map((t) => (t._id === TERMS.target._id ? { ...t, termStart: undefined } : t));
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.status, 422);
+  assert.equal(r.body.code, 'TERM_DATES_MISSING');
+  assert.match(r.body.message, /Winter 2028/);
+  assert.equal(db.created.length, 0);
+  assert.equal(checkPreviousTerm({ _id: 'a', name: 'A', termStart: 'not a date' }, { _id: 'b', name: 'B', termStart: '2028-01-01' }).code, 'TERM_DATES_MISSING');
+});
+
+// ======================================================================== Audit fix B: cancelled target offerings
+const cancelledTarget = (n, slots) => ({ _id: id(700 + n), course: { _id: id(380 + n), code: `OLD${n}` }, academicTerm: TERMS.target._id, status: 'Cancelled', scheduleSlots: slots });
+
+test('B: a cancelled target offering does not cause a room conflict', async () => {
+  // Same room H1, same day and period as the CSEN401 lecture.
+  db.offerings[TERMS.target._id].push(cancelledTarget(1, [slot('Lecture', 'All', 'Sunday', 1, '08:15', '09:45', 'H1', 'Dr. Physics', 100, 0)]));
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.body.data.conflicts.filter((c) => c.type === 'room').length, 0);
+  assert.equal(db.offerings[TERMS.target._id][0].status, 'Cancelled', 'the cancelled offering is left unchanged');
+});
+
+test('B: a cancelled target offering does not cause an instructor conflict', async () => {
+  // TA Sara teaches the CSEN401 tutorial on Monday period 2; the cancelled offering uses another room.
+  db.offerings[TERMS.target._id].push(cancelledTarget(2, [slot('Tutorial', 'T30', 'Monday', 2, '10:00', '11:30', 'C9.999', 'TA Sara', 25, 0)]));
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.body.data.conflicts.filter((c) => c.type === 'instructor').length, 0);
+});
+
+test('B: active target offerings (Open, Draft, Closed) still cause room and instructor conflicts', async () => {
+  for (const [n, status] of [[3, 'Open'], [4, 'Draft'], [5, 'Closed']]) {
+    db.offerings[TERMS.target._id] = [{ ...cancelledTarget(n, [
+      slot('Lecture', 'All', 'Sunday', 1, '08:15', '09:45', 'H1', 'Dr. Physics', 100, 0),
+      slot('Tutorial', 'T30', 'Monday', 2, '10:00', '11:30', 'C9.999', 'TA Sara', 25, 0),
+    ]), status }];
+    db.created = [];
+    const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+    const types = r.body.data.conflicts.filter((c) => c.conflictsWith.courseCode === `OLD${n}`).map((c) => c.type).sort();
+    assert.deepEqual(types, ['instructor', 'room'], status);
+  }
+  assert.equal(isActiveOffering({ status: 'Cancelled' }), false);
+  assert.equal(isActiveOffering({ status: 'Open' }), true);
+});
+
+test('B: cancelled source offerings remain skipped', async () => {
+  db.offerings[TERMS.winter._id].push(sourceOffering(6, COURSES.dmet, TERMS.winter._id, [], { status: 'Cancelled' }));
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.body.data.createdCount, 2);
+  assert.ok(r.body.data.skipped.some((s) => s.courseCode === 'DMET501' && /cancelled/.test(s.reason)));
+  assert.ok(db.created.every((o) => String(o.course) !== COURSES.dmet._id));
+});
+
+// ======================================================================== New: select which offerings to duplicate
+const idsOf = (...offerings) => offerings.map((o) => String(o._id));
+const winterSource = () => db.offerings[TERMS.winter._id];
+const runSelected = (sourceOfferingIds) => duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id, sourceOfferingIds });
+
+test('Selection: omitting sourceOfferingIds keeps the original behaviour (all offerings)', async () => {
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.body.data.selectionMode, 'all');
+  assert.equal(r.body.data.selectedCount, 2);
+  assert.equal(r.body.data.createdCount, 2);
+});
+
+test('Selection: only the one selected offering is duplicated', async () => {
+  const [csen] = winterSource();
+  const r = await runSelected(idsOf(csen));
+  assert.equal(r.status, 201);
+  assert.equal(r.body.data.selectionMode, 'selected');
+  assert.equal(r.body.data.selectedCount, 1);
+  assert.equal(r.body.data.sourceOfferingCount, 2);
+  assert.equal(r.body.data.createdCount, 1);
+  assert.deepEqual(db.created.map((o) => String(o.course)), [COURSES.csen._id]);
+  assert.match(r.body.message, /1 of 1 selected/);
+});
+
+test('Selection: two specific offerings are duplicated and the deselected one is never created', async () => {
+  db.offerings[TERMS.winter._id].push(sourceOffering(7, COURSES.dmet, TERMS.winter._id, []));
+  const [csen, , dmet] = winterSource();
+  const r = await runSelected(idsOf(csen, dmet));
+  assert.equal(r.body.data.selectedCount, 2);
+  assert.deepEqual(db.created.map((o) => String(o.course)).sort(), [COURSES.csen._id, COURSES.dmet._id].sort());
+  assert.ok(db.created.every((o) => String(o.course) !== COURSES.math._id), 'MATH203 was deselected');
+});
+
+test('Selection: a selected offering keeps its full structure and becomes a Draft with reset counts', async () => {
+  const [csen] = winterSource();
+  csen.instructorNames = ['Guest Lecturer'];
+  await runSelected(idsOf(csen));
+  const copy = db.created[0];
+  assert.equal(copy.status, 'Draft');
+  assert.equal(copy.enrolledCount, 0);
+  assert.deepEqual([...copy.instructorNames], ['Guest Lecturer']);
+  assert.deepEqual(copy.instructors.map(String), [INSTRUCTOR]);
+  assert.equal(String(copy.coordinator), COORD);
+  assert.deepEqual([...copy.teachingAssistants], ['TA Sara']);
+  assert.deepEqual(copy.eligibleCohorts.map((c) => `${c.major}-${c.semester}`), ['CS-4', 'DMET-4']);
+  const pick = (s) => [s.type, s.group, s.day, s.period, s.startTime, s.endTime, s.location, s.capacity, s.meetingNumber ?? '', s.optionNumber ?? ''].join('|');
+  assert.deepEqual(copy.scheduleSlots.map(pick), csen.scheduleSlots.map(pick));
+  assert.ok(copy.scheduleSlots.every((s) => s.enrolledCount === 0 && s.remainingCapacity === s.capacity));
+});
+
+test('Selection: an empty, non-list, duplicated or malformed selection is rejected and nothing is created', async () => {
+  const [csen] = winterSource();
+  assert.equal((await runSelected([])).status, 400);
+  assert.equal((await runSelected('all')).status, 400);
+  assert.equal((await runSelected([String(csen._id), String(csen._id)])).status, 400);
+  const bad = await runSelected(['not-an-id', 42]);
+  assert.equal(bad.status, 400);
+  assert.deepEqual(bad.body.invalidIds, ['not-an-id', '42']);
+  assert.equal(db.created.length, 0);
+});
+
+test('Selection: offerings of another term or unknown ids are rejected and nothing is created', async () => {
+  const [csen] = winterSource();
+  const springOffering = db.offerings[TERMS.spring._id][0];
+  const r = await runSelected([String(csen._id), String(springOffering._id)]);
+  assert.equal(r.status, 422);
+  assert.match(r.body.message, /do not belong to Winter 2027/);
+  assert.deepEqual(r.body.invalidIds, [String(springOffering._id)]);
+  assert.equal((await runSelected([id(999999)])).status, 422);
+  assert.equal(db.created.length, 0);
+});
+
+test('Selection: a selected course already in the target term is skipped and left unchanged', async () => {
+  const [csen, math] = winterSource();
+  const existing = { _id: id(610), course: COURSES.math, academicTerm: TERMS.target._id, status: 'Open', capacity: 5, enrolledCount: 2, scheduleSlots: [] };
+  const snapshot = structuredClone(existing);
+  db.offerings[TERMS.target._id].push(existing);
+  const r = await runSelected(idsOf(csen, math));
+  assert.equal(r.body.data.selectedCount, 2);
+  assert.equal(r.body.data.createdCount, 1);
+  assert.equal(r.body.data.skippedCount, 1);
+  assert.equal(r.body.data.skipped[0].courseCode, 'MATH203');
+  assert.deepEqual(existing, snapshot);
+});
+
+test('Selection: a selected cancelled offering is skipped, not duplicated', async () => {
+  db.offerings[TERMS.winter._id].push(sourceOffering(8, COURSES.dmet, TERMS.winter._id, [], { status: 'Cancelled' }));
+  const cancelled = winterSource()[2];
+  const r = await runSelected(idsOf(cancelled));
+  assert.equal(r.body.data.createdCount, 0);
+  assert.equal(r.body.data.skippedCount, 1);
+  assert.match(r.body.data.skipped[0].reason, /cancelled/);
+});
+
+test('Selection: conflicts are reported only for the selected copies', async () => {
+  // DMET501 would clash with CSEN401 (TA Sara, Monday period 2) but is not selected.
+  db.offerings[TERMS.winter._id].push(sourceOffering(9, COURSES.dmet, TERMS.winter._id,
+    [slot('Tutorial', 'T20', 'Monday', 2, '10:00', '11:30', 'C3.105', 'TA Sara', 25, 10)]));
+  const [csen, math, dmet] = winterSource();
+  const onlyTwo = await runSelected(idsOf(csen, math));
+  assert.equal(onlyTwo.body.data.conflicts.filter((c) => c.type === 'instructor').length, 0);
+  db.created = []; db.offerings[TERMS.target._id] = [];
+  const withDmet = await runSelected(idsOf(csen, dmet));
+  assert.ok(withDmet.body.data.conflicts.some((c) => c.type === 'instructor' && c.resource === 'TA Sara'));
+});
+
+test('Selection: a later source term is still refused even with a valid selection', async () => {
+  const [csen] = winterSource();
+  const r = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.spring._id, sourceOfferingIds: idsOf(csen) });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, 'SOURCE_NOT_PREVIOUS');
+  assert.equal(db.created.length, 0);
+});
+
+// Source list for the selection checklist (GET /api/offerings/duplicate/source)
+async function preview(queryParams) {
+  const r = { status: 200 };
+  await getDuplicationSource({ query: queryParams }, { status(n) { r.status = n; return this; }, json(value) { r.body = value; return this; } });
+  return r;
+}
+
+test('Source list: offerings of the source term with status, existence in target and cancelled ones unavailable', async () => {
+  db.offerings[TERMS.winter._id].push(sourceOffering(10, COURSES.dmet, TERMS.winter._id, [], { status: 'Cancelled' }));
+  db.offerings[TERMS.target._id].push({ _id: id(620), course: COURSES.math._id, academicTerm: TERMS.target._id, status: 'Open', scheduleSlots: [] });
+  const r = await preview({ sourceYear: '2027', sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(r.status, 200);
+  const rows = Object.fromEntries(r.body.data.offerings.map((o) => [o.courseCode, o]));
+  assert.equal(rows.CSEN401.selectable, true);
+  assert.equal(rows.CSEN401.existsInTarget, false);
+  assert.equal(rows.MATH203.existsInTarget, true);
+  assert.equal(rows.DMET501.selectable, false);
+  assert.match(rows.DMET501.unavailableReason, /Cancelled/);
+  assert.equal(db.created.length, 0, 'listing never creates anything');
+});
+
+test('Source list: works before a target is chosen, and refuses a later source term', async () => {
+  const noTarget = await preview({ sourceYear: '2027', sourceSeason: 'Winter' });
+  assert.equal(noTarget.status, 200);
+  assert.equal(noTarget.body.data.targetTerm, null);
+  assert.ok(noTarget.body.data.offerings.every((o) => o.existsInTarget === false));
+  const later = await preview({ sourceYear: '2027', sourceSeason: 'Winter', targetTermId: TERMS.spring._id });
+  assert.equal(later.status, 400);
+  assert.equal(later.body.code, 'SOURCE_NOT_PREVIOUS');
+  assert.equal((await preview({ sourceYear: '2027', sourceSeason: 'Autumn' })).status, 400);
+});
+
+test('Source list route is registered before /:id so it is not read as an offering id', () => {
+  const paths = router.stack.filter((layer) => layer.route).map((layer) => `${Object.keys(layer.route.methods)[0]} ${layer.route.path}`);
+  assert.ok(paths.indexOf('get /duplicate/source') > -1);
+  assert.ok(paths.indexOf('get /duplicate/source') < paths.indexOf('get /:id'));
+});
+
+// ======================================================================== Two-year term names
+test('Two-year names: the year is the one the term starts in (project convention), otherwise ambiguous', () => {
+  assert.deepEqual(resolveTermYear({ name: 'Winter 2026', termStart: '2026-09-15' }), { year: 2026, years: [2026], ambiguous: false, resolvedBy: 'name' });
+  assert.equal(resolveTermYear({ name: 'Winter 2026/2027', termStart: '2026-09-15' }).year, 2026);
+  assert.equal(resolveTermYear({ name: 'Spring 2026/2027', termStart: '2027-02-06' }).year, 2027);
+  assert.equal(resolveTermYear({ name: 'Winter 2026/2027', termStart: '2026-09-15' }).resolvedBy, 'termStart');
+  for (const term of [{ name: 'Winter 2026/2027' }, { name: 'Winter 2026/2027', termStart: '2025-09-01' }, { name: 'Winter 2026/2027', termStart: 'bad' }]) {
+    const resolved = resolveTermYear(term);
+    assert.equal(resolved.year, null, JSON.stringify(term));
+    assert.equal(resolved.ambiguous, true);
+  }
+  const terms = [{ _id: 'w', name: 'Winter 2026/2027', termStart: '2026-09-15' }];
+  assert.equal(findTermsBySeasonAndYear(terms, 'Winter', 2026).length, 1);
+  assert.equal(findTermsBySeasonAndYear(terms, 'Winter', 2027).length, 0, 'never matched to the other named year');
+});
+
+test('Two-year names: a resolvable two-year source term duplicates; an unresolvable one is reported as ambiguous', async () => {
+  db.terms = db.terms.map((t) => (t._id === TERMS.winter._id ? { ...t, name: 'Winter 2027/2028' } : t));
+  const resolved = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(resolved.status, 201);
+  assert.equal((await duplicate({ sourceYear: 2028, sourceSeason: 'Winter', targetTermId: TERMS.target._id })).status, 400, '2028 resolves to the target itself, never to the two-year source');
+
+  db.created = []; db.offerings[TERMS.target._id] = [];
+  db.terms = db.terms.map((t) => (t._id === TERMS.winter._id ? { ...t, termStart: undefined } : t));
+  const ambiguous = await duplicate({ sourceYear: 2027, sourceSeason: 'Winter', targetTermId: TERMS.target._id });
+  assert.equal(ambiguous.status, 409);
+  assert.match(ambiguous.body.message, /ambiguous/);
+  assert.equal(db.created.length, 0);
 });

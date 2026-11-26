@@ -1,19 +1,34 @@
-import React, { useMemo, useState } from 'react';
-import { X, Copy, AlertCircle, AlertTriangle, CheckCircle, Info, ChevronDown } from 'lucide-react';
-import { duplicateTermOfferings } from './api.js';
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import React, { useEffect, useMemo, useReducer, useState } from 'react';
+import { X, Copy, AlertCircle, AlertTriangle, CheckCircle, Info, ChevronDown, LoaderCircle } from 'lucide-react';
+import { duplicateTermOfferings, getDuplicationSource } from './api.js';
+import { emptySelection, selectionReducer, selectionCounts, canDuplicate } from './duplicateSelection.js';
 
 const SEASONS = ['Winter', 'Spring', 'Summer'];
 
-// Read the season and years from a term name such as "Winter 2027" (mirrors the server rule).
+const startTime = (term) => {
+  const time = term?.termStart ? new Date(term.termStart).getTime() : NaN;
+  return Number.isNaN(time) ? null : time;
+};
+
+// Read the season and year of a term (mirrors the server rule in offeringDuplication.js).
+// Project convention: the year in a term name is the calendar year in which the term starts.
+// A two-year name ("Winter 2026/2027") resolves to the named year its start date falls in;
+// otherwise its year is ambiguous and it is not offered under either year.
 const parseTerm = (term) => {
   const name = String(term?.name || '');
   const season = /(?<![a-z])(winter|spring|summer)(?![a-z])/i.exec(name)?.[1];
-  const years = [...name.matchAll(/(?<!\d)(\d{4})(?!\d)/g)].map((m) => Number(m[1]));
-  if (!years.length && term?.termStart) {
-    const start = new Date(term.termStart);
-    if (!Number.isNaN(start.getTime())) years.push(start.getUTCFullYear());
+  let years = [...new Set([...name.matchAll(/(?<!\d)(\d{4})(?!\d)/g)].map((m) => Number(m[1])))];
+  const start = startTime(term);
+  const startYear = start === null ? null : new Date(start).getUTCFullYear();
+  if (!years.length && startYear !== null) years = [startYear];
+  let year = years.length === 1 ? years[0] : null;
+  let ambiguous = false;
+  if (years.length > 1) {
+    if (startYear !== null && years.includes(startYear)) year = startYear;
+    else ambiguous = true;
   }
-  return { season: season ? season[0].toUpperCase() + season.slice(1).toLowerCase() : null, years };
+  return { season: season ? season[0].toUpperCase() + season.slice(1).toLowerCase() : null, year, ambiguous };
 };
 
 const fieldStyle = { width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' };
@@ -24,7 +39,7 @@ const noticeStyle = (color) => ({
 
 export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplicated }) {
   const seasonTerms = useMemo(() => terms.map((t) => ({ term: t, ...parseTerm(t) })).filter((t) => t.season), [terms]);
-  const years = useMemo(() => [...new Set(seasonTerms.flatMap((t) => t.years))].sort((a, b) => b - a), [seasonTerms]);
+  const years = useMemo(() => [...new Set(seasonTerms.map((t) => t.year).filter((y) => y !== null))].sort((a, b) => b - a), [seasonTerms]);
 
   const [sourceYear, setSourceYear] = useState('');
   const [sourceSeason, setSourceSeason] = useState('');
@@ -33,24 +48,85 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
 
+  // FR-24 course selection: the source term's offerings and the ticked ids.
+  const [source, setSource] = useState(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+  const [sourceError, setSourceError] = useState(null);
+  // Nothing is ticked by default; see duplicateSelection.js for the rules.
+  const [selection, dispatch] = useReducer(selectionReducer, undefined, emptySelection);
+  const selected = selection.ids;
+
   const sourceMatches = useMemo(
-    () => seasonTerms.filter((t) => t.season === sourceSeason && t.years.includes(Number(sourceYear))),
+    () => seasonTerms.filter((t) => t.season === sourceSeason && t.year === Number(sourceYear)),
     [seasonTerms, sourceSeason, sourceYear]
   );
+  const ambiguousMatches = seasonTerms.filter((t) => t.season === sourceSeason && t.ambiguous);
   const sourceTerm = sourceMatches.length === 1 ? sourceMatches[0].term : null;
   const seasonsForYear = useMemo(
-    () => new Set(seasonTerms.filter((t) => t.years.includes(Number(sourceYear))).map((t) => t.season)),
+    () => new Set(seasonTerms.filter((t) => t.year === Number(sourceYear)).map((t) => t.season)),
     [seasonTerms, sourceYear]
   );
 
+  // A target must start strictly after the source (the source is a PREVIOUS term).
+  const targetAllowed = (t) => {
+    if (!sourceTerm) return true;
+    if (String(t._id) === String(sourceTerm._id)) return false;
+    const from = startTime(sourceTerm);
+    const to = startTime(t);
+    return from !== null && to !== null && to > from;
+  };
+  const targetTerm = terms.find((t) => String(t._id) === String(targetTermId)) || null;
+  const targetInvalid = Boolean(sourceTerm && targetTerm && !targetAllowed(targetTerm));
+
   let sourceNote = null;
   if (sourceYear && sourceSeason) {
-    if (sourceMatches.length === 0) sourceNote = { tone: 'error', text: `No ${sourceSeason} ${sourceYear} term exists. Choose another year or season.` };
-    else if (sourceMatches.length > 1) sourceNote = { tone: 'error', text: `More than one ${sourceSeason} ${sourceYear} term exists. Rename the duplicates first.` };
+    if (sourceMatches.length === 0) {
+      sourceNote = ambiguousMatches.length
+        ? { tone: 'error', text: `No ${sourceSeason} ${sourceYear} term. ${ambiguousMatches.map((t) => t.term.name).join(', ')} has an ambiguous year (two years in the name, start date in neither).` }
+        : { tone: 'error', text: `No ${sourceSeason} ${sourceYear} term exists. Choose another year or season.` };
+    } else if (sourceMatches.length > 1) sourceNote = { tone: 'error', text: `More than one ${sourceSeason} ${sourceYear} term exists. Rename the duplicates first.` };
     else sourceNote = { tone: 'ok', text: `Copying from ${sourceTerm.name}.` };
   }
+
+  // Load the source offerings whenever the source term (or the target, for "already exists") changes.
+  const sourceTermId = sourceTerm ? String(sourceTerm._id) : '';
+  useEffect(() => {
+    if (!sourceTermId || targetInvalid) {
+      if (!sourceTermId) dispatch({ type: 'reset' });
+      setSource(null); setSourceError(null); setSourceLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setSourceLoading(true); setSourceError(null);
+    getDuplicationSource({ sourceYear: Number(sourceYear), sourceSeason, targetTermId: targetTermId || undefined }, controller.signal)
+      .then((res) => {
+        const data = res.data;
+        // A new source term starts with nothing selected; a refresh for another target keeps the ticks.
+        dispatch({ type: 'loaded', sourceTermId: data.sourceTerm._id, offerings: data.offerings });
+        setSource(data);
+      })
+      .catch((err) => { if (err.name !== 'AbortError') { setSource(null); setSourceError({ message: err.message, hint: err.hint }); } })
+      .finally(() => { if (!controller.signal.aborted) setSourceLoading(false); });
+    return () => controller.abort();
+  }, [sourceTermId, targetTermId, targetInvalid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const offerings = source?.offerings || [];
+  const selectable = offerings.filter((o) => o.selectable);
+  const unavailable = offerings.filter((o) => !o.selectable);
+  const { selectedCount, willSkip, selectedIds } = selectionCounts(offerings, selected);
+
+  const toggle = (id) => dispatch({ type: 'toggle', id, offerings });
+  const selectAll = () => dispatch({ type: 'selectAll', offerings });
+  const clearAll = () => dispatch({ type: 'clearAll' });
+  // Changing the source year or season always starts again with nothing selected.
+  const changeSourceYear = (value) => { setSourceYear(value); dispatch({ type: 'reset' }); };
+  const changeSourceSeason = (value) => { setSourceSeason(value); dispatch({ type: 'reset' }); };
+
   const sameTerm = sourceTerm && String(sourceTerm._id) === String(targetTermId);
-  const canSubmit = sourceYear && sourceSeason && targetTermId && sourceTerm && !sameTerm && !loading;
+  const canSubmit = canDuplicate({
+    hasSource: Boolean(sourceYear && sourceSeason && sourceTerm), hasTarget: Boolean(targetTermId), sameTerm, targetInvalid,
+    loaded: Boolean(source) && !sourceLoading, selectedCount, busy: loading,
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -59,7 +135,9 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
     setError(null);
     setResult(null);
     try {
-      const res = await duplicateTermOfferings({ sourceYear: Number(sourceYear), sourceSeason, targetTermId });
+      const res = await duplicateTermOfferings({
+        sourceYear: Number(sourceYear), sourceSeason, targetTermId, sourceOfferingIds: selectedIds,
+      });
       setResult({ ...res.data, message: res.message, hint: res.hint });
       onDuplicated?.(res);
     } catch (err) {
@@ -69,9 +147,11 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
     }
   };
 
+  const restart = () => { setResult(null); setError(null); setSource(null); setSourceYear(''); setSourceSeason(''); setTargetTermId(''); dispatch({ type: 'reset' }); };
+
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !loading && onClose()}>
-      <div className="modal" style={{ maxWidth: '640px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-labelledby="duplicate-offerings-title">
+    <WorkspacePage title="DuplicateOfferings" label="Course offerings" onBack={onClose}>
+      <div className="page-form offering-form" aria-labelledby="duplicate-offerings-title">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close" disabled={loading}>
           <X size={17} />
         </button>
@@ -79,7 +159,7 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
         <div className="eyebrow">COURSE OFFERING MANAGEMENT · FR-24</div>
         <h2 id="duplicate-offerings-title">Duplicate Term Offerings</h2>
         <p style={{ marginBottom: '1rem' }}>
-          Copy the courses, teaching staff, eligible groups and lecture, tutorial and lab slots of a previous term into another term.
+          Copy the courses, teaching staff, eligible groups and lecture, tutorial and lab slots of a previous term into a later term.
         </p>
 
         <div style={noticeStyle('59, 130, 246')}>
@@ -104,14 +184,14 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '0.75rem' }}>
               <div>
                 <label className="field-label" htmlFor="dup-year">Source academic year</label>
-                <select id="dup-year" value={sourceYear} onChange={(e) => setSourceYear(e.target.value)} style={fieldStyle} required disabled={loading}>
+                <select id="dup-year" value={sourceYear} onChange={(e) => changeSourceYear(e.target.value)} style={fieldStyle} required disabled={loading}>
                   <option value="">Select year</option>
                   {years.map((y) => <option key={y} value={y}>{y}</option>)}
                 </select>
               </div>
               <div>
                 <label className="field-label" htmlFor="dup-season">Source season</label>
-                <select id="dup-season" value={sourceSeason} onChange={(e) => setSourceSeason(e.target.value)} style={fieldStyle} required disabled={loading}>
+                <select id="dup-season" value={sourceSeason} onChange={(e) => changeSourceSeason(e.target.value)} style={fieldStyle} required disabled={loading}>
                   <option value="">Select season</option>
                   {SEASONS.map((s) => (
                     <option key={s} value={s}>{s}{sourceYear && !seasonsForYear.has(s) ? ' (no term)' : ''}</option>
@@ -128,40 +208,119 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
               <select id="dup-target" value={targetTermId} onChange={(e) => setTargetTermId(e.target.value)} style={fieldStyle} required disabled={loading}>
                 <option value="">Select target term</option>
                 {terms.map((t) => (
-                  <option key={t._id} value={t._id} disabled={sourceTerm && String(sourceTerm._id) === String(t._id)}>{t.name}</option>
+                  <option key={t._id} value={t._id} disabled={!targetAllowed(t)}>
+                    {t.name}{sourceTerm && !targetAllowed(t) ? (String(t._id) === String(sourceTerm._id) ? ' (source term)' : ' (not after the source term)') : ''}
+                  </option>
                 ))}
               </select>
               {sameTerm && <div style={{ fontSize: '0.8rem', marginTop: '4px', color: '#ef4444' }}>The target must be different from the source term.</div>}
+              {targetInvalid && !sameTerm && <div style={{ fontSize: '0.8rem', marginTop: '4px', color: '#ef4444' }}>The source must be a previous term: choose a target that starts after {sourceTerm.name}.</div>}
               {!terms.length && <div style={{ fontSize: '0.8rem', marginTop: '4px', opacity: 0.75 }}>No academic terms exist yet. Create a term first.</div>}
             </div>
+
+            {sourceTerm && !targetInvalid && (
+              <OfferingChecklist
+                loading={sourceLoading}
+                error={sourceError}
+                hasTarget={Boolean(targetTermId)}
+                selectable={selectable}
+                unavailable={unavailable}
+                selected={selected}
+                selectedCount={selectedCount}
+                willSkip={willSkip}
+                disabled={loading}
+                onToggle={toggle}
+                onSelectAll={selectAll}
+                onClearAll={clearAll}
+              />
+            )}
           </form>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
           {result ? (
             <>
-              <button type="button" className="subtle-button" onClick={() => { setResult(null); setError(null); }}>Duplicate another term</button>
+              <button type="button" className="subtle-button" onClick={restart}>Duplicate another term</button>
               <button type="button" className="btn-primary" onClick={onClose}>Review drafts</button>
             </>
           ) : (
             <>
               <button type="button" className="subtle-button" onClick={onClose} disabled={loading}>Cancel</button>
-              <button type="submit" form="duplicate-offerings-form" className="btn-primary" disabled={!canSubmit}>
+              <button type="submit" form="duplicate-offerings-form" className="btn-primary" disabled={!canSubmit}
+                title={source && selectedCount === 0 ? 'Select at least one course offering.' : undefined}>
                 <Copy size={14} style={{ marginRight: '6px' }} />
-                {loading ? 'Duplicating...' : 'Duplicate Offerings'}
+                {loading ? 'Duplicating...' : `Duplicate Offerings${source ? ` (${selectedCount})` : ''}`}
               </button>
             </>
           )}
         </div>
       </div>
+    </WorkspacePage>
+  );
+}
+
+export function OfferingChecklist({ loading, error, hasTarget, selectable, unavailable, selected, selectedCount, willSkip, disabled, onToggle, onSelectAll, onClearAll }) {
+  return (
+    <div style={{ marginBottom: '1.25rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '6px' }}>
+        <label className="field-label" style={{ margin: 0 }}>Select Course Offerings to Duplicate</label>
+        <span style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" className="subtle-button" onClick={onSelectAll} disabled={disabled || loading || !selectable.length}>Select All</button>
+          <button type="button" className="subtle-button" onClick={onClearAll} disabled={disabled || loading || selectedCount === 0}>Clear All</button>
+        </span>
+      </div>
+
+      {error ? (
+        <div style={{ ...noticeStyle('239, 68, 68'), color: '#ef4444' }} role="alert">
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontWeight: 600 }}><AlertCircle size={15} /> {error.message}</div>
+          {error.hint && <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>Hint: {error.hint}</span>}
+        </div>
+      ) : loading && !selectable.length ? (
+        <div style={{ fontSize: '0.85rem', opacity: 0.8, display: 'flex', gap: '6px', alignItems: 'center' }}><LoaderCircle size={14} /> Loading the source offerings...</div>
+      ) : (
+        <>
+          <div role="status" style={{ fontSize: '0.8rem', marginBottom: '6px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+            <span><b>{selectedCount}</b> of {selectable.length} selected</span>
+            {hasTarget && <span style={{ color: willSkip ? '#f59e0b' : 'inherit' }}><b>{willSkip}</b> will be skipped (already in the target term)</span>}
+            {!hasTarget && <span style={{ opacity: 0.75 }}>Choose a target term to see which courses already exist there.</span>}
+          </div>
+          <div style={{ maxHeight: '240px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px' }}>
+            {selectable.length === 0 && unavailable.length === 0 && (
+              <div style={{ padding: '10px 12px', fontSize: '0.85rem', opacity: 0.8 }}>This term has no course offerings.</div>
+            )}
+            {selectable.map((o) => (
+              <label key={o._id} style={{ display: 'flex', gap: '10px', alignItems: 'center', padding: '7px 12px', borderBottom: '1px solid var(--border-color)', cursor: disabled ? 'default' : 'pointer', fontSize: '0.85rem' }}>
+                <input type="checkbox" checked={selected.has(o._id)} onChange={() => onToggle(o._id)} disabled={disabled} aria-label={`Duplicate ${o.courseCode}`} />
+                <span style={{ fontWeight: 600, minWidth: '90px' }}>{o.courseCode}</span>
+                <span style={{ flex: 1 }}>{o.courseName}</span>
+                <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>{o.status} · {o.slotCount} slot(s)</span>
+                {o.existsInTarget && <span style={{ fontSize: '0.75rem', color: '#f59e0b' }}>Already in target</span>}
+              </label>
+            ))}
+            {unavailable.map((o) => (
+              <div key={o._id} style={{ display: 'flex', gap: '10px', alignItems: 'center', padding: '7px 12px', borderBottom: '1px solid var(--border-color)', fontSize: '0.85rem', opacity: 0.6 }} title={o.unavailableReason}>
+                <input type="checkbox" checked={false} disabled aria-label={`${o.courseCode} cannot be duplicated`} />
+                <span style={{ fontWeight: 600, minWidth: '90px' }}>{o.courseCode}</span>
+                <span style={{ flex: 1 }}>{o.courseName}</span>
+                <span style={{ fontSize: '0.75rem' }}>{o.status} · {o.unavailableReason}</span>
+              </div>
+            ))}
+          </div>
+          {selectedCount === 0 && selectable.length > 0 && (
+            <div style={{ fontSize: '0.8rem', marginTop: '4px', color: '#ef4444' }}>Select at least one course offering to duplicate.</div>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
 function DuplicationSummary({ result }) {
-  const { createdCount, skippedCount, failedCount, created = [], skipped = [], failed = [], conflicts = [], instructorNotSet = [], sourceTerm, targetTerm } = result;
+  const { selectedCount, createdCount, skippedCount, failedCount, created = [], skipped = [], failed = [], conflicts = [], instructorNotSet = [], sourceTerm, targetTerm } = result;
+  const roomConflicts = conflicts.filter((c) => c.type === 'room').length;
+  const instructorConflicts = conflicts.filter((c) => c.type === 'instructor').length;
   const stat = (label, value, color) => (
-    <div style={{ flex: 1, minWidth: '110px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface-subtle)' }}>
+    <div style={{ flex: 1, minWidth: '100px', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', background: 'var(--surface-subtle)' }}>
       <div style={{ fontSize: '1.4rem', fontWeight: 700, color }}>{value}</div>
       <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>{label}</div>
     </div>
@@ -176,10 +335,13 @@ function DuplicationSummary({ result }) {
       </div>
 
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        {stat('Selected', selectedCount ?? createdCount + skippedCount + failedCount, 'inherit')}
         {stat('Duplicated as drafts', createdCount, '#10b981')}
         {stat('Skipped', skippedCount, '#f59e0b')}
-        {stat('Conflict warnings', conflicts.length, conflicts.length ? '#ef4444' : 'inherit')}
-        {failedCount > 0 && stat('Could not be saved', failedCount, '#ef4444')}
+        {stat('Could not be saved', failedCount, failedCount ? '#ef4444' : 'inherit')}
+        {stat('Room conflicts', roomConflicts, roomConflicts ? '#ef4444' : 'inherit')}
+        {stat('Instructor conflicts', instructorConflicts, instructorConflicts ? '#ef4444' : 'inherit')}
+        {stat('Slots without instructor', instructorNotSet.length, instructorNotSet.length ? '#f59e0b' : 'inherit')}
       </div>
 
       {conflicts.length > 0 && (
@@ -189,7 +351,7 @@ function DuplicationSummary({ result }) {
           </div>
           <span style={{ fontSize: '0.8rem', opacity: 0.85 }}>
             The copied schedules were not changed. Fix these slots with Manage Slots before publishing.
-            Instructor conflicts use only the instructor entered on each slot.
+            Instructor conflicts use only the instructor entered on each slot. Cancelled offerings are not checked.
           </span>
           <ul style={{ margin: '4px 0 0', paddingLeft: '18px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {conflicts.map((c, idx) => (
