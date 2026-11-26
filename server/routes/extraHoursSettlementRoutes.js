@@ -7,7 +7,7 @@ import {
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
   getMyHistory, getStaffRequestHistory, paymobCallback,
   getFinancialRecords, getFinancialRecordsExport, getFinancialRecordDetails, postReverseFinancialRecord,
-} from '../controllers/extraHoursSettlementController.js';
+  postRequestFinancialReversal, postRejectFinancialReversal,ntController.js';
 
 // Extra-hours settlement (Reqs 90-95) & financial records (Reqs 98-102). Mounted in server.js at /api/advising-students
 // BEFORE advisingStudentRoutes, because that router applies a staff-only guard to every path it sees first. Only per-route
@@ -30,6 +30,7 @@ router.post(`${own}/pay/gateway/:attemptId/cancel`, studentOnly, postCancelGatew
 router.post(`${own}/defer/confirm`, studentOnly, postConfirmDeferral);
 router.get(`${own}/receipt`, studentOnly, getSettlementReceipt);
 router.get(`${own}/history`, studentOnly, getMyHistory);
+router.post(`${own}/reversal-request`, studentOnly, postRequestFinancialReversal);
 
 router.get('/extra-hours-requests/:requestId/history', staffOnly, getStaffRequestHistory);
 
@@ -38,6 +39,7 @@ router.get('/extra-hours-financial-records', financialAdminOnly, getFinancialRec
 router.get('/extra-hours-financial-records/export', financialAdminOnly, getFinancialRecordsExport);
 router.get('/extra-hours-financial-records/:settlementId', financialAdminOnly, getFinancialRecordDetails);
 router.post('/extra-hours-financial-records/:settlementId/reverse', financialAdminOnly, postReverseFinancialRecord);
+router.post('/extra-hours-financial-records/:settlementId/reject-reversal', financialAdminOnly, postRejectFinancialReversal);
 
 // Payment provider callback: no login (the HMAC signature is checked in the controller).
 router.post('/extra-hours-requests/paymob/callback', paymobCallback);

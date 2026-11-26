@@ -20,6 +20,7 @@ import {
   getExtraHoursFinancialRecordById,
   exportExtraHoursFinancialRecords,
   reverseExtraHoursFinancialRecord,
+  rejectExtraHoursReversalRequest,
 } from './api.js';
 import { ExtraHoursHistory, fullDateTime, money } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
@@ -62,16 +63,20 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
   const [dateTo, setDateTo] = useState('');
   const [methodFilter, setMethodFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [reversalStatusFilter, setReversalStatusFilter] = useState('All');
   const [exporting, setExporting] = useState(false), [loadedFilters, setLoadedFilters] = useState(null);
   const filters = useMemo(() => ({ ...(search ? { q: search } : {}), ...(dateFrom ? { dateFrom } : {}),
     ...(dateTo ? { dateTo } : {}), ...(methodFilter !== 'All' ? { method: methodFilter } : {}),
-    ...(statusFilter !== 'All' ? { status: statusFilter } : {}) }), [search, dateFrom, dateTo, methodFilter, statusFilter]);
+    ...(statusFilter !== 'All' ? { status: statusFilter } : {}),
+    ...(reversalStatusFilter !== 'All' ? { reversalStatus: reversalStatusFilter } : {}) }),
+    [search, dateFrom, dateTo, methodFilter, statusFilter, reversalStatusFilter]);
 
   // Req 101 & 102: detail modal & reversal workflow
   const [selected, setSelected] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [reversalReason, setReversalReason] = useState('');
   const [confirmText, setConfirmText] = useState('');
+  const [rejectNote, setRejectNote] = useState('');
   const [reversing, setReversing] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -114,6 +119,7 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
     setDateTo('');
     setMethodFilter('All');
     setStatusFilter('All');
+    setReversalStatusFilter('All');
   };
 
   const exportReady = !loading && !error && !exporting && records.length > 0 && loadedFilters === filters && searchInput.trim() === search;
@@ -136,6 +142,7 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
     setSelected({ record: rec, history: [] });
     setReversalReason('');
     setConfirmText('');
+    setRejectNote('');
     try {
       setDetailLoading(true);
       const full = await getExtraHoursFinancialRecordById(rec.id);
@@ -178,7 +185,28 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
     }
   };
 
-  const hasFilters = Boolean(search || dateFrom || dateTo || methodFilter !== 'All' || statusFilter !== 'All');
+  const handleRejectReversal = async () => {
+    if (!selected?.record) return;
+    const cleanNote = rejectNote.trim();
+    if (!cleanNote) {
+      showToast('Enter a rejection note before rejecting this reversal request.', 'error');
+      return;
+    }
+    try {
+      setReversing(true);
+      const res = await rejectExtraHoursReversalRequest(selected.record.id, cleanNote);
+      setSelected({ record: res.record, history: res.history || [] });
+      setRejectNote('');
+      showToast('Financial-reversal request rejected; charge remains active.');
+      loadRecords();
+    } catch (err) {
+      showToast(`${err.message}${err.hint ? ` ${err.hint}` : ''}`, 'error');
+    } finally {
+      setReversing(false);
+    }
+  };
+
+  const hasFilters = Boolean(search || dateFrom || dateTo || methodFilter !== 'All' || statusFilter !== 'All' || reversalStatusFilter !== 'All');
   const activeRecord = selected?.record || null;
 
   return (
@@ -268,6 +296,16 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
               <option value="CANCELLED">Cancelled</option>
               <option value="PENDING">Pending</option>
               <option value="FAILED">Failed</option>
+            </select>
+          </label>
+
+          <label>
+            REVERSAL REQUESTS
+            <select value={reversalStatusFilter} onChange={(e) => setReversalStatusFilter(e.target.value)} aria-label="Reversal request status">
+              <option value="All">All records</option>
+              <option value="PENDING">Pending review{summary?.pendingReversalCount ? ` (${summary.pendingReversalCount})` : ''}</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
             </select>
           </label>
 
@@ -364,7 +402,14 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
                       <span className="date-label">{fullDateTime(rec.relevantDate)}</span>
                     </td>
                     <td>
-                      <StatusBadge status={rec.status} />
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <StatusBadge status={rec.status} />
+                        {rec.reversalRequest?.status === 'PENDING' && (
+                          <span className="workflow-label gold" style={{ fontSize: 9 }}>
+                            <i />Reversal Requested
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <button
@@ -502,6 +547,41 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
                       Wallet Credit Tx: <span className="eh-ref-pill">{activeRecord.refundWalletTransactionId}</span>
                     </span>
                   )}
+                </div>
+              )}
+
+              {/* Student Pending Financial-Reversal Request Review (pre-requisite for FR-120) */}
+              {activeRecord.reversalRequest?.status === 'PENDING' && (
+                <div className="extra-hours-decision-box" role="region" aria-label="Pending student reversal request">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <b style={{ color: '#c39a58', fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <AlertCircle size={14} /> Student Requested Financial Reversal
+                    </b>
+                    <span className="table-muted" style={{ fontSize: 9 }}>
+                      Requested {fullDateTime(activeRecord.reversalRequest.requestedAt)}
+                    </span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: 11, color: 'var(--ink)', background: 'var(--paper)', padding: '8px 10px', borderRadius: 4 }}>
+                    &ldquo;{activeRecord.reversalRequest.reason}&rdquo;
+                  </p>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 10, fontWeight: 600, color: 'var(--ink)' }}>
+                    Reject Reversal Request <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(Provide a note if rejecting; otherwise approve &amp; execute below)</span>
+                    <textarea
+                      value={rejectNote}
+                      onChange={(e) => setRejectNote(e.target.value)}
+                      placeholder="Explain why the student's refund/cancellation request is rejected..."
+                    />
+                  </label>
+                  <div className="extra-hours-actions">
+                    <button
+                      type="button"
+                      className="subtle-button"
+                      onClick={handleRejectReversal}
+                      disabled={reversing || !rejectNote.trim()}
+                    >
+                      {reversing ? 'Rejecting…' : 'Reject Reversal Request'}
+                    </button>
+                  </div>
                 </div>
               )}
 
