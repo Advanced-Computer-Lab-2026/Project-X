@@ -7,10 +7,12 @@ import StudentSchedule from '../../models/StudentSchedule.js';
 import { deriveStudentWorkflow, deriveTermWorkflows, pendingSlotChangeCounts, WORKFLOW_SCHEDULE_FIELDS } from '../../services/advisingStatus.js';
 import { ACCOUNT_STATUS, ROLES } from '../../constants/identity.js';
 import { requireAuth, requireRoles } from '../../middleware/auth.js';
+import { getCoordinatorPendingWork } from '../../controllers/coordinatorPendingWorkController.js';
 
 const router = Router();
 router.use(requireAuth);
 const directoryAccess = requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR, ROLES.ADVISOR);
+const pendingWorkAccess = requireRoles(ROLES.COORDINATOR, ROLES.ADMINISTRATOR);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const validObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 const studentView = (student) => ({
@@ -133,6 +135,9 @@ router.get('/students', directoryAccess, async (req, res, next) => {
     });
   } catch (error) { return next(error); }
 });
+
+// FR-122: term-scoped status and pending requests; reuses the persisted swap-expiry workflow check.
+router.get('/pending-work', pendingWorkAccess, getCoordinatorPendingWork);
 
 router.get('/students/:id', directoryAccess, async (req, res, next) => {
   try {

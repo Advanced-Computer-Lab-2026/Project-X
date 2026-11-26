@@ -8,6 +8,7 @@ import StudentSchedule from '../models/StudentSchedule.js';
 import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView, inclusiveDeadline } from '../services/schedulingRules.js';
 import { findSwapDestinationGroups } from './schedulingController.js';
 import { notifyStudentWorkflowTransition } from '../services/studentWorkflowNotifications.js';
+import { expireOpenRequests } from '../services/scheduleSwapExpiry.js';
 
 const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
 const swapHandler = fn => async (req, res) => {
@@ -79,26 +80,6 @@ function swapDeadline(term) {
   requireRule(Number.isFinite(deadline), 'This term has no configured swap deadline.', 409,
     'Ask the Administrator to set the whole-schedule swap deadline for this term.');
   return deadline;
-}
-
-async function expireOpenRequests({ requesterId = null, termId = null } = {}) {
-  const filter = { status: 'Open' };
-  if (requesterId) filter.requester = requesterId;
-  if (termId) filter.academicTerm = termId;
-  const requests = await ScheduleSwapRequest.find(filter).select('_id academicTerm');
-  if (!requests.length) return;
-  const terms = await AcademicTerm.find({ _id: { $in: [...new Set(requests.map(request => String(request.academicTerm)))] } })
-    .select('_id swapDeadline');
-  const deadlineByTerm = new Map(terms.map(term => [String(term._id), term.swapDeadline && inclusiveDeadline(term.swapDeadline)]));
-  const now = Date.now();
-  const expiredIds = requests.filter(request => {
-    const deadline = deadlineByTerm.get(String(request.academicTerm));
-    return Number.isFinite(deadline) && deadline <= now;
-  }).map(request => request._id);
-  if (expiredIds.length) {
-    await ScheduleSwapRequest.updateMany({ _id: { $in: expiredIds }, status: 'Open' },
-      { $set: { status: 'Expired', expiredAt: new Date(now) } });
-  }
 }
 
 function serializeRequest(request, viewerId, termName = '') {

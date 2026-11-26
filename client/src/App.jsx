@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3, Command, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import LogoutButton from './components/LogoutButton.jsx';
@@ -19,6 +19,7 @@ import AdvisingSummaryCard from './advising/AdvisingSummaryCard.jsx';
 import { defaultTermId } from './scheduling/ProcessedSchedule.jsx';
 import StaffDirectory from './staff/StaffDirectory.jsx';
 import ScheduleHistory from './advising/ScheduleHistory.jsx';
+import PendingWorkDashboard from './advising/PendingWorkDashboard.jsx';
 import { ExtraHoursPaymentReturn, hasSettlementReturn } from './advising/ExtraHoursSettlement.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
@@ -175,6 +176,7 @@ function RegistryApp({ user }) {
       <div className="nav-drawer-label">CAMPUS WORKSPACES</div>
       <nav className="side-nav" aria-label="Main navigation">
         {isDirectoryRole(user.role) && <button className={section === 'Overview' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Overview'); setSelected(null); setNavOpen(false); }}><LayoutGrid size={17}/><span>Overview</span></button>}
+        {isDirectoryRole(user.role) && <button className={section === 'Pending work' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Pending work'); setSelected(null); setNavOpen(false); }}><ClipboardList size={17}/><span>Pending work</span></button>}
         {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Advising' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Advising'); setSelected(null); setNavOpen(false); }}><GraduationCap size={17}/><span>Advising</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Academic' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Academic'); setSelected(null); setNavOpen(false); }}><BookOpen size={17}/><span>Academic</span></button>}
         {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Students' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Students'); setStudentView('directory'); setRecordStudentId(null); setSelected(null); setNavOpen(false); }}><Users size={17}/><span>{user.role === 'ADVISOR' ? 'Normal Students' : 'Students'}</span></button>}
@@ -200,6 +202,7 @@ function RegistryApp({ user }) {
 
       {section === 'Overview' && <section className="overview-welcome"><div><div className="eyebrow">WELCOME TO THE REGISTRY</div><h2>Welcome, {user.fullName}.</h2><p>Choose a workspace to manage student records, advising, course offerings, or academic configuration.</p></div><button className="btn-primary" onClick={() => setSection('Students')}>Open student directory <ArrowRight size={15}/></button></section>}
       {section === 'Advising' && <section className="directory-section advising-module-section"><AdvisingStudents/></section>}
+      {section === 'Pending work' && isDirectoryRole(user.role) && <PendingWorkDashboard terms={academicTerms} termId={targetTermId} onTermChange={selectTargetTerm} onOpenStudent={selectStudent}/>}
       {section === 'Schedule history' && isDirectoryRole(user.role) && <section className="directory-section advising-module-section"><ScheduleHistory/></section>}
       {section === 'Academic' && isDirectoryRole(user.role) && <AcademicConfiguration user={user} onTermsChanged={() => getAcademicTerms().then((terms) => { setAcademicTerms(terms); setTargetTermId(readTargetAcademicTermId(terms)); }).catch((failure) => setToast(failure.message))}/>}
       {section === 'Students' && (recordStudentId ? <section className="directory-section advising-module-section"><AdvisingDetails key={recordStudentId} studentId={recordStudentId} onBack={() => setRecordStudentId(null)}/></section> : studentView === 'advising' ? <section className="directory-section advising-module-section"><AdvisingStudents onBack={isDirectoryRole(user.role) ? () => setStudentView('directory') : undefined}/></section> : <section className="directory-section" aria-labelledby="directory-title"><div className="section-heading"><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> FR-6—10</div><h2 id="directory-title">{user.role === 'ADVISOR' ? 'Normal students' : 'Student directory'}<span className="title-period">.</span></h2><p>Search live student records, review workflow progress, and open a student’s file.</p></div><div className="heading-actions"><label className="filter-select-wrap"><span className="sr-only">Target academic term</span><select className="filter-select" aria-label="Target academic term" value={targetTermId} onChange={(event) => selectTargetTerm(event.target.value)} disabled={termsLoading || Boolean(termsError)}><option value="">Select target term</option>{academicTerms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={12}/></label><span className="role-picker"><ShieldCheck size={14}/><span>{roleLabel(user.role)}</span></span>{isDirectoryRole(user.role) && <button className="subtle-button" onClick={() => setStudentView('advising')}><GraduationCap size={15}/>Advising workflows</button>}</div></div>
