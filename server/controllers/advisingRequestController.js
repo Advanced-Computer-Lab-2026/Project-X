@@ -6,6 +6,8 @@ import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import { calculateAllowance } from '../services/advisingAllowance.js';
+import { inTransaction } from '../services/advisingSlots.js';
+import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 
 const VALID_REQUEST_TYPES = [
   'Mandatory Course Removal',
@@ -27,11 +29,8 @@ async function syncStudentPendingStatus(studentId, session = null) {
 
   const pending = await query;
 
-  await Student.findByIdAndUpdate(
-    studentId,
-    { pendingRequestType: pending ? pending.requestType : 'None' },
-    session ? { session } : {}
-  );
+  if (!session) throw new Error('Advising request transitions require a transaction session.');
+  await advanceAdvisingWorkflowRevision(studentId, session, { pendingRequestType: pending ? pending.requestType : 'None' });
 }
 
 // ---------------------------------------------------------------- Student Endpoints
@@ -172,37 +171,35 @@ export async function createMyAdvisingRequest(req, res, next) {
     };
     if (normalizedCourse) duplicateQuery.courseCode = normalizedCourse;
 
-    const existingPending = await AdvisingRequest.findOne(duplicateQuery);
-    if (existingPending) {
+    const { allowedHours } = calculateAllowance(student);
+    const result = await inTransaction(async (session) => {
+      const existingPending = await AdvisingRequest.findOne(duplicateQuery).session(session);
+      if (existingPending) return { conflict: true };
+      const [newRequest] = await AdvisingRequest.create([{
+        student: studentId,
+        academicTerm: academicTermId,
+        requestType,
+        courseCode: normalizedCourse,
+        courseName: resolvedCourseName,
+        requestedHours: requestType === 'Extra Hours' ? Number(requestedHours) : null,
+        currentAllowedHours: allowedHours || 0,
+        graduationPlan: requestType === 'Graduation Plan' ? graduationPlan : undefined,
+        reason: reason.trim(),
+        status: 'Pending',
+      }], { session });
+      await syncStudentPendingStatus(studentId, session);
+      return { newRequest };
+    });
+    if (result.conflict) {
       return res.status(409).json({
         success: false,
-        error: {
-          code: 'DUPLICATE_PENDING_REQUEST',
-          message: `You already have a pending ${requestType} request for this term.`,
-        },
+        error: { code: 'DUPLICATE_PENDING_REQUEST', message: `You already have a pending ${requestType} request for this term.` },
       });
     }
 
-    const { allowedHours } = calculateAllowance(student);
-
-    const newRequest = await AdvisingRequest.create({
-      student: studentId,
-      academicTerm: academicTermId,
-      requestType,
-      courseCode: normalizedCourse,
-      courseName: resolvedCourseName,
-      requestedHours: requestType === 'Extra Hours' ? Number(requestedHours) : null,
-      currentAllowedHours: allowedHours || 0,
-      graduationPlan: requestType === 'Graduation Plan' ? graduationPlan : undefined,
-      reason: reason.trim(),
-      status: 'Pending',
-    });
-
-    await syncStudentPendingStatus(studentId);
-
     return res.status(201).json({
       success: true,
-      data: newRequest,
+      data: result.newRequest,
     });
   } catch (error) {
     next(error);
@@ -260,16 +257,28 @@ export async function withdrawMyAdvisingRequest(req, res, next) {
       });
     }
 
-    request.status = 'Withdrawn';
-    request.withdrawnAt = new Date();
-    await request.save();
-
-    await syncStudentPendingStatus(studentId);
+    const result = await inTransaction(async (session) => {
+      const withdrawn = await AdvisingRequest.findOneAndUpdate(
+        { _id: requestId, student: studentId, status: 'Pending' },
+        { $set: { status: 'Withdrawn', withdrawnAt: new Date() } },
+        { new: true, session, runValidators: true },
+      );
+      if (!withdrawn) return { conflict: true };
+      await syncStudentPendingStatus(studentId, session);
+      return { request: withdrawn };
+    });
+    if (result.conflict) {
+      const latest = await AdvisingRequest.findById(requestId).select('status');
+      return res.status(400).json({ success: false, error: {
+        code: 'CANNOT_WITHDRAW',
+        message: `Only Pending requests can be withdrawn. This request is already ${latest?.status || 'resolved'}.`,
+      } });
+    }
 
     return res.status(200).json({
       success: true,
       message: 'Request withdrawn successfully.',
-      data: request,
+      data: result.request,
     });
   } catch (error) {
     next(error);
@@ -375,69 +384,37 @@ export async function getAdvisingRequestByIdStaff(req, res, next) {
 }
 
 export async function decideAdvisingRequestStaff(req, res, next) {
-  const session = await mongoose.startSession().catch(() => null);
-  if (session) session.startTransaction();
-
   try {
     const { requestId } = req.params;
     const { decision, responseNote, approvedHours } = req.body;
 
     if (!['Approved', 'Rejected'].includes(decision)) {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: { code: 'INVALID_DECISION', message: 'Decision must be either Approved or Rejected.' },
-      });
+      return res.status(400).json({ success: false, error: {
+        code: 'INVALID_DECISION', message: 'Decision must be either Approved or Rejected.',
+      } });
     }
-
     if (decision === 'Rejected' && (!responseNote || !responseNote.trim())) {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: { code: 'NOTE_REQUIRED', message: 'A response note explaining the rejection is required.' },
-      });
+      return res.status(400).json({ success: false, error: {
+        code: 'NOTE_REQUIRED', message: 'A response note explaining the rejection is required.',
+      } });
     }
 
-    const request = await AdvisingRequest.findById(requestId).session(session || undefined);
-    if (!request) {
-      if (session) await session.abortTransaction();
-      return res.status(404).json({ success: false, error: { message: 'Request not found.' } });
-    }
+    const result = await inTransaction(async (session) => {
+      const request = await AdvisingRequest.findById(requestId).session(session);
+      if (!request) return { failure: 'NOT_FOUND' };
+      if (request.status !== 'Pending') return { failure: 'ALREADY_DECIDED', status: request.status };
 
-    if (request.status !== 'Pending') {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'ALREADY_DECIDED',
-          message: `This request has already been ${request.status}.`,
-        },
-      });
-    }
-
-    // Role check: Advisor can only decide on their assigned students
-    if (req.user.role === 'ADVISOR') {
-      const student = await Student.findById(request.student).session(session || undefined);
-      if (!student || String(student.advisor) !== String(req.user.id)) {
-        if (session) await session.abortTransaction();
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'You can only decide on requests from your assigned students.',
-          },
-        });
+      if (req.user.role === 'ADVISOR') {
+        const student = await Student.findById(request.student).session(session);
+        if (!student || String(student.advisor) !== String(req.user.id)) return { failure: 'FORBIDDEN' };
       }
-    }
 
-    request.status = decision;
-    request.responseNote = responseNote ? responseNote.trim() : '';
-    request.respondedBy = req.user.id;
-    request.respondedAt = new Date();
+      request.status = decision;
+      request.responseNote = responseNote ? responseNote.trim() : '';
+      request.respondedBy = req.user.id;
+      request.respondedAt = new Date();
 
-    if (decision === 'Approved') {
-      // 1. Mandatory Course Removal
-      if (request.requestType === 'Mandatory Course Removal' && request.courseCode) {
+      if (decision === 'Approved' && request.requestType === 'Mandatory Course Removal' && request.courseCode) {
         await CourseRecord.updateMany(
           {
             student: request.student,
@@ -445,44 +422,57 @@ export async function decideAdvisingRequestStaff(req, res, next) {
             status: { $in: ['failed', 'unattended'] },
           },
           { $set: { removalApproved: true } },
-          session ? { session } : {}
+          { session },
         );
       }
-
-      // 2. Extra Hours
-      if (request.requestType === 'Extra Hours') {
+      if (decision === 'Approved' && request.requestType === 'Extra Hours') {
         const finalHours = Number(approvedHours) || request.requestedHours || 0;
         request.approvedHours = finalHours;
-
-        // Recalculate remaining hours on student schedules for this term
         const schedules = await StudentSchedule.find({
           student: request.student,
           academicTerm: request.academicTerm,
-        }).session(session || undefined);
-
+        }).session(session);
         for (const sched of schedules) {
           sched.extraAllowedHours = (sched.extraAllowedHours || 0) + finalHours;
           sched.totalAllowedHours = (sched.totalAllowedHours || 0) + finalHours;
           sched.remainingHours = (sched.remainingHours || 0) + finalHours;
-          await sched.save(session ? { session } : {});
+          await sched.save({ session });
         }
       }
+
+      await request.save({ session });
+      await syncStudentPendingStatus(request.student, session);
+      return { request };
+    });
+
+    if (result.failure === 'NOT_FOUND') {
+      return res.status(404).json({ success: false, error: { message: 'Request not found.' } });
     }
-
-    await request.save(session ? { session } : {});
-    await syncStudentPendingStatus(request.student, session);
-
-    if (session) await session.commitTransaction();
-
+    if (result.failure === 'ALREADY_DECIDED') {
+      return res.status(400).json({ success: false, error: {
+        code: 'ALREADY_DECIDED', message: `This request has already been ${result.status}.`,
+      } });
+    }
+    if (result.failure === 'FORBIDDEN') {
+      return res.status(403).json({ success: false, error: {
+        code: 'FORBIDDEN', message: 'You can only decide on requests from students assigned to you.',
+      } });
+    }
     return res.status(200).json({
       success: true,
       message: `Request successfully ${decision.toLowerCase()}.`,
-      data: request,
+      data: result.request,
     });
   } catch (error) {
-    if (session) await session.abortTransaction();
+    const transactionUnavailable = error?.code === 20 || error?.codeName === 'IllegalOperation'
+      || /transactions are not supported|transaction numbers are only allowed|sessions are not supported/i.test(error?.message || '');
+    if (transactionUnavailable) {
+      return res.status(503).json({ success: false, error: {
+        code: 'TRANSACTION_REQUIRED',
+        message: 'The request was not changed because this database cannot provide an atomic workflow update.',
+        hint: 'Use the configured replica-set database, then retry the decision.',
+      } });
+    }
     next(error);
-  } finally {
-    if (session) session.endSession();
   }
 }

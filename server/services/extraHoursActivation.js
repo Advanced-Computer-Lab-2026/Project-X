@@ -21,6 +21,7 @@ import { normalizeCode } from './advisingAllowance.js';
 import { deriveScheduleWorkflow, WORKFLOW_SCHEDULE_FIELDS } from './advisingStatus.js';
 import { historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
 import { SettlementError, ACTIVATION_NOT_POSSIBLE, ACTIVATION_ADVISOR_HINT } from './extraHoursErrors.js';
+import { advanceAdvisingWorkflowRevision } from './advisingWorkflowRevision.js';
 
 // Settlement statuses that still need a pay/defer decision.
 export const OPEN_SETTLEMENT_STATUSES = ['Unsettled', 'Pending', 'Failed', 'Cancelled'];
@@ -107,7 +108,12 @@ async function takeSeat(offeringId, courseCode, session) {
 // contract names for a confirmed deferral.
 async function syncStudentWorkflow(request, schedule, { settlementStatus, deferredNote, session }) {
   const student = await withSession(Student.findById(request.student).select('workflowStatus blockingStep'), session).lean();
-  if (!student || !OVERWRITABLE_STATUSES.includes(student.workflowStatus)) return null;
+  if (!student || !OVERWRITABLE_STATUSES.includes(student.workflowStatus)) {
+    // Activation still changes the schedule/readiness inputs even when this
+    // module must leave a status owned by another workflow untouched.
+    await advanceAdvisingWorkflowRevision(request.student, session);
+    return null;
+  }
 
   const otherOpen = await withSession(ExtraHoursRequest.countDocuments({
     student: request.student,
@@ -124,10 +130,10 @@ async function syncStudentWorkflow(request, schedule, { settlementStatus, deferr
     next = { workflowStatus: 'Deferred to Next Installment', blockingStep: deferredNote || 'Extra-hours payment is deferred to the next installment' };
   } else {
     // Paid: the request-owned value is cleared and the status comes from the schedule itself.
-    const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, schedule);
+    const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, schedule, session);
     next = { workflowStatus: derived.workflowStatus, blockingStep: derived.blockingStep };
   }
-  await Student.updateOne({ _id: request.student }, { $set: next }, { session });
+  await advanceAdvisingWorkflowRevision(request.student, session, next);
   return next;
 }
 

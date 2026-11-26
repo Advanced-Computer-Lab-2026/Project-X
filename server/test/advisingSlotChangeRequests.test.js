@@ -65,13 +65,13 @@ function scopeReads({ scheduleDoc = schedule(), termDoc = term } = {}) {
   mock.method(StudentSchedule, 'findOne', () => query(scheduleDoc));
 }
 
-function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvisor = true, failRequest = false, failEvent = false, failNotification = false, failTransaction = false, failUnknownCommit = false, sharedState } = {}) {
-  const state = sharedState || { requests: [], events: [], notices: [], requestStatus: 'Pending', advisorFilter: null };
+function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvisor = true, failRequest = false, failEvent = false, failNotification = false, failFence = false, failTransaction = false, failUnknownCommit = false, sharedState } = {}) {
+  const state = sharedState || { requests: [], events: [], notices: [], requestStatus: 'Pending', advisorFilter: null, revision: 0 };
   const createSession = () => {
     const session = {
     withTransaction: async (work) => {
       const lengths = { requests: state.requests.length, events: state.events.length, notices: state.notices.length };
-      const status = state.requestStatus;
+      const status = state.requestStatus, revision = state.revision;
       try {
         if (failTransaction) throw Object.assign(new Error('transactions are not supported by this deployment'), { code: 20 });
         const result = await work(session);
@@ -83,6 +83,7 @@ function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvi
         state.events.length = lengths.events;
         state.notices.length = lengths.notices;
         state.requestStatus = status;
+        state.revision = revision;
         throw error;
       }
     },
@@ -128,6 +129,14 @@ function mockSlotChangeNotificationWrites({ currentAdvisor = ADVISOR, activeAdvi
     state.advisorFilter = filter;
     return query(activeAdvisor && currentAdvisor ? { _id: currentAdvisor } : null);
   });
+  mock.method(Student, 'updateOne', async (filter, update, options) => {
+    assert.deepEqual(filter, { _id: STUDENT });
+    assert.ok(options.session, 'request and workflow revision must share the transaction');
+    assert.equal(update.$inc.workflowRevision, 1);
+    if (failFence) throw new Error('workflow revision fence failed');
+    state.revision += 1;
+    return { acknowledged: true, matchedCount: 1 };
+  });
   mock.method(Notification, 'findOneAndUpdate', async (filter, update, options) => {
     assert.ok(options.session);
     if (failNotification) throw new Error('notification persistence failed');
@@ -152,6 +161,7 @@ test('FR40 submits a request for the exact assigned course component and slot wi
   assert.equal(state.events.length, 1);
   assert.equal(state.events[0].action, 'SLOT_CHANGE_REQUEST_SUBMITTED');
   assert.equal(state.events[0].notificationStatus, 'SENT');
+  assert.equal(state.revision, 1);
   assert.equal(state.notices.length, 1);
   assert.equal(state.notices[0].filter.recipientId, ADVISOR);
   assert.equal(state.notices[0].filter.recipientModel, 'User');
@@ -160,7 +170,7 @@ test('FR40 submits a request for the exact assigned course component and slot wi
   assert.equal(state.notices[0].notice.sourceEventId, state.events[0]._id);
   assert.doesNotMatch(state.notices[0].notice.message, /prefer group/i);
   assert.deepEqual(state.advisorFilter, { _id: ADVISOR, role: 'ADVISOR', accountStatus: 'ACTIVE', $or: [{ advisingStatus: 'ACTIVE' }, { advisingStatus: { $exists: false } }] });
-  assert.equal(StudentSchedule.findOne.mock.calls.length, 1);
+  assert.equal(StudentSchedule.findOne.mock.calls.length, 2, 'eligibility is rechecked inside the transaction');
 });
 
 test('FR40 rejects draft, processed, incomplete and deadline-expired schedules', async () => {
@@ -238,6 +248,7 @@ test('FR42 withdraws only the owner’s Pending request and rejects resolved req
   assert.ok(update.options.session);
   assert.equal(state.events.length, 1);
   assert.equal(state.events[0].action, 'SLOT_CHANGE_REQUEST_WITHDRAWN');
+  assert.equal(state.revision, 1);
   assert.equal(state.notices.length, 1);
   assert.equal(state.notices[0].filter.recipientId, ADVISOR);
   assert.equal(state.notices[0].notice.type, 'ADVISING_SLOT_CHANGE_WITHDRAWN');
@@ -294,8 +305,8 @@ test('FR119B uses the currently assigned advisor at withdrawal, not the advisor 
   assert.notEqual(withdrawn.events[0]._id, submissionEventId);
 });
 
-test('FR119B rolls back submission when transactions, request, event, or notification persistence fail', async () => {
-  for (const failure of [{ failTransaction: true }, { failUnknownCommit: true }, { failRequest: true }, { failEvent: true }, { failNotification: true }]) {
+test('FR119B rolls back submission when transactions, request, revision, event, or notification persistence fail', async () => {
+  for (const failure of [{ failTransaction: true }, { failUnknownCommit: true }, { failRequest: true }, { failFence: true }, { failEvent: true }, { failNotification: true }]) {
     mock.restoreAll();
     scopeReads();
     mock.method(CourseOffering, 'findOne', () => query({ scheduleSlots: [{ _id: SLOT }] }));
@@ -307,6 +318,7 @@ test('FR119B rolls back submission when transactions, request, event, or notific
     assert.equal(state.requests.length, 0);
     assert.equal(state.events.length, 0);
     assert.equal(state.notices.length, 0);
+    assert.equal(state.revision, 0);
   }
 });
 
@@ -322,6 +334,7 @@ test('FR119B concurrent duplicate submissions produce one request event and noti
   assert.equal(state.requests.length, 1);
   assert.equal(state.events.length, 1);
   assert.equal(state.notices.length, 1);
+  assert.equal(state.revision, 1);
 });
 
 test('FR119B repeated submission retry does not duplicate its event or notification', async () => {

@@ -27,7 +27,7 @@ function studentSwapStatus(student, schedule, swaps) {
   return { status: 'Not Started', blocker: 'Waiting for a schedule to be assigned for this term', updatedAt: null, openRequest: null };
 }
 
-function requestView(request, { requestType, status, awaitingRole }) {
+function requestView(request, { requestType, status, awaitingRole, blocksProcessing = null }) {
   return {
     id: idOf(request._id),
     requestType,
@@ -35,12 +35,13 @@ function requestView(request, { requestType, status, awaitingRole }) {
     createdAt: request.createdAt || null,
     updatedAt: request.updatedAt || request.createdAt || null,
     awaitingRole,
+    ...(blocksProcessing === null ? {} : { blocksProcessing }),
   };
 }
 
-function advisingDetails(student, schedule, slotChanges, advisingRequests, extraHoursRequests) {
+function advisingDetails(student, schedule, slotChanges, advisingRequests, extraHoursRequests, readiness = null) {
   const base = deriveStudentWorkflow(student, schedule, slotChanges.length);
-  const pendingApprovals = advisingRequests.filter((request) => APPROVAL_TYPES.has(request.requestType));
+  const pendingApprovals = advisingRequests.filter((request) => request.status === 'Pending' && APPROVAL_TYPES.has(request.requestType));
   const decisionPendingExtra = extraHoursRequests.filter((request) => request.coordinatorDecision === 'Pending');
   const awaitingSettlement = extraHoursRequests.filter((request) => request.coordinatorDecision === 'Approved'
     && OPEN_SETTLEMENTS.has(request.settlementStatus || 'Unsettled'));
@@ -49,41 +50,41 @@ function advisingDetails(student, schedule, slotChanges, advisingRequests, extra
 
   const requests = [];
   for (const request of slotChanges) requests.push(requestView(request, {
-    requestType: 'Slot Change', status: request.status, awaitingRole: 'Advisor or Coordinator',
+    requestType: 'Slot Change', status: request.status, awaitingRole: 'Advisor or Coordinator', blocksProcessing: true,
   }));
-  for (const request of advisingRequests) requests.push(requestView(request, {
-    requestType: request.requestType, status: request.status, awaitingRole: 'Coordinator or Advisor',
+  for (const request of pendingApprovals) requests.push(requestView(request, {
+    requestType: request.requestType, status: request.status, awaitingRole: 'Coordinator or Advisor', blocksProcessing: readiness?.requiredApprovalIds?.includes(idOf(request._id)) || false,
   }));
   for (const request of decisionPendingExtra) requests.push(requestView(request, {
-    requestType: 'Extra Hours', status: 'Pending Approval', awaitingRole: 'Coordinator',
+    requestType: 'Extra Hours', status: 'Pending Approval', awaitingRole: 'Coordinator', blocksProcessing: readiness?.requiredApprovalIds?.includes(idOf(request._id)) || false,
   }));
   for (const request of awaitingSettlement) requests.push(requestView(request, {
-    requestType: 'Extra Hours Settlement', status: 'Awaiting Payment Choice', awaitingRole: 'Student',
+    requestType: 'Extra Hours Settlement', status: 'Awaiting Payment Choice', awaitingRole: 'Student', blocksProcessing: readiness?.unresolvedSettlementIds?.includes(idOf(request._id)) || false,
   }));
   for (const request of deferred) requests.push(requestView(request, {
-    requestType: 'Extra Hours Settlement', status: 'Deferred to Next Installment', awaitingRole: 'Next installment',
+    requestType: 'Deferred extra-hours charge', status: 'Deferred to Next Installment', awaitingRole: 'Next installment', blocksProcessing: false,
   }));
 
-  let workflowStatus = base.workflowStatus;
-  let blockingStep = base.blockingStep;
+  let workflowStatus = readiness?.workflowStatus ?? base.workflowStatus;
+  let blockingStep = readiness?.blockingStep ?? base.blockingStep;
   if (schedule?.status !== 'Processed') {
-    if (slotChanges.length && schedule?.status === 'Ready for Student Review') {
+    if (!readiness && slotChanges.length && schedule?.status === 'Ready for Student Review') {
       workflowStatus = 'Change Request Pending';
       blockingStep = `Approve or reject ${slotChanges.length} pending slot-change request${slotChanges.length === 1 ? '' : 's'}`;
-    } else if (pendingApprovals.length || decisionPendingExtra.length) {
+    } else if (!readiness && (pendingApprovals.length || decisionPendingExtra.length)) {
       workflowStatus = 'Pending Approval';
       const categories = [...new Set([
         ...pendingApprovals.map((request) => request.requestType),
         ...decisionPendingExtra.map(() => 'Extra Hours'),
       ])];
       blockingStep = `Coordinator decision required: ${categories.join(', ')}`;
-    } else if (awaitingSettlement.length) {
+    } else if (!readiness && awaitingSettlement.length) {
       workflowStatus = 'Awaiting Payment Choice';
       blockingStep = 'Student must choose payment or deferral for the approved extra-hours request';
-    } else if (deferred.length) {
+    } else if (!readiness && deferred.length) {
       workflowStatus = 'Deferred to Next Installment';
       blockingStep = 'Wait for the next installment to settle deferred extra-hours charges';
-    } else {
+    } else if (!readiness) {
       // These request-owned statuses are derived above from live request records. Do not retain stale copies.
       const liveDerived = deriveStudentWorkflow({
         ...student,
@@ -99,6 +100,7 @@ function advisingDetails(student, schedule, slotChanges, advisingRequests, extra
   return {
     workflowStatus,
     blockingStep,
+    blockingReasons: readiness?.blockingReasons || [],
     updatedAt: timeOf(schedule?.updatedAt, ...requests.map((request) => request.updatedAt))
       ? new Date(timeOf(schedule?.updatedAt, ...requests.map((request) => request.updatedAt))) : null,
     requests,
@@ -106,7 +108,7 @@ function advisingDetails(student, schedule, slotChanges, advisingRequests, extra
 }
 
 export function buildCoordinatorPendingWork({
-  students = [], schedules = [], swaps = [], slotChanges = [], advisingRequests = [], extraHoursRequests = [], advisors = [],
+  students = [], schedules = [], swaps = [], slotChanges = [], advisingRequests = [], extraHoursRequests = [], advisors = [], readinessByStudent = new Map(),
 } = {}) {
   const schedulesByStudent = new Map(schedules.map((schedule) => [idOf(schedule.student), schedule]));
   const studentsById = new Map(students.map((student) => [idOf(student._id), student]));
@@ -127,7 +129,8 @@ export function buildCoordinatorPendingWork({
       workflow = advisingDetails(student, schedule,
         slotChanges.filter((request) => idOf(request.student) === studentId && request.status === 'Pending'),
         advisingRequests.filter((request) => idOf(request.student) === studentId && request.status === 'Pending'),
-        extraHoursRequests.filter((request) => idOf(request.student) === studentId));
+        extraHoursRequests.filter((request) => idOf(request.student) === studentId),
+        readinessByStudent.get(studentId) || null);
     }
     return {
       id: studentId,
@@ -140,6 +143,7 @@ export function buildCoordinatorPendingWork({
       advisor: advisorId ? { id: advisorId, fullName: assignedAdvisor?.fullName || 'Advisor unavailable' } : null,
       workflowStatus: workflow.workflowStatus,
       blockingStep: workflow.blockingStep || '',
+      blockingReasons: workflow.blockingReasons || [],
       lastUpdated: workflow.updatedAt,
       pendingRequests: workflow.requests,
     };

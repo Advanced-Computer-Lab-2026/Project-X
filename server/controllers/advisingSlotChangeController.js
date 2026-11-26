@@ -9,6 +9,7 @@ import { ACCOUNT_STATUS, ROLES } from '../constants/identity.js';
 import { ActivityEvent } from '../src/models/ActivityEvent.js';
 import { createNotification } from '../services/notificationService.js';
 import { notifyStudentWorkflowTransition } from '../services/studentWorkflowNotifications.js';
+import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 import { SchedulingError, requireRule, assertNoClashes, isDeadlinePassed } from '../services/schedulingRules.js';
 
 const MAX_PREFERENCE_LENGTH = 500;
@@ -66,6 +67,7 @@ async function withSlotChangeNotificationTransaction(work) {
 }
 
 async function recordSlotChangeEvent({ session, studentId, request, action }) {
+  await advanceAdvisingWorkflowRevision(studentId, session);
   const [event] = await ActivityEvent.create([{
     targetType: 'Student',
     targetId: studentId,
@@ -245,15 +247,24 @@ export const createMySlotChangeRequest = handle('submit the slot-change request'
   requireRule(offeredSlot, 'The selected slot is no longer in the course offering.', 409,
     'Refresh your schedule and contact your Advisor if the slot still appears there.');
 
-  const currentSlotSnapshot = currentSlot.toObject ? currentSlot.toObject() : currentSlot;
   const request = await withSlotChangeNotificationTransaction(async (session) => {
+    const currentSchedule = await StudentSchedule.findById(schedule._id).session(session);
+    const currentEligibility = requestEligibility(currentSchedule, term);
+    requireRule(currentEligibility.canRequest, currentEligibility.reason, 409,
+      'Requests require a complete schedule in Ready for Student Review status and an open advising deadline.');
+    const currentCourse = currentSchedule.courses.find((item) => normalizeCode(item.courseCode) === normalizeCode(courseCode));
+    const currentAssignedSlot = currentCourse?.slots.find((slot) => String(slot.slotId) === currentSlotId);
+    requireRule(currentCourse && currentAssignedSlot && currentAssignedSlot.type === componentType,
+      'The assigned slot changed while the request was being submitted.', 409,
+      'Refresh your schedule and choose the current assigned slot again.');
+    const currentSlotSnapshot = currentAssignedSlot.toObject ? currentAssignedSlot.toObject() : currentAssignedSlot;
     const [created] = await AdvisingSlotChangeRequest.create([{
       student: student._id,
       academicTerm: term._id,
-      schedule: schedule._id,
-      offering: course.offeringId,
-      courseCode: course.courseCode,
-      courseName: course.courseName,
+      schedule: currentSchedule._id,
+      offering: currentCourse.offeringId,
+      courseCode: currentCourse.courseCode,
+      courseName: currentCourse.courseName,
       componentType,
       currentSlotId: currentSlot.slotId,
       currentSlot: slotView(currentSlotSnapshot),
@@ -551,6 +562,7 @@ export const decideSlotChangeRequest = handle('decide slot-change request', asyn
       );
       requireRule(pending, 'This request has already been resolved or withdrawn.', 409,
         'Refresh the list to see its latest status.');
+      await advanceAdvisingWorkflowRevision(pending.student, session);
       await notifyStudentWorkflowTransition({
         studentId: pending.student, studentType: 'Advising', actorId: req.auth.id, actorRole: req.auth.role,
         eventAction: 'ADVISING_SLOT_CHANGE_REJECTED', eventKey: `slot-change:${pending._id}:rejected`,
@@ -662,6 +674,7 @@ export const decideSlotChangeRequest = handle('decide slot-change request', asyn
     );
     requireRule(approved, 'This request has already been resolved or withdrawn.', 409,
       'Refresh the list to see its latest status.');
+    await advanceAdvisingWorkflowRevision(approved.student, session);
     await notifyStudentWorkflowTransition({
       studentId: approved.student, studentType: 'Advising', actorId: req.auth.id, actorRole: req.auth.role,
       eventAction: 'ADVISING_SLOT_CHANGE_APPROVED', eventKey: `slot-change:${approved._id}:approved`,

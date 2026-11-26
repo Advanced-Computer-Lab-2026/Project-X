@@ -37,12 +37,18 @@ export function courseSeason(course, major) {
 
 // Everything the eligibility and validation rules need, loaded once per request.
 // `records` may be passed in when the caller already loaded them.
-export async function loadAdvisingContext({ student, term, records = null }) {
+export async function loadAdvisingContext({ student, term, records = null, catalogue: suppliedCatalogue = null, offerings: suppliedOfferings = null, session = null }) {
   const termId = term._id;
+  const courseRecordsQuery = records ?? CourseRecord.find({ student: student._id }).lean();
+  const catalogueQuery = suppliedCatalogue ?? Course.find({}).select(CATALOGUE_FIELDS).lean();
+  const offeringsQuery = suppliedOfferings ?? CourseOffering.find({ academicTerm: termId }).lean();
+  for (const query of [courseRecordsQuery, catalogueQuery, offeringsQuery]) {
+    if (session && typeof query?.session === 'function') query.session(session);
+  }
   const [courseRecords, catalogue, offerings] = await Promise.all([
-    records ?? CourseRecord.find({ student: student._id }).lean(),
-    Course.find({}).select(CATALOGUE_FIELDS).lean(),
-    CourseOffering.find({ academicTerm: termId }).lean(),
+    courseRecordsQuery,
+    catalogueQuery,
+    offeringsQuery,
   ]);
   const courseByCode = new Map(catalogue.map(course => [normalizeCode(course.code), course]));
   const offeringsById = new Map(offerings.map(offering => [String(offering._id), offering]));

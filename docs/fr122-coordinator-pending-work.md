@@ -36,17 +36,17 @@ set; grouping counts are calculated before pagination.
 | Normal, withdrawn/expired swap | `ScheduleSwapRequest`, requester | `Swap Withdrawn` / `Swap Expired`, unless a later schedule assignment supersedes it. |
 | Normal, schedule assigned | `StudentSchedule` for the selected term | `Schedule Assigned`. |
 | Normal, no schedule or swap | No term schedule/swap record | `Not Started`; blocker says the term schedule is awaiting assignment. |
-| Advising, draft/review/processed/reopened | `StudentSchedule` plus `workflowHistory`, through existing `deriveStudentWorkflow` | Existing FR-59/FR-80–82 derivation; draft blocker uses course/validation state; review waits for processing; processed has no blocker; reopened uses the recorded transition. |
+| Advising, draft/review/processed/reopened/ready-to-process | `StudentSchedule` plus `workflowHistory` and the shared term readiness calculation | Draft/reopened comes from the schedule/history. Review-ready schedules are revalidated; `Ready to Process` is returned only when the exact FR-81 gates pass. The persisted schedule remains `Ready for Student Review` until processing. |
 | Advising, slot change pending | `AdvisingSlotChangeRequest` | `Change Request Pending` when the schedule is ready for review; blocker includes the pending count. Each request is listed. |
 | Advising, approval pending | Pending `AdvisingRequest` and `ExtraHoursRequest` decision records | `Pending Approval`; blocker names every pending approval category. Multiple requests remain individually visible. |
 | Advising, settlement choice/pending payment | Approved `ExtraHoursRequest` with `Unsettled`, `Pending`, `Failed`, or `Cancelled` settlement state | `Awaiting Payment Choice`; blocker describes the student's payment/deferral step. |
-| Advising, confirmed deferral | Approved `ExtraHoursRequest` with `Deferred` state | `Deferred to Next Installment`; blocker describes the next installment. |
-| Advising, ready to process | No authoritative transition is currently persisted. `Ready to Process` appears in the Student enum and demo seed only; no workflow action records a student's completion of review. | Unsupported until the FR-80/FR-81 workflow owner defines and persists the review-complete/ready-to-process transition. The dashboard must not infer it from a stale `Student.workflowStatus`. |
+| Advising, confirmed deferral | Approved `ExtraHoursRequest` with `Deferred` state | The deferred obligation is listed separately as informational; FR-92 treats the choice as confirmed and activates the approved hours/courses, so it is not a processing blocker. |
+| Advising, ready to process | `StudentSchedule` is review-ready and complete; current validation and term-scoped request checks pass | `Ready to Process`; this is derived from the same calculation used by FR-81 and is never inferred from the stored `Student.workflowStatus`. |
 | Advising, no term schedule/request | No qualifying term records | `Not Started`; blocker says to create the draft schedule. |
 
 The controller loads students once, then performs a fixed set of batched reads
 for the selected term's schedules, swaps, slot-change requests, advising
-requests, extra-hours requests, and referenced Advisors. It does not expose GPA,
+requests, extra-hours requests, validation context, and referenced Advisors. It does not expose GPA,
 standing, private notes, response notes, or payment details. Student name,
 GUC email, ID, type, major, semester, current Advisor, status, blocker, pending
 request type/status, and last update are shown for the FR-6 dashboard.
@@ -70,18 +70,26 @@ added, it must be surfaced here as an awaiting-action category using its own
 authoritative record; the dashboard does not invent that record or treat a
 completed `Refunded` value as pending work.
 
-FR-6 also names `Ready to Process`, but the current schedule workflow persists
-only `Ready for Student Review`, `Processed`, and `Reopened` transitions. Its
-process operation checks that the schedule is review-ready, has no pending
-slot-change request, has no recognized unresolved `Student.workflowStatus`,
-and passes validation. It does not persist a student review-completion action,
-and its unresolved-status check does not query the generic `AdvisingRequest`
-or `ExtraHoursRequest` records directly. Therefore those checks are not enough
-to prove that a student completed review or that every authoritative request
-has been resolved. The dashboard does not promote a schedule to `Ready to
-Process` based on them. The FR-80/FR-81 owner must define and persist the
-missing transition and align processing eligibility with the authoritative
-request records before this status can be represented accurately.
+FR-6's `Ready to Process` is derived from the shared `advisingWorkflowReadiness`
+service. It means that the same FR-81 gates currently pass; no student review
+acknowledgement is invented. The persisted schedule remains
+`Ready for Student Review`, so the student can continue to view it and submit
+pre-processing slot changes. The calculation ignores stale student-wide status
+copies, uses term-scoped records, preserves all blockers, and treats confirmed
+deferral as a resolved choice rather than a processing blocker. FR-81 reruns the
+calculation in its transaction. Schedule review/process/reopen, generic
+advising-request create/withdraw/decision, slot-change submit/withdraw/decision,
+extra-hours create/decision, and extra-hours settlement activation share a
+transactional student write fence so overlapping changes conflict and retry.
+A schedule-linked pending slot-change record with mismatched student or term
+references is surfaced as an integrity blocker and cannot be silently ignored.
+
+Required approvals are not inferred from every pending request. A removal
+approval is tied to a currently missing mandatory course; extra-hours approval
+or settlement is tied to courses explicitly associated with that request or
+selected courses requiring hours beyond the allowance. Validation remains a
+separate blocker when the schedule exceeds active hours or otherwise becomes
+invalid.
 
 Graduation-plan and exit-exam rows on this branch come from actual pending
 `AdvisingRequest` records created by the existing generic advising-request
@@ -100,7 +108,7 @@ not calculate or persist a competing expiry rule itself.
 
 Offline tests cover state derivation, Normal swap participants, Advising
 statuses and blockers, multiple requests, unassigned Advisors, grouping totals,
-pagination, term filters, and route authorization. No live MongoDB integration
-test is run as part of this feature verification; persistence behavior is read
-only and uses the existing models. The shared project database was not
+pagination, term filters, and route authorization. Offline mocks do not verify
+MongoDB transaction conflict/retry behavior. No live MongoDB integration test
+is run as part of this feature verification. The shared project database was not
 contacted.

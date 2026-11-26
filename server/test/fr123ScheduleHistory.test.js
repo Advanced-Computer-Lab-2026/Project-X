@@ -87,10 +87,12 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     return session;
   });
   mock.method(StudentSchedule, 'findById', () => query(schedule));
-  mock.method(AdvisingSlotChangeRequest, 'countDocuments', (filter) => {
-    assert.equal(String(filter.schedule), String(schedule._id));
+  mock.method(AdvisingSlotChangeRequest, 'find', (filter) => {
+    assert.deepEqual(filter.schedule.$in.map(String), [String(schedule._id)]);
     assert.equal(filter.status, 'Pending');
-    return query(pendingSlotChangeCount);
+    return query(Array.from({ length: pendingSlotChangeCount }, (_, index) => ({
+      _id: oid(70 + index), schedule: schedule._id, student: STUDENT_ID, academicTerm: TERM_ID, status: 'Pending',
+    })));
   });
   mock.method(ExtraHoursRequest, 'find', (filter) => { extraHoursQueries.push(filter); return query([]); });
   mock.method(AdvisingRequest, 'find', (filter) => { legacyExtraHoursQueries.push(filter); return query([]); });
@@ -99,9 +101,10 @@ function historyFixture({ status = 'Draft', scheduleVersion, history = [], failS
     && filter.type === 'Advising' && student.active && student.accountStatus === 'ACTIVE' ? student : null));
   mock.method(Student, 'updateOne', async (_filter, update, options) => {
     assert.ok(options.session);
+    assert.equal(update.$inc.workflowRevision, 1);
     if (failStudentUpdate) throw new Error('Injected persistence failure');
     Object.assign(student, update.$set);
-    return { acknowledged: true };
+    return { acknowledged: true, matchedCount: 1 };
   });
   mock.method(ActivityEvent, 'findOne', filter => query(events.find(event => event.idempotencyKey === filter.idempotencyKey) || null));
   mock.method(ActivityEvent, 'create', async docs => {
@@ -185,9 +188,9 @@ test('FR-123 process → reopen → process records versions 1 → 1 → 2', asy
   assert.equal(schedule.scheduleVersion, 2);
   assert.equal(extraHoursQueries.length, 4);
   assert.equal(legacyExtraHoursQueries.length, 4);
-  assert.ok(extraHoursQueries.every((filter) => String(filter.student) === String(STUDENT_ID)
+  assert.ok(extraHoursQueries.every((filter) => (filter.student.$in || [filter.student]).map(String).includes(String(STUDENT_ID))
     && String(filter.academicTerm) === String(TERM_ID)));
-  assert.ok(legacyExtraHoursQueries.every((filter) => String(filter.student) === String(STUDENT_ID)
+  assert.ok(legacyExtraHoursQueries.every((filter) => (filter.student.$in || [filter.student]).map(String).includes(String(STUDENT_ID))
     && String(filter.academicTerm) === String(TERM_ID)));
   assert.deepEqual(events.map(event => event.action), [
     'ADVISING_SCHEDULE_READY_FOR_REVIEW', 'ADVISING_SCHEDULE_PROCESSED',

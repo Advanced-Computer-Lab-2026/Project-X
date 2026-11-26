@@ -41,12 +41,14 @@ const assigned = (slot) => {
 };
 
 function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStatus = 'Draft', offeringStatus = 'Open', pendingRequests = 0,
-  studentActive = true, accountStatus = 'ACTIVE', studentMissing = false, failNotification = false } = {}) {
+  studentActive = true, accountStatus = 'ACTIVE', studentMissing = false, failNotification = false,
+  extraHoursRecords = [], legacyRequests = [], scheduleExtraHoursRequest = null } = {}) {
   const student = { _id: STUDENT_ID, studentId: '64-12345', fullName: 'Mira Salim', type: 'Advising', active: studentActive, accountStatus, major: 'CS', semester: 5, gpa: 2.5, workflowStatus };
   const schedule = new StudentSchedule({
     student: STUDENT_ID, academicTerm: TERM_ID, status, complete: status !== 'Draft', validationIssues: [],
     processedAt: status === 'Processed' ? new Date() : undefined,
-    courses: [{ offeringId: OFFERING_ID, courseCode: 'CSEN501', courseName: 'Databases', creditHours: 4, slots }],
+    courses: [{ offeringId: OFFERING_ID, courseCode: 'CSEN501', courseName: 'Databases', creditHours: 4, slots,
+      ...(scheduleExtraHoursRequest ? { extraHoursRequest: scheduleExtraHoursRequest } : {}) }],
   });
   const saves = [];
   schedule.save = async () => { await schedule.validate(); saves.push(schedule.toObject()); return schedule; };
@@ -70,12 +72,29 @@ function setup({ status = 'Draft', slots = timetable.map(assigned), workflowStat
   mock.method(Student, 'findById', () => query(student));
   mock.method(Student, 'findOne', filter => query(String(filter._id) === String(STUDENT_ID) && filter.type === 'Advising'
     && !studentMissing && student.active && student.accountStatus === 'ACTIVE' ? student : null));
-  mock.method(Student, 'updateOne', async (filter, update) => { studentUpdates.push(update.$set); Object.assign(student, update.$set); return { acknowledged: true }; });
+  mock.method(Student, 'updateOne', async (filter, update) => { studentUpdates.push({ ...update.$set, $inc: update.$inc }); Object.assign(student, update.$set); return { acknowledged: true, matchedCount: 1 }; });
   mock.method(AcademicTerm, 'findById', () => query({ _id: TERM_ID, name: 'Winter 2026', season: 'Winter' }));
   const requestQueries = [];
-  mock.method(AdvisingSlotChangeRequest, 'countDocuments', (filter) => { requestQueries.push(filter); return query(pendingRequests); });
-  mock.method(ExtraHoursRequest, 'find', (filter) => { extraHoursQueries.push(filter); return query([]); });
-  mock.method(AdvisingRequest, 'find', (filter) => { legacyExtraHoursQueries.push(filter); return query([]); });
+  const pendingSlotChangeRecords = Array.from({ length: pendingRequests }, (_, index) => ({
+    _id: oid(100 + index), schedule: schedule._id, student: STUDENT_ID, academicTerm: TERM_ID, status: 'Pending',
+  }));
+  mock.method(AdvisingSlotChangeRequest, 'find', (filter) => {
+    requestQueries.push(filter);
+    return query(pendingSlotChangeRecords.filter((record) => String(record.schedule) === String(schedule._id)
+      && record.status === filter.status));
+  });
+  mock.method(ExtraHoursRequest, 'find', (filter) => {
+    extraHoursQueries.push(filter);
+    const students = filter.student?.$in || [filter.student];
+    return query(extraHoursRecords.filter((record) => students.map(String).includes(String(record.student))
+      && String(record.academicTerm) === String(filter.academicTerm)));
+  });
+  mock.method(AdvisingRequest, 'find', (filter) => {
+    legacyExtraHoursQueries.push(filter);
+    const students = filter.student?.$in || [filter.student];
+    return query(legacyRequests.filter((record) => students.map(String).includes(String(record.student))
+      && String(record.academicTerm) === String(filter.academicTerm)));
+  });
   mock.method(ActivityEvent, 'findOne', filter => query(events.find(event => event.idempotencyKey === filter.idempotencyKey) || null));
   mock.method(ActivityEvent, 'create', async docs => {
     const created = docs.map(doc => ({ ...doc, _id: new mongoose.Types.ObjectId() })); events.push(...created); return created;
@@ -161,6 +180,7 @@ test('FR81: a reviewed valid schedule is processed and finalized with one studen
   assert.ok(schedule.processedAt instanceof Date);
   assert.equal(studentUpdates[0].workflowStatus, 'Processed');
   assert.equal(studentUpdates[0].blockingStep, '');
+  assert.equal(studentUpdates[0].$inc.workflowRevision, 1, 'processing participates in the shared request write fence');
   assert.equal(schedule.workflowHistory.at(-1).action, 'Processed');
   assert.equal(events[0].action, 'ADVISING_SCHEDULE_PROCESSED');
   assert.equal(notices.length, 1);
@@ -177,8 +197,8 @@ test('FR81: a Draft must be marked ready first, and a processed schedule cannot 
 test('FR81: blocked while a slot-change request on this schedule is Pending; nothing is saved', async () => {
   const { schedule, saves, requestQueries, events, notices } = setup({ status: 'Ready for Student Review', workflowStatus: 'Ready for Student Review', pendingRequests: 2 });
   await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409
-    && /2 slot-change requests are still pending/.test(error.message) && /Approve or reject/.test(error.hint));
-  assert.equal(String(requestQueries[0].schedule), String(schedule._id));
+    && /2 slot-change requests are still pending/.test(error.message));
+  assert.deepEqual(requestQueries[0].schedule.$in.map(String), [String(schedule._id)]);
   assert.equal(requestQueries[0].status, 'Pending');
   assert.equal(schedule.status, 'Ready for Student Review');
   assert.equal(saves.length, 0);
@@ -226,14 +246,43 @@ test('FR81: a stale stored "Change Request Pending" does not block when no reque
   assert.equal(schedule.status, 'Processed');
 });
 
-for (const [workflowStatus, pattern] of [['Pending Approval', /approval/], ['Awaiting Payment Choice', /pay/]]) {
-  test(`FR81: blocked while the student is "${workflowStatus}"`, async () => {
-    const { schedule, saves } = setup({ status: 'Ready for Student Review', workflowStatus });
-    await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409 && pattern.test(error.message));
-    assert.equal(schedule.status, 'Ready for Student Review');
-    assert.equal(saves.length, 0);
+test('FR81: a stale Pending Approval student label does not block without an authoritative pending request', async () => {
+  const { schedule } = setup({ status: 'Ready for Student Review', workflowStatus: 'Pending Approval' });
+  await processSchedule(schedule._id, STAFF);
+  assert.equal(schedule.status, 'Processed');
+});
+
+test('FR81: an authoritative pending extra-hours approval blocks processing', async () => {
+  const requestId = oid(77);
+  const { schedule, saves } = setup({
+    status: 'Ready for Student Review', workflowStatus: 'Ready for Student Review', scheduleExtraHoursRequest: requestId,
+    extraHoursRecords: [{ _id: requestId, student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Pending', requestedHours: 4, courses: [{ courseCode: 'CSEN501' }] }],
   });
-}
+  await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409 && /approval.*pending/i.test(error.message));
+  assert.equal(schedule.status, 'Ready for Student Review');
+  assert.equal(saves.length, 0);
+});
+
+test('FR81: an authoritative approved but unsettled extra-hours choice blocks processing', async () => {
+  const requestId = oid(78);
+  const { schedule, saves } = setup({
+    status: 'Ready for Student Review', workflowStatus: 'Awaiting Payment Choice', scheduleExtraHoursRequest: requestId,
+    extraHoursRecords: [{ _id: requestId, student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Unsettled', requestedHours: 4, courses: [{ courseCode: 'CSEN501' }] }],
+  });
+  await assert.rejects(processSchedule(schedule._id, STAFF), (error) => error.status === 409 && /payment or deferral choice/i.test(error.message));
+  assert.equal(schedule.status, 'Ready for Student Review');
+  assert.equal(saves.length, 0);
+});
+
+test('FR81: a confirmed deferral is resolved and does not block schedule processing', async () => {
+  const requestId = oid(79);
+  const { schedule } = setup({
+    status: 'Ready for Student Review', scheduleExtraHoursRequest: requestId,
+    extraHoursRecords: [{ _id: requestId, student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Deferred', requestedHours: 4, courses: [{ courseCode: 'CSEN501' }] }],
+  });
+  await processSchedule(schedule._id, STAFF);
+  assert.equal(schedule.status, 'Processed');
+});
 
 test('FR81: blocked when the schedule stopped being valid during the review', async () => {
   const { schedule } = setup({ status: 'Ready for Student Review', workflowStatus: 'Ready for Student Review', offeringStatus: 'Closed' });

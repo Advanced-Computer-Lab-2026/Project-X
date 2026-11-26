@@ -8,6 +8,7 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import { User } from '../models/User.js';
 import { expireOpenRequests } from '../services/scheduleSwapExpiry.js';
+import { deriveTermWorkflows } from '../services/advisingStatus.js';
 import { buildCoordinatorPendingWork, paginateCoordinatorPendingWork } from '../services/coordinatorPendingWork.js';
 
 const GROUPS = new Set(['studentType', 'requestType', 'advisor']);
@@ -58,19 +59,26 @@ export async function getCoordinatorPendingWork(req, res, next) {
 
     const [schedules, swaps, slotChanges, advisingRequests, extraHoursRequests, advisors] = await Promise.all([
       studentIds.length ? StudentSchedule.find({ student: { $in: studentIds }, academicTerm: termId })
-        .select('_id student academicTerm updatedAt status courses.courseCode validationIssues workflowHistory.action').lean() : [],
+        .select('_id student academicTerm updatedAt status complete courses validationIssues workflowHistory.action').lean() : [],
       normalIds.length ? ScheduleSwapRequest.find({ academicTerm: termId, status: { $in: ['Open', 'Completed', 'Withdrawn', 'Expired'] } })
         .select('_id requester completedBy academicTerm status createdAt updatedAt completedAt withdrawnAt expiredAt').lean() : [],
       advisingIds.length ? AdvisingSlotChangeRequest.find({ student: { $in: advisingIds }, academicTerm: termId, status: 'Pending' })
         .select('_id student academicTerm status createdAt updatedAt').lean() : [],
-      advisingIds.length ? AdvisingRequest.find({ student: { $in: advisingIds }, academicTerm: termId, status: 'Pending' })
-        .select('_id student academicTerm requestType status createdAt updatedAt').lean() : [],
+      advisingIds.length ? AdvisingRequest.find({ student: { $in: advisingIds }, academicTerm: termId })
+        .select('_id student academicTerm requestType status courseCode approvedHours createdAt updatedAt').lean() : [],
       advisingIds.length ? ExtraHoursRequest.find({ student: { $in: advisingIds }, academicTerm: termId })
-        .select('_id student academicTerm coordinatorDecision settlementStatus createdAt updatedAt').lean() : [],
+        .select('_id student academicTerm coordinatorDecision settlementStatus requestedHours courses.courseCode itemizedCost.courseCode createdAt updatedAt').lean() : [],
       advisorIds.length ? User.find({ _id: { $in: advisorIds } }).select('_id fullName').lean() : [],
     ]);
+    const advisingIdSet = new Set(advisingIds.map(String));
 
-    const rows = buildCoordinatorPendingWork({ students, schedules, swaps, slotChanges, advisingRequests, extraHoursRequests, advisors });
+    const readinessByStudent = await deriveTermWorkflows(students.filter((student) => student.type === 'Advising'), termId, {
+      schedules: schedules.filter((schedule) => advisingIdSet.has(String(schedule.student))),
+      slotChanges,
+      advisingRequests,
+      extraHoursRequests,
+    });
+    const rows = buildCoordinatorPendingWork({ students, schedules, swaps, slotChanges, advisingRequests, extraHoursRequests, advisors, readinessByStudent });
     const page = paginateCoordinatorPendingWork(rows, { ...pagination, groupBy });
     return res.json({ success: true, data: { academicTerm: { id: String(term._id), name: term.name }, groupBy, ...page } });
   } catch (error) {

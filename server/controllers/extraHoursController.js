@@ -9,6 +9,7 @@ import { SchedulingError, requireRule } from '../services/schedulingRules.js';
 import { getExtraHoursDisplayStatus, historyEntry } from '../services/extraHoursStatus.js';
 import { inTransaction } from '../services/advisingSlots.js';
 import { notifyExtraHoursDecision } from '../services/extraHoursNotifications.js';
+import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -166,22 +167,6 @@ export async function createExtraHoursRequest(req, res, next) {
       );
     }
 
-    // Check for existing pending extra-hours request for this student and term
-    const existingPending = await ExtraHoursRequest.findOne({
-      student: student._id,
-      academicTerm: term._id,
-      coordinatorDecision: 'Pending',
-    });
-    if (existingPending) {
-      return fail(
-        res,
-        409,
-        'DUPLICATE_PENDING_REQUEST',
-        'A pending extra-hours request already exists for this student and term.',
-        'Wait for the Coordinator to review the existing request, or withdraw it first.'
-      );
-    }
-
     // Load student's past course records to evaluate repeated vs new
     const records = await CourseRecord.find({ student: student._id }).lean();
 
@@ -193,26 +178,40 @@ export async function createExtraHoursRequest(req, res, next) {
       records
     );
 
-    const extraRequest = await ExtraHoursRequest.create({
-      student: student._id,
-      advisor: req.user.id,
-      academicTerm: term._id,
-      courses: breakdown.itemizedCost,
-      requestedHours: breakdown.requestedHours,
-      standardAllowance: breakdown.standardAllowance,
-      totalHours: breakdown.totalHours,
-      graduatingWithinOneYear: Boolean(graduatingWithinOneYear),
-      eligibilityChecks: breakdown.eligibilityChecks,
-      itemizedCost: breakdown.itemizedCost,
-      totalCost: breakdown.totalCost,
-      reason: reason ? String(reason).trim() : '',
-      coordinatorDecision: 'Pending',
-      settlementOption: 'None',
-      settlementStatus: 'Unsettled',
-      statusHistory: [historyEntry('Submitted', { actorId: req.user.id, actorRole: req.user.role })],
+    const submitted = await inTransaction(async (session) => {
+      const existingPending = await ExtraHoursRequest.findOne({
+        student: student._id,
+        academicTerm: term._id,
+        coordinatorDecision: 'Pending',
+      }).session(session);
+      if (existingPending) return { conflict: true };
+      const [extraRequest] = await ExtraHoursRequest.create([{
+        student: student._id,
+        advisor: req.user.id,
+        academicTerm: term._id,
+        courses: breakdown.itemizedCost,
+        requestedHours: breakdown.requestedHours,
+        standardAllowance: breakdown.standardAllowance,
+        totalHours: breakdown.totalHours,
+        graduatingWithinOneYear: Boolean(graduatingWithinOneYear),
+        eligibilityChecks: breakdown.eligibilityChecks,
+        itemizedCost: breakdown.itemizedCost,
+        totalCost: breakdown.totalCost,
+        reason: reason ? String(reason).trim() : '',
+        coordinatorDecision: 'Pending',
+        settlementOption: 'None',
+        settlementStatus: 'Unsettled',
+        statusHistory: [historyEntry('Submitted', { actorId: req.user.id, actorRole: req.user.role })],
+      }], { session });
+      await advanceAdvisingWorkflowRevision(student._id, session, { pendingRequestType: 'Extra Hours' });
+      return { extraRequest };
     });
-
-    await Student.findByIdAndUpdate(student._id, { pendingRequestType: 'Extra Hours' });
+    if (submitted.conflict) {
+      return fail(res, 409, 'DUPLICATE_PENDING_REQUEST',
+        'A pending extra-hours request already exists for this student and term.',
+        'Wait for the Coordinator to review the existing request, or withdraw it first.');
+    }
+    const extraRequest = submitted.extraRequest;
 
     const populated = await ExtraHoursRequest.findById(extraRequest._id)
       .populate('student', 'studentId fullName email major semester gpa standing advisor')
@@ -373,12 +372,12 @@ export async function decideExtraHoursRequest(req, res, next) {
         request.totalCost = rechecked.totalCost;
         request.eligibilityChecks = rechecked.eligibilityChecks;
         request.settlementStatus = 'Unsettled';
-        await Student.findByIdAndUpdate(request.student, {
+        await advanceAdvisingWorkflowRevision(request.student, session, {
           workflowStatus: 'Awaiting Payment Choice',
           pendingRequestType: 'None',
-        }, { session });
+        });
       } else {
-        await Student.findByIdAndUpdate(request.student, { pendingRequestType: 'None' }, { session });
+        await advanceAdvisingWorkflowRevision(request.student, session, { pendingRequestType: 'None' });
       }
 
       await request.save({ session });

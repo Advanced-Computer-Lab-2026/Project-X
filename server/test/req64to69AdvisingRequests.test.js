@@ -79,8 +79,10 @@ const termDoc = {
   termEnd: new Date('2027-02-01'),
 };
 
+let workflowRevisionMockInstalled = false;
 afterEach(() => {
   mock.restoreAll();
+  workflowRevisionMockInstalled = false;
 });
 
 async function withApi(userObj, path, { method = 'GET', body, setup = () => {} } = {}) {
@@ -92,10 +94,19 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(mongoose, 'startSession', async () => ({
     startTransaction: () => {},
+    withTransaction: async (work) => work({ testSession: true }),
     commitTransaction: async () => {},
     abortTransaction: async () => {},
     endSession: () => {},
   }));
+  if (!workflowRevisionMockInstalled) {
+    mock.method(Student, 'updateOne', async (_filter, update, options) => {
+      assert.ok(options.session, 'request transition and workflow revision share the transaction');
+      assert.equal(update.$inc.workflowRevision, 1);
+      return { acknowledged: true, matchedCount: 1 };
+    });
+    workflowRevisionMockInstalled = true;
+  }
 
   if (userObj.role === 'ADVISING_STUDENT' || userObj.role === 'NORMAL_STUDENT') {
     mock.method(Student, 'findById', (reqId) => {
@@ -177,11 +188,10 @@ test('FR64: student can request mandatory course removal if course was failed or
         })
       );
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
+      mock.method(AdvisingRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -252,11 +262,10 @@ test('FR65: student can submit an extra credit hours request with valid hours (1
     setup: () => {
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
+      mock.method(AdvisingRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -299,11 +308,10 @@ test('FR66: student can request exit exam for a course and records Pending statu
     setup: () => {
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
+      mock.method(AdvisingRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -332,11 +340,10 @@ test('FR67: student can submit a graduation plan with terms and expected complet
     setup: () => {
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
+      mock.method(AdvisingRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -359,8 +366,15 @@ test('FR68: student can view their requests and withdraw a Pending request', asy
   const res = await withApi(student1Doc, `/me/advising-requests/${REQUEST_1}/withdraw`, {
     method: 'POST',
     setup: () => {
-      mock.method(AdvisingRequest, 'findOne', () => query(mockRequest));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(AdvisingRequest, 'findOne', (filter) => query(filter._id
+        ? mockRequest
+        : mockRequest.status === 'Pending' ? mockRequest : null));
+      mock.method(AdvisingRequest, 'findOneAndUpdate', (filter, update, options) => {
+        assert.equal(filter.status, 'Pending');
+        assert.ok(options.session);
+        Object.assign(mockRequest, update.$set);
+        return query(mockRequest);
+      });
     },
   });
 
@@ -472,7 +486,6 @@ test('FR69: Advisor approving Mandatory Course Removal updates CourseRecord remo
         if (update.$set?.removalApproved === true) courseRecordUpdated = true;
         return { acknowledged: true };
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -518,7 +531,6 @@ test('FR69: Advisor approving Extra Hours sets approvedHours and updates schedul
       mock.method(AdvisingRequest, 'findOne', () => query(null));
       mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(StudentSchedule, 'find', () => query([mockSched]));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -565,7 +577,6 @@ test('FR69: rejecting a request requires a responseNote and records Rejection', 
       mock.method(AdvisingRequest, 'findById', () => query(mockReq));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
       mock.method(Student, 'findById', () => query(student1Doc));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
@@ -582,8 +593,8 @@ test('FR69: getApprovedExtraHours service dynamically aggregates approved extra 
   });
   mock.method(AdvisingRequest, 'find', () =>
     query([
-      { approvedHours: 3 },
-      { approvedHours: 2 },
+      { student: STUDENT_1, academicTerm: TERM, requestType: 'Extra Hours', status: 'Approved', approvedHours: 3 },
+      { student: STUDENT_1, academicTerm: TERM, requestType: 'Extra Hours', status: 'Approved', approvedHours: 2 },
     ])
   );
 
