@@ -70,8 +70,10 @@ export function checkGraduationPlan({ student, remaining, completed, assignments
       add('MISSING_CREDIT_HOURS', `Credit hours missing for ${course.courseCode}.`, course.courseCode, term);
     } else summary.totalHours += course.creditHours;
     const seasons = String(course.offeringSeason || '').split(/[,/;|]+/).map(value => value.trim().toLowerCase()).filter(Boolean);
-    if (!seasons.length || seasons.some(value => !PLAN_SEASONS.some(season => season.toLowerCase() === value))) add('MISSING_OFFERING_SEASON', `Offering seasons missing or invalid for ${course.courseCode}.`, course.courseCode, term);
-    else if (!seasons.includes(term.toLowerCase())) add('WRONG_SEASON', `Move ${course.courseCode} to ${seasons.map(season => PLAN_SEASONS.find(value => value.toLowerCase() === season)).join(' or ')}.`, course.courseCode, term);
+    if (term !== 'Summer') {
+      if (!seasons.length || seasons.some(value => !PLAN_SEASONS.some(season => season.toLowerCase() === value))) add('MISSING_OFFERING_SEASON', `Offering seasons missing or invalid for ${course.courseCode}.`, course.courseCode, term);
+      else if (!seasons.includes(term.toLowerCase())) add('WRONG_SEASON', `Move ${course.courseCode} to an offered normal term or Summer.`, course.courseCode, term);
+    }
     for (const prerequisite of course.prerequisites || []) {
       if (passed.has(code(prerequisite))) continue;
       const earlier = placements.get(code(prerequisite));

@@ -56,6 +56,11 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
   mock.method(ExitExamRequest, 'findOne', () => query(null));
   mock.method(GraduationPlan, 'findById', id => { if (failStorage) throw Error('PRIVATE_DB_ERROR'); return query(id === PLAN ? stored : null); });
   mock.method(GraduationPlan, 'findOne', filter => query(match(stored, filter) ? stored : null));
+  mock.method(GraduationPlan, 'find', filter => {
+    let rows = match(stored, filter) ? [clone(stored)] : [];
+    const q = { sort: () => q, select: projection => { rows = rows.map(row => { for (const field of projection.split(' ')) if (field.startsWith('-')) delete row[field.slice(1)]; return row; }); return q; }, lean: async () => rows };
+    return q;
+  });
   mock.method(GraduationPlan, 'exists', async filter => match(stored, filter) ? { _id: PLAN } : null);
   mock.method(GraduationPlan, 'findOneAndUpdate', async (filter, update) => {
     if (!match(stored, filter)) return null;
@@ -101,6 +106,14 @@ test('FR113 HTTP authorization, fresh validation, privacy, accepted locking and 
     assert.equal((await send(undefined, rejection)).status, 200); assert.equal(stored.status, 'Draft');
     assert.equal(notifications.length, 2); assert.equal(notifications[1].value.message, 'Your graduation plan was returned to your Advisor for correction.');
     assert.ok(!notifications[1].value.message.includes(rejection.note));
+    const ownerList = await send(`/${STUDENT}/plans`, undefined, OWNER, 'GET');
+    assert.equal(ownerList.status, 200);
+    const listed = (await ownerList.json()).data.plans;
+    assert.equal(listed[0].status, 'Draft'); assert.equal(listed[0].decision.decision, 'Rejected');
+    assert.equal(listed[0].decision.note, rejection.note);
+    assert.equal(listed[0].decisions, undefined); assert.ok(!JSON.stringify(listed).includes('PRIVATE_EVIDENCE'));
+    const otherList = await send(`/${STUDENT}/plans`, undefined, OTHER, 'GET');
+    assert.deepEqual((await otherList.json()).data.plans, []);
     assert.equal((await send(`/submitted/${PLAN}`, undefined, COORD, 'GET')).status, 404);
     assert.equal((await send(`/${STUDENT}/plans/${PLAN}`, undefined, COORD, 'GET')).status, 403);
     const owned = await send(`/${STUDENT}/plans/${PLAN}`, undefined, OWNER, 'GET');

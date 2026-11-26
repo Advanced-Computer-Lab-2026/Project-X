@@ -67,7 +67,7 @@ test('discovers valid prerequisite rearrangements and returns each possible fail
   assert.equal(result.suggestedAssignments.find(x => x.courseCode === 'B').term, 'Winter');
 });
 test('genuine season/prerequisite obstruction qualifies when the replacement plan is otherwise valid', () => {
-  const result = checkExitExamPlacement(input());
+  const result = checkExitExamPlacement(input({ remaining: [course('A', 4, 'Winter', ['B']), course('B', 4, 'Summer')], plan: { ...input().plan, assignments: [{ courseCode: 'B', term: 'Summer' }] } }));
   assert.equal(result.eligible, true); assert.equal(result.status, 'ELIGIBLE');
   assert.equal(result.termChecks.length, 3); assert.ok(result.termChecks.every(item => item.valid === false));
 });
@@ -87,11 +87,11 @@ test('unknown credit, seasons, names, prerequisites, dates and cycles never prov
   }
 });
 test('unknown activated extra hours produce an inconclusive result only when they could enable placement', () => {
-  const values = input({ remaining: [course('A', 8), course('B', 20)], plan: { ...input().plan, assignments: [{ courseCode: 'B', term: 'Winter' }] } });
+  const values = input({ remaining: [course('A', 8, 'Summer'), course('B', 20, 'Summer')], plan: { ...input().plan, assignments: [{ courseCode: 'B', term: 'Summer' }] } });
   assert.equal(checkExitExamPlacement(values).status, 'APPROVAL_CHECK_REQUIRED');
-  const activated = [{ termId: 'winter', verified: true, extraHours: 4 }];
+  const activated = [{ termId: 'summer', verified: true, extraHours: 4 }];
   assert.equal(checkExitExamPlacement({ ...values, activatedAllowances: activated }).status, 'CAN_SCHEDULE');
-  assert.equal(checkExitExamPlacement({ ...values, activatedAllowances: [{ termId: 'winter', verified: true, extraHours: 0 }] }).status, 'ELIGIBLE');
+  assert.equal(checkExitExamPlacement({ ...values, activatedAllowances: [{ termId: 'summer', verified: true, extraHours: 0 }] }).status, 'ELIGIBLE');
   assert.equal(checkExitExamPlacement({ ...values, activatedAllowances: [{ ...activated[0], verified: false }] }).status, 'APPROVAL_CHECK_REQUIRED');
 });
 test('an unrelated invalid replacement plan does not justify an exit exam', () => {
@@ -136,9 +136,9 @@ test('Coordinator approval rechecks eligibility and refuses the previous rearran
 });
 
 test('FR108 HTTP request enforces inputs, ownership, server eligibility, stale drafts, duplicates and safe errors', async () => {
-  let catalogue = [course('A', 4, 'Winter', ['B']), course('B', 4, 'Spring')];
+  let catalogue = [course('A', 4, 'Winter', ['B']), course('B', 4, 'Summer')];
   let records = [failed('A')], active = false, stale = false, duplicateRace = false, storageFailure = false, saved;
-  const plan = { _id: PLAN, student: STUDENT, createdBy: OWNER, status: 'Draft', academicYear: '2035-2036', updatedAt: NOW, assignments: [{ courseCode: 'B', term: 'Spring' }] };
+  const plan = { _id: PLAN, student: STUDENT, createdBy: OWNER, status: 'Draft', academicYear: '2035-2036', updatedAt: NOW, assignments: [{ courseCode: 'B', term: 'Summer' }] };
   const match = filter => Object.entries(filter).every(([key, value]) => String(plan[key]) === String(value));
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';
   mock.method(RevokedToken, 'exists', async () => null);

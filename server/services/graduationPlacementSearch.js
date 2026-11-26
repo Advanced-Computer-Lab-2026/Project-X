@@ -8,7 +8,7 @@ export function searchGraduationPlacements({ remaining, completed, targetCode, t
   const courses = new Map(remaining.map(course => [normalizeCode(course.courseCode), {
     ...course,
     prerequisites: (course.prerequisites || []).map(normalizeCode).filter(code => !passed.has(code)),
-    options: String(course.offeringSeason).split(/[,/;|]+/).map(value => PLAN_SEASONS.findIndex(term => term.toLowerCase() === value.trim().toLowerCase())).filter(index => index >= 0),
+    options: [...new Set([...String(course.offeringSeason || '').split(/[,/;|]+/).map(value => PLAN_SEASONS.findIndex(term => term.toLowerCase() === value.trim().toLowerCase())).filter(index => index >= 0), 2])],
   }]));
   const target = normalizeCode(targetCode);
   const order = [], queued = new Set();

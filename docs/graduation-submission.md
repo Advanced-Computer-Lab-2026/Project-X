@@ -12,6 +12,29 @@ standard allowances, and the 34-hour maximum. A planning window can include the
 active Winter term, but cannot include ended terms or skip the next configured Winter.
 The calendar must contain one unambiguous Winter/Spring/Summer window.
 
+## Graduation-planning season policy
+
+For FR-103 planning, an odd curriculum semester allows Winter or Summer, and an
+even semester allows Spring or Summer. Summer is always an available planning
+choice. For example MATH 401 belongs to semester 4, so its choices are Spring and
+Summer. The server resolves the student's curriculum placement first, then the
+recommended semester, then the semester prefix in a conventional course code
+(401 means semester 4, 1001 means semester 10). Legacy codes without that metadata
+retain configured normal seasons, plus Summer. This does not publish an actual
+Summer CourseOffering or allocate seats in a weekly schedule.
+
+The editor puts prerequisite courses above dependent courses without modifying
+their stored placements. Each dependent course shows prerequisite completion or
+the planned prerequisite term. Selecting a same/later term immediately shows that
+the prerequisite must be completed first. Check plan and submission enforce the
+same order server-side. Winter -> Spring -> Summer is valid; two dependent courses
+in the same Summer are not. Completed prerequisites need no new placement. Missing
+prerequisite records and curriculum cycles have explicit guidance.
+
+The exit-exam placement search includes Summer too: a course which can follow its
+prerequisite in Summer must not be declared impossible to repeat merely because
+its normal Winter/Spring placement fails.
+
 A valid draft is atomically changed to `Submitted` with `submittedAt` and a
 `submissionValidation` snapshot. The update checks the draft's `updatedAt` to avoid
 overwriting concurrent edits. Retries of a successful submission return the existing
@@ -56,7 +79,11 @@ explicit schedule selections; unselected catalogue options are excluded. Attempt
 obligations survive major changes. Unknown outstanding catalogue entries and duplicate
 normalized codes produce blocking requirement warnings. Transfers/substitutions
 must have explicit authoritative records; this module never invents credit recognition
-or an elective quota. Credit hours must be explicit: contact hours are not substituted.
+or an elective quota. Following the project's MET/DMET convention, an explicit
+positive creditHours value is used when present; otherwise the catalogue's
+contactHours.total (the Total Hours column) supplies the planning hours, matching
+main's academic-record calculation. Totals are used directly, without dividing
+by two. Missing, zero, negative or invalid values remain blocking data issues.
 
 Check plan refreshes this context, then re-reads history and activations server-side.
 It uses main's shared GPA-based allowance/probation rules, blocks missing GPA or
@@ -89,6 +116,49 @@ corrective feedback rather than a valid result. An approved linked exit exam can
 only its one qualifying failed course; pending/rejected/another plan's approval cannot.
 
 ## Verification
+
+## Feasibility before draft creation
+
+The Advisor's Graduation drafts editor has **Check feasibility** next to the
+selected academic year. `GET /api/graduation-plans/:studentId/feasibility?academicYear=YYYY-YYYY`
+loads the student's own remaining-course calculation, calendar and activated
+allowances and searches all course placements (bounded to 20,000 states). It
+creates no draft and changes no academic records. A supplied saved planId must
+belong to the signed-in Advisor and selected student/year; only its verified
+linked exit-exam approval can supply an exception. Browser claims of eligibility
+or extra hours are ignored.
+
+- FEASIBLE returns a fully validated suggestion with term totals. **Use suggested
+  placements** fills the editor, after confirming discard of any unsaved work.
+  The Advisor still checks, saves and submits the draft normally.
+- NOT_FEASIBLE means no placement fits current constraints, with a prerequisite
+  blocking chain or credit-capacity explanation where available.
+- NEEDS_DATA identifies missing academic data, invalid calendars or cycles.
+- SEARCH_LIMIT is inconclusive, not proof of impossibility.
+- APPROVAL_CHECK_REQUIRED means a placement might work with additional hours but
+  the activated allowance could not be verified.
+
+The profile **Ahmed Hany**, ID **99-10301**, email
+`ahmed.hany@student.guc.edu.eg`, is a synthetic graduation test student in the
+connected database. The seeder uses the existing SEED_INITIAL_PASSWORD and
+creates only his account and completed-course history in a transaction. It
+does not overwrite existing identities, change course data, create a saved
+graduation draft or accept/publish a plan. Preview with
+`node scripts/seedGraduationStudent.js`; apply with `--apply`. It refuses a
+duplicate identity. The seed chooses outstanding courses and keeps their
+dependents outstanding, so it never records a passed dependent whose prerequisite
+is still remaining. It validates the suggestion both before writing and after
+reading the saved profile from MongoDB.
+
+Ahmed is assigned to Dr. Ahmed El-Sayed and has CSEN 903 (4 hours, Winter 2026),
+CSEN 601 (6 hours, Spring 2027) and CSEN 702 (5 hours, Summer 2027) remaining.
+His 43 other required courses are synthetic passed-history records. Each term
+stays within his standard 24-hour allowance. To test, open him as Advisor, select
+2026–2027, Check feasibility, Use suggested placements, Check plan, Save private
+draft, then Submit plan. A Coordinator can review and accept it through the
+existing flow; acceptance makes it visible in his student account.
+
+## Automated verification
 
 `server/test/graduationSubmission.test.js` covers completeness, normalization,
 term windows, prerequisites, missing data, linked exit-exam approvals, allowance

@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import { afterEach, mock, test } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
+import router from '../routes/extraHoursSettlementRoutes.js';
+import AcademicTerm from '../models/AcademicTerm.js';
+import CourseOffering from '../models/CourseOffering.js';
+import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import ExtraHoursSettlement from '../models/ExtraHoursSettlement.js';
+import Student from '../models/Student.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import User from '../models/User.js';
+import Wallet from '../models/Wallet.js';
+import WalletTransaction from '../models/WalletTransaction.js';
+import { RevokedToken } from '../models/RevokedToken.js';
+
+const id = (n) => n.toString(16).padStart(24, '0');
+const STUDENT_1 = id(101);
+const STUDENT_2 = id(102);
+const ADVISOR_1 = id(103);
+const COORDINATOR = id(104);
+const ADMIN = id(105);
+const TERM = id(106);
+const REQ_PAID = id(107);
+const REQ_DEFERRED = id(108);
+const SETTLE_PAID = id(109);
+const SETTLE_DEFERRED = id(110);
+const OFFERING_1 = id(111);
+const SLOT_1 = id(112);
+const SCHEDULE_1 = id(113);
+
+const query = (value) => {
+  const q = {
+    select: () => q,
+    populate: () => q,
+    sort: () => q,
+    limit: () => q,
+    lean: () => q,
+    session: () => q,
+    then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
+  };
+  return q;
+};
+
+const student1 = {
+  _id: STUDENT_1,
+  role: 'ADVISING_STUDENT',
+  accountStatus: 'ACTIVE',
+  authVersion: 0,
+  type: 'Advising',
+  studentId: '60-55555',
+  fullName: 'Youssef Nader',
+  email: 'youssef.test@student.guc.edu.eg',
+  major: 'CS',
+  semester: 6,
+  gpa: 2.2,
+  standing: 'Good Academic Standing',
+  workflowStatus: 'Draft',
+  blockingStep: '',
+};
+
+const student2 = {
+  _id: STUDENT_2,
+  role: 'ADVISING_STUDENT',
+  accountStatus: 'ACTIVE',
+  authVersion: 0,
+  type: 'Advising',
+  studentId: '64-10988',
+  fullName: 'Hana Mostafa',
+  email: 'hana.mostafa@student.guc.edu.eg',
+  major: 'CS',
+  semester: 6,
+  gpa: 3.12,
+  standing: 'Good Academic Standing',
+  workflowStatus: 'Deferred to Next Installment',
+  blockingStep: 'Deferred to Winter Installment 1',
+};
+
+const users = {
+  [ADVISOR_1]: { _id: ADVISOR_1, role: 'ADVISOR', accountStatus: 'ACTIVE', authVersion: 0, fullName: 'Dr. Noura Hassan', email: 'noura.hassan@guc.edu.eg' },
+  [COORDINATOR]: { _id: COORDINATOR, role: 'COORDINATOR', accountStatus: 'ACTIVE', authVersion: 0, fullName: 'Dr. Hany Coordinator', email: 'evaluation.coordinator@guc.edu.eg' },
+  [ADMIN]: { _id: ADMIN, role: 'ADMINISTRATOR', accountStatus: 'ACTIVE', authVersion: 0, fullName: 'Admin User', email: 'evaluation.administrator@guc.edu.eg' },
+};
+
+const termDoc = { _id: TERM, name: 'Winter 2026' };
+
+const makePaidRequest = () => ({
+  _id: REQ_PAID,
+  student: student1,
+  academicTerm: termDoc,
+  requestedHours: 3,
+  standardAllowance: 30,
+  totalHours: 33,
+  totalCost: 3000,
+  coordinatorDecision: 'Approved',
+  settlementOption: 'Immediate Payment',
+  settlementStatus: 'Settled',
+  courses: [{ courseCode: 'CSEN301', courseName: 'Data Structures', creditHours: 3, isRepeated: true, pricePerHour: 1000, subtotal: 3000 }],
+  itemizedCost: [{ courseCode: 'CSEN301', courseName: 'Data Structures', creditHours: 3, isRepeated: true, pricePerHour: 1000, subtotal: 3000 }],
+  createdAt: new Date('2026-11-10T10:00:00Z'),
+  decidedAt: new Date('2026-11-11T10:00:00Z'),
+  settledAt: new Date('2026-11-12T10:00:00Z'),
+  statusHistory: [
+    { status: 'Submitted', at: new Date('2026-11-10T10:00:00Z'), actorRole: 'ADVISOR', note: '' },
+    { status: 'Approved', at: new Date('2026-11-11T10:00:00Z'), actorRole: 'COORDINATOR', note: 'Approved' },
+    { status: 'Paid', at: new Date('2026-11-12T10:00:00Z'), actorRole: 'ADVISING_STUDENT', note: 'Paid from wallet' },
+  ],
+});
+
+const makeDeferredRequest = () => ({
+  _id: REQ_DEFERRED,
+  student: student2,
+  academicTerm: termDoc,
+  requestedHours: 3,
+  standardAllowance: 30,
+  totalHours: 33,
+  totalCost: 2400,
+  coordinatorDecision: 'Approved',
+  settlementOption: 'Next Installment',
+  settlementStatus: 'Deferred',
+  courses: [{ courseCode: 'CSEN501', courseName: 'Data Base I', creditHours: 3, isRepeated: false, pricePerHour: 800, subtotal: 2400 }],
+  itemizedCost: [{ courseCode: 'CSEN501', courseName: 'Data Base I', creditHours: 3, isRepeated: false, pricePerHour: 800, subtotal: 2400 }],
+  createdAt: new Date('2026-11-14T10:00:00Z'),
+  decidedAt: new Date('2026-11-15T10:00:00Z'),
+  settledAt: new Date('2026-11-16T10:00:00Z'),
+  statusHistory: [],
+});
+
+const makePaidSettlement = () => ({
+  _id: SETTLE_PAID,
+  request: makePaidRequest(),
+  student: student1,
+  academicTerm: termDoc,
+  amount: 3000,
+  method: 'WALLET',
+  status: 'SUCCEEDED',
+  reference: 'WAL-2026-AABBCCDD',
+  attempt: 1,
+  walletTransactionId: id(901),
+  paidAt: new Date('2026-11-12T10:00:00Z'),
+  confirmedAt: new Date('2026-11-12T10:00:00Z'),
+  createdAt: new Date('2026-11-12T10:00:00Z'),
+  activeKey: REQ_PAID,
+});
+
+const makeDeferredSettlement = () => ({
+  _id: SETTLE_DEFERRED,
+  request: makeDeferredRequest(),
+  student: student2,
+  academicTerm: termDoc,
+  amount: 2400,
+  method: 'NEXT_INSTALLMENT',
+  status: 'OUTSTANDING',
+  reference: 'DEF-2026-11223344',
+  attempt: 1,
+  installmentLabel: 'Winter 2026 — Installment 2',
+  installmentDeadline: new Date('2026-12-15T23:59:59Z'),
+  confirmedAt: new Date('2026-11-16T10:00:00Z'),
+  createdAt: new Date('2026-11-16T10:00:00Z'),
+  activeKey: REQ_DEFERRED,
+});
+
+const tokenFor = (userId, role) => {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
+  process.env.JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
+  return jwt.sign({ id: userId, role, authVersion: 0 }, process.env.JWT_SECRET, { expiresIn: '1h' });
+};
+
+const setupAuthMocks = () => {
+  mock.method(RevokedToken, 'exists', async () => false);
+  mock.method(User, 'findById', (uid) => query(users[String(uid)] || null));
+  mock.method(Student, 'findById', (sid) => query(String(sid) === STUDENT_1 ? student1 : String(sid) === STUDENT_2 ? student2 : null));
+};
+
+const setupSessionMock = () => {
+  const fakeSession = {
+    withTransaction: async (fn) => fn(),
+    endSession: async () => {},
+  };
+  mock.method(mongoose, 'startSession', async () => fakeSession);
+};
+
+async function withServer(run) {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/advising-students', router);
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const port = server.address().port;
+  try {
+    return await run(`http://localhost:${port}/api/advising-students`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+afterEach(() => mock.restoreAll());
+
+test('Reqs 98-102: Advisors and Students are forbidden (403) from financial records endpoints', async () => {
+  setupAuthMocks();
+  await withServer(async (base) => {
+    const resAdv = await fetch(`${base}/extra-hours-financial-records`, {
+      headers: { Authorization: `Bearer ${tokenFor(ADVISOR_1, 'ADVISOR')}` },
+    });
+    assert.equal(resAdv.status, 403);
+
+    const resStud = await fetch(`${base}/extra-hours-financial-records`, {
+      headers: { Authorization: `Bearer ${tokenFor(STUDENT_1, 'ADVISING_STUDENT')}` },
+    });
+    assert.equal(resStud.status, 403);
+  });
+});
+
+test('Reqs 98-100: Coordinator & Administrator can list, search by student/request/reference, and filter by date, option, status', async () => {
+  setupAuthMocks();
+  const paid = makePaidSettlement();
+  const deferred = makeDeferredSettlement();
+
+  mock.method(Student, 'find', (q) => {
+    const or = q?.$or || [];
+    const matches = [student1, student2].filter((s) =>
+      or.some((cond) =>
+        (cond.studentId && cond.studentId.test(s.studentId)) ||
+        (cond.fullName && cond.fullName.test(s.fullName)) ||
+        (cond.email && cond.email.test(s.email))
+      )
+    );
+    return query(matches);
+  });
+
+  mock.method(ExtraHoursSettlement, 'find', (q) => {
+    let rows = [paid, deferred];
+    if (q?.method) rows = rows.filter((r) => r.method === q.method);
+    if (q?.status) rows = rows.filter((r) => r.status === q.status);
+    if (q?.$or) {
+      rows = rows.filter((r) =>
+        q.$or.some((cond) =>
+          (cond.reference && cond.reference.test(r.reference)) ||
+          (cond.walletTransactionId && r.walletTransactionId && cond.walletTransactionId.test(r.walletTransactionId)) ||
+          (cond.gatewayTransactionId && r.gatewayTransactionId && cond.gatewayTransactionId.test(r.gatewayTransactionId)) ||
+          (cond.student?.$in && cond.student.$in.includes(r.student._id)) ||
+          (cond.request && String(cond.request) === String(r.request._id)) ||
+          (cond._id && String(cond._id) === String(r._id))
+        )
+      );
+    }
+    return query(rows);
+  });
+
+  await withServer(async (base) => {
+    // Req 98: Administrator views full list + summary
+    const resAll = await fetch(`${base}/extra-hours-financial-records`, {
+      headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` },
+    });
+    assert.equal(resAll.status, 200);
+    const bodyAll = await resAll.json();
+    assert.equal(bodyAll.data.count, 2);
+    assert.equal(bodyAll.data.summary.paidAmount, 3000);
+    assert.equal(bodyAll.data.summary.deferredAmount, 2400);
+
+    // Req 99: Search by deferred reference (DEF-...)
+    const resDef = await fetch(`${base}/extra-hours-financial-records?q=DEF-2026-11223344`, {
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+    });
+    const bodyDef = await resDef.json();
+    assert.equal(bodyDef.data.count, 1);
+    assert.equal(bodyDef.data.records[0].student.studentId, '64-10988');
+
+    // Req 99: Search by Request ID
+    const resReq = await fetch(`${base}/extra-hours-financial-records?q=${REQ_PAID}`, {
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+    });
+    const bodyReq = await resReq.json();
+    assert.equal(bodyReq.data.count, 1);
+    assert.equal(bodyReq.data.records[0].reference, 'WAL-2026-AABBCCDD');
+
+    // Req 100: Filter by date range, method, and status
+    const resDate = await fetch(`${base}/extra-hours-financial-records?dateFrom=2026-11-15&dateTo=2026-11-17&method=NEXT_INSTALLMENT&status=OUTSTANDING`, {
+      headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` },
+    });
+    const bodyDate = await resDate.json();
+    assert.equal(bodyDate.data.count, 1);
+    assert.equal(bodyDate.data.records[0].id, SETTLE_DEFERRED);
+  });
+});
+
+test('Req 101: Coordinator/Administrator can open details of a selected financial record', async () => {
+  setupAuthMocks();
+  const paid = makePaidSettlement();
+  mock.method(ExtraHoursSettlement, 'findById', (sid) => query(String(sid) === SETTLE_PAID ? paid : null));
+
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}`, {
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.record.reference, 'WAL-2026-AABBCCDD');
+    assert.equal(body.data.record.amount, 3000);
+    assert.equal(body.data.history.length, 3);
+  });
+});
+
+test('Req 102 (Paid Refund): Refunds paid charge to wallet once, revokes extra hours, pulls schedule course, and blocks double refund', async () => {
+  setupAuthMocks();
+  setupSessionMock();
+
+  let settlementState = { ...makePaidSettlement(), request: REQ_PAID, student: STUDENT_1, academicTerm: TERM };
+  let requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
+  let walletBalance = 500;
+  let walletCredits = 0;
+  let offeringState = {
+    _id: OFFERING_1,
+    enrolledCount: 5,
+    scheduleSlots: Object.assign([{ _id: SLOT_1, enrolledCount: 3 }], {
+      id(slotId) { return this.find((s) => String(s._id) === String(slotId)) || null; },
+    }),
+    save: async () => offeringState,
+  };
+  let scheduleState = {
+    _id: SCHEDULE_1,
+    student: STUDENT_1,
+    academicTerm: TERM,
+    status: 'Draft',
+    courses: [{
+      offeringId: OFFERING_1,
+      courseCode: 'CSEN301',
+      extraHoursRequest: REQ_PAID,
+      slots: [{ slotId: SLOT_1 }],
+    }],
+  };
+
+  mock.method(ExtraHoursSettlement, 'findById', () => query({
+    ...settlementState,
+    request: settlementState.status === 'REFUNDED' ? { ...requestState, student: student1, academicTerm: termDoc } : REQ_PAID,
+    student: settlementState.status === 'REFUNDED' ? student1 : STUDENT_1,
+    academicTerm: termDoc,
+  }));
+  mock.method(ExtraHoursRequest, 'findById', () => query(requestState));
+  mock.method(ExtraHoursSettlement, 'findOneAndUpdate', (filter, update) => {
+    if (String(filter._id) === SETTLE_PAID && filter.status === settlementState.status && settlementState.status === 'SUCCEEDED') {
+      settlementState = { ...settlementState, ...update.$set, activeKey: undefined };
+      return query(settlementState);
+    }
+    return query(null);
+  });
+  mock.method(ExtraHoursSettlement, 'updateOne', (_filter, update) => {
+    if (update?.$set) settlementState = { ...settlementState, ...update.$set };
+    return query({ matchedCount: 1 });
+  });
+  mock.method(StudentSchedule, 'findOne', () => query(scheduleState));
+  mock.method(StudentSchedule, 'updateOne', (_filter, update) => {
+    if (update?.$pull?.courses?.extraHoursRequest) {
+      scheduleState.courses = scheduleState.courses.filter((c) => String(c.extraHoursRequest) !== String(update.$pull.courses.extraHoursRequest));
+    }
+    return query({ matchedCount: 1 });
+  });
+  mock.method(CourseOffering, 'findById', () => query(offeringState));
+  mock.method(ExtraHoursRequest, 'updateOne', (_filter, update) => {
+    if (update?.$set) requestState = { ...requestState, ...update.$set };
+    if (update?.$push?.statusHistory) requestState.statusHistory = [...requestState.statusHistory, update.$push.statusHistory];
+    return query({ matchedCount: 1 });
+  });
+  mock.method(ExtraHoursRequest, 'countDocuments', () => query(0));
+  mock.method(AdvisingRequest, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', () => query([requestState]));
+  mock.method(CourseRecord, 'find', () => query([]));
+  mock.method(Course, 'find', () => query([]));
+  mock.method(CourseOffering, 'find', () => query([]));
+  mock.method(AcademicTerm, 'findById', () => query(termDoc));
+  mock.method(Student, 'updateOne', () => query({ matchedCount: 1 }));
+  mock.method(WalletTransaction, 'findOne', () => query(null));
+  mock.method(Wallet, 'updateOne', () => query({ matchedCount: 1 }));
+  mock.method(Wallet, 'findOneAndUpdate', (_f, update) => {
+    walletBalance += update.$inc.balance;
+    walletCredits += 1;
+    return query({ student: STUDENT_1, balance: walletBalance });
+  });
+  mock.method(WalletTransaction, 'create', async (docs) => [{ _id: id(950), ...docs[0] }]);
+
+  await withServer(async (base) => {
+    // 1st refund succeeds
+    const res1 = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reverse`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Student withdrew extra course before add/drop' }),
+    });
+    assert.equal(res1.status, 200);
+    const body1 = await res1.json();
+    assert.equal(body1.data.reversal.action, 'REFUNDED_TO_WALLET');
+    assert.equal(body1.data.reversal.walletCredited, true);
+    assert.equal(walletBalance, 3500);
+    assert.equal(walletCredits, 1);
+    assert.equal(scheduleState.courses.length, 0);
+    assert.equal(offeringState.enrolledCount, 4);
+    assert.equal(offeringState.scheduleSlots[0].enrolledCount, 2);
+    assert.equal(requestState.settlementStatus, 'Refunded');
+    assert.equal(requestState.statusHistory.at(-1).status, 'Refunded');
+
+    // 2nd refund attempt is blocked (cannot refund twice)
+    const res2 = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reverse`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Duplicate click' }),
+    });
+    assert.equal(res2.status, 409);
+    const body2 = await res2.json();
+    assert.equal(body2.error.code, 'ALREADY_REFUNDED');
+    assert.equal(walletBalance, 3500);
+    assert.equal(walletCredits, 1);
+  });
+});
+
+test('Req 102 (Deferred Cancel): Cancels unpaid deferred charge without crediting wallet and revokes extra hours', async () => {
+  setupAuthMocks();
+  setupSessionMock();
+
+  let settlementState = { ...makeDeferredSettlement(), request: REQ_DEFERRED, student: STUDENT_2, academicTerm: TERM };
+  let requestState = { ...makeDeferredRequest(), student: STUDENT_2, academicTerm: TERM };
+  let walletCalled = false;
+
+  mock.method(ExtraHoursSettlement, 'findById', () => query({
+    ...settlementState,
+    request: settlementState.status === 'CANCELLED' ? { ...requestState, student: student2, academicTerm: termDoc } : REQ_DEFERRED,
+    student: settlementState.status === 'CANCELLED' ? student2 : STUDENT_2,
+    academicTerm: termDoc,
+  }));
+  mock.method(ExtraHoursRequest, 'findById', () => query(requestState));
+  mock.method(ExtraHoursSettlement, 'findOneAndUpdate', (filter, update) => {
+    if (String(filter._id) === SETTLE_DEFERRED && filter.status === 'OUTSTANDING') {
+      settlementState = { ...settlementState, ...update.$set, activeKey: undefined };
+      return query(settlementState);
+    }
+    return query(null);
+  });
+  mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(ExtraHoursRequest, 'updateOne', (_filter, update) => {
+    if (update?.$set) requestState = { ...requestState, ...update.$set };
+    if (update?.$push?.statusHistory) requestState.statusHistory = [...requestState.statusHistory, update.$push.statusHistory];
+    return query({ matchedCount: 1 });
+  });
+  mock.method(ExtraHoursRequest, 'countDocuments', () => query(0));
+  mock.method(Student, 'updateOne', () => query({ matchedCount: 1 }));
+  mock.method(Wallet, 'findOneAndUpdate', () => { walletCalled = true; return query(null); });
+
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_DEFERRED}/reverse`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Student cancelled deferred extra-hours request' }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.reversal.action, 'DEFERRED_CHARGE_CANCELLED');
+    assert.equal(body.data.reversal.walletCredited, false);
+    assert.equal(walletCalled, false);
+    assert.equal(requestState.settlementStatus, 'Cancelled');
+    assert.equal(requestState.statusHistory.at(-1).status, 'Cancelled');
+  });
+});
+
+test('Req 102 (Processed Schedule Guard): Blocks reversal with 409 if student schedule is already Processed', async () => {
+  setupAuthMocks();
+  setupSessionMock();
+
+  const settlementState = { ...makeDeferredSettlement(), request: REQ_DEFERRED, student: STUDENT_2, academicTerm: TERM };
+  const requestState = { ...makeDeferredRequest(), student: STUDENT_2, academicTerm: TERM };
+
+  mock.method(ExtraHoursSettlement, 'findById', () => query(settlementState));
+  mock.method(ExtraHoursRequest, 'findById', () => query(requestState));
+  mock.method(ExtraHoursSettlement, 'findOneAndUpdate', () => query({ ...settlementState, status: 'CANCELLED' }));
+  mock.method(StudentSchedule, 'findOne', () => query({ _id: SCHEDULE_1, status: 'Processed', courses: [] }));
+
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_DEFERRED}/reverse`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'Attempt while processed' }),
+    });
+    assert.equal(res.status, 409);
+    const body = await res.json();
+    assert.equal(body.error.code, 'SCHEDULE_NOT_DRAFT');
+  });
+});

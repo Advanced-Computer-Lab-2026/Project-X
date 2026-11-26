@@ -25,7 +25,7 @@ import planRouter from '../routes/graduationPlanRoutes.js';
 const STUDENT = '000000000000000000000001', ADVISOR = '000000000000000000000002', COORD = '000000000000000000000003', OTHER = '000000000000000000000004', PLAN = '000000000000000000000005', REQUEST = '000000000000000000000006';
 const STAMP = new Date('2026-11-13T12:00:00Z');
 const query = value => { const q = { select: () => q, populate: () => q, sort: () => q, session: () => q, lean: async () => value, then: (r, j) => Promise.resolve(value).then(r, j) }; return q; };
-const draft = () => ({ _id: PLAN, student: STUDENT, createdBy: ADVISOR, status: 'Draft', academicYear: '2035-2036', assignments: [{ courseCode: 'B', term: 'Spring' }], updatedAt: STAMP, __v: 0 });
+const draft = () => ({ _id: PLAN, student: STUDENT, createdBy: ADVISOR, status: 'Draft', academicYear: '2035-2036', assignments: [{ courseCode: 'B', term: 'Summer' }], updatedAt: STAMP, __v: 0 });
 const request = () => ({ _id: REQUEST, student: STUDENT, requestedBy: ADVISOR, graduationPlan: PLAN, courseCode: 'A', courseName: 'A course', academicYear: '2035-2036', reason: 'Required prerequisite is offered too late.', status: 'Pending', updatedAt: STAMP });
 const eligible = async () => ({ eligible: true, status: 'ELIGIBLE', course: { courseCode: 'A' } });
 const decision = overrides => ({ requestId: REQUEST, coordinatorId: COORD, decision: 'Approved', responseNote: 'Approved after reviewing repeat options.', ...overrides });
@@ -173,7 +173,7 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
   const records = [{ student: STUDENT, courseCode: 'A', status: 'failed', academicYear: '2034-2035', term: 'Winter', grade: 'F' }];
   const catalogue = [
     { code: 'A', name: 'A course', creditHours: 4, offeringSeason: 'Winter', prerequisites: ['B'], major: 'CS' },
-    { code: 'B', name: 'B course', creditHours: 4, offeringSeason: 'Spring', prerequisites: [], major: 'CS' },
+    { code: 'B', name: 'B course', creditHours: 4, offeringSeason: 'Summer', prerequisites: [], major: 'CS' },
   ];
   const calendar = [
     { _id: 'winter', name: 'Winter 2035', termStart: '2035-09-01', termEnd: '2036-01-31' },
@@ -267,7 +267,7 @@ test('Coordinator HTTP review and approval/rejection satisfy the graduation-plan
     assert.deepEqual(notifications.map(item => item.value.sourceEventId), ['000000000000000000000001', '000000000000000000000002']);
     // After the curriculum is legitimately updated, a valid repeat placement
     // can submit without an exit-exam exception, satisfying the Excel comment.
-    catalogue[0].offeringSeason = 'Summer'; plan.assignments.push({ courseCode: 'A', term: 'Summer' });
+    catalogue[1].offeringSeason = 'Spring'; plan.assignments[0].term = 'Spring'; plan.assignments.push({ courseCode: 'A', term: 'Summer' });
     assert.equal((await submit()).status, 200); assert.equal(plan.submissionValidation.exitExam, undefined);
     failStorage = true; const failure = await send(path);
     assert.equal(failure.status, 500); assert.ok(!(await failure.text()).includes('private storage diagnostics'));

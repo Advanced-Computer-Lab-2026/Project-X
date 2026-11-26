@@ -10,6 +10,7 @@ import { getExtraHoursDisplayStatus, historyEntry } from '../services/extraHours
 import { inTransaction } from '../services/advisingSlots.js';
 import { notifyExtraHoursDecision } from '../services/extraHoursNotifications.js';
 import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
+import { canWithdrawExtraHours, pendingExtraHoursFilter, withdrawExtraHours } from '../services/extraHoursWithdrawal.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -182,7 +183,7 @@ export async function createExtraHoursRequest(req, res, next) {
       const existingPending = await ExtraHoursRequest.findOne({
         student: student._id,
         academicTerm: term._id,
-        coordinatorDecision: 'Pending',
+        ...pendingExtraHoursFilter(),
       }).session(session);
       if (existingPending) return { conflict: true };
       const [extraRequest] = await ExtraHoursRequest.create([{
@@ -239,8 +240,10 @@ export async function getExtraHoursRequests(req, res, next) {
     const query = {};
 
     if (termId && objectId(termId)) query.academicTerm = termId;
-    if (decision && ['Pending', 'Approved', 'Rejected'].includes(decision)) {
+    if (decision === 'Withdrawn') query.withdrawnAt = { $ne: null };
+    else if (decision && ['Pending', 'Approved', 'Rejected'].includes(decision)) {
       query.coordinatorDecision = decision;
+      query.withdrawnAt = null;
     }
     if (settlementOption && settlementOption !== 'All') {
       query.settlementOption = settlementOption;
@@ -286,7 +289,8 @@ export async function getExtraHoursRequests(req, res, next) {
     return res.status(200).json({
       success: true,
       data: {
-        requests,
+        requests: requests.map(request => ({ ...request, displayStatus: getExtraHoursDisplayStatus(request).displayStatus,
+          canWithdraw: req.user?.role === 'ADVISOR' && String(request.advisor?._id || request.advisor) === String(req.user.id) && canWithdrawExtraHours(request) })),
         count: requests.length,
       },
     });
@@ -318,7 +322,8 @@ export async function getExtraHoursRequestById(req, res, next) {
       return fail(res, 403, 'FORBIDDEN', 'You can only view extra-hours requests for your assigned students.', 'Open requests for your students.');
     }
 
-    return res.status(200).json({ success: true, data: request });
+    return res.status(200).json({ success: true, data: { ...request, displayStatus: getExtraHoursDisplayStatus(request).displayStatus,
+      canWithdraw: req.user?.role === 'ADVISOR' && canWithdrawExtraHours(request) } });
   } catch (error) {
     next(error);
   }
@@ -349,7 +354,9 @@ export async function decideExtraHoursRequest(req, res, next) {
     const result = await inTransaction(async (session) => {
       const request = await ExtraHoursRequest.findById(requestId).session(session);
       if (!request) return { failure: 'NOT_FOUND' };
-      if (request.coordinatorDecision !== 'Pending') return { failure: 'ALREADY_DECIDED', decision: request.coordinatorDecision };
+      if (!canWithdrawExtraHours(request)) {
+        return { failure: 'ALREADY_DECIDED', decision: request.withdrawnAt ? 'withdrawn' : request.coordinatorDecision };
+      }
 
       request.coordinatorDecision = decision;
       request.responseNote = responseNote ? String(responseNote).trim() : '';
@@ -393,7 +400,7 @@ export async function decideExtraHoursRequest(req, res, next) {
         res,
         409,
         'ALREADY_DECIDED',
-        `This request has already been ${result.decision.toLowerCase()}.`,
+        'This request has already been withdrawn, decided, or opened for settlement.',
         'Decisions can only be made on Pending requests.'
       );
     }
@@ -415,6 +422,19 @@ export async function decideExtraHoursRequest(req, res, next) {
       return fail(res, error.status, 'EXTRA_HOURS_RULE_ERROR', error.message, error.hint);
     }
     next(error);
+  }
+}
+
+// FR96: only the submitting Advisor can withdraw an undecided request.
+export async function withdrawExtraHoursRequest(req, res) {
+  if (!objectId(req.params.requestId)) return fail(res, 400, 'INVALID_REQUEST_ID', 'Invalid request ID.', 'Select a request from your extra-hours list.');
+  try {
+    const result = await withdrawExtraHours({ requestId: req.params.requestId, advisorId: req.auth.id });
+    if (result.status) return fail(res, result.status, result.code, result.message, result.hint);
+    return res.json({ success: true, data: { _id: result.request._id, withdrawnAt: result.request.withdrawnAt,
+      withdrawnBy: result.request.withdrawnBy, displayStatus: 'Withdrawn', canWithdraw: false }, message: 'Extra-hours request withdrawn.' });
+  } catch {
+    return fail(res, 500, 'WITHDRAWAL_FAILED', 'The request could not be withdrawn.', 'Reload the request to check its current status, then retry if it is still Pending.');
   }
 }
 
