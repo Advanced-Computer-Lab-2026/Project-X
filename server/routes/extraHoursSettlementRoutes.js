@@ -7,7 +7,8 @@ import {
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
   getMyHistory, getStaffRequestHistory, paymobCallback,
   getFinancialRecords, getFinancialRecordsExport, getFinancialRecordDetails, postReverseFinancialRecord,
-  postRequestFinancialReversal, postRejectFinancialReversal,ntController.js';
+  postRequestFinancialReversal, postRejectFinancialReversal,
+} from '../controllers/extraHoursSettlementController.js';
 
 // Extra-hours settlement (Reqs 90-95) & financial records (Reqs 98-102). Mounted in server.js at /api/advising-students
 // BEFORE advisingStudentRoutes, because that router applies a staff-only guard to every path it sees first. Only per-route
