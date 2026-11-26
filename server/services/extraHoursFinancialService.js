@@ -1,0 +1,339 @@
+// Reqs 98-102: Coordinator / Administrator extra-hours financial records, search, filter, details,
+// and atomic refund (paid -> wallet credit) or deferred-charge cancellation (unpaid deferred -> no wallet credit).
+import mongoose from 'mongoose';
+import ExtraHoursSettlement from '../models/ExtraHoursSettlement.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import Student from '../models/Student.js';
+import { postWalletTransaction } from './walletLedger.js';
+import { inTransaction } from './advisingSlots.js';
+import { revokeExtraHours } from './extraHoursActivation.js';
+import { buildStatusEvents, getExtraHoursDisplayStatus } from './extraHoursStatus.js';
+import { SettlementError } from './extraHoursErrors.js';
+import { CURRENCY, egpToWalletUnits } from './extraHoursSettlement.js';
+
+export const WALLET_REFUND_SOURCE_TYPE = 'EXTRA_HOURS_REFUND';
+export const walletRefundEventId = (requestId) => `extra-hours:${requestId}:refund`;
+
+const METHOD_LABELS = Object.freeze({
+  WALLET: 'Wallet',
+  GATEWAY: 'Card Gateway',
+  NEXT_INSTALLMENT: 'Next Installment',
+});
+
+const METHOD_ALIASES = Object.freeze({
+  WALLET: 'WALLET',
+  GATEWAY: 'GATEWAY',
+  'CARD GATEWAY': 'GATEWAY',
+  'IMMEDIATE PAYMENT': 'GATEWAY',
+  NEXT_INSTALLMENT: 'NEXT_INSTALLMENT',
+  'NEXT INSTALLMENT': 'NEXT_INSTALLMENT',
+});
+
+const VALID_STATUSES = ['PENDING', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'OUTSTANDING', 'REFUNDED'];
+
+const isId = (value) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) && mongoose.isValidObjectId(value);
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const err = (status, code, message, hint) => new SettlementError(status, code, message, hint);
+
+export function assertSettlementId(settlementId) {
+  if (!isId(settlementId)) {
+    throw err(400, 'INVALID_SETTLEMENT_ID', 'The financial record ID is not valid.', 'Select a record from the financial records list.');
+  }
+}
+
+function normalizeMethodFilter(raw) {
+  if (!raw || raw === 'All') return null;
+  const normalized = METHOD_ALIASES[String(raw).trim().toUpperCase()];
+  if (!normalized) {
+    throw err(400, 'INVALID_SETTLEMENT_OPTION', `Unsupported settlement option filter "${raw}".`, 'Use WALLET, GATEWAY, or NEXT_INSTALLMENT.');
+  }
+  return normalized;
+}
+
+function normalizeStatusFilter(raw) {
+  if (!raw || raw === 'All') return null;
+  const normalized = String(raw).trim().toUpperCase();
+  if (!VALID_STATUSES.includes(normalized)) {
+    throw err(400, 'INVALID_STATUS_FILTER', `Unsupported status filter "${raw}".`, `Use one of: ${VALID_STATUSES.join(', ')}.`);
+  }
+  return normalized;
+}
+
+function parseDateBound(raw, endOfDay = false) {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw err(400, 'INVALID_DATE_FILTER', `Invalid date filter "${raw}".`, 'Use YYYY-MM-DD format.');
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    if (endOfDay) parsed.setUTCHours(23, 59, 59, 999);
+    else parsed.setUTCHours(0, 0, 0, 0);
+  }
+  return parsed;
+}
+
+function relevantDateOf(settlement) {
+  return settlement.paidAt || settlement.confirmedAt || settlement.createdAt || null;
+}
+
+export function formatFinancialRecord(doc) {
+  const reqDoc = doc.request && typeof doc.request === 'object' ? doc.request : null;
+  const studentDoc = doc.student && typeof doc.student === 'object' ? doc.student : null;
+  const termDoc = doc.academicTerm && typeof doc.academicTerm === 'object' ? doc.academicTerm : null;
+  const reversedByDoc = doc.reversedBy && typeof doc.reversedBy === 'object' ? doc.reversedBy : null;
+
+  const displayStatus = reqDoc ? getExtraHoursDisplayStatus(reqDoc) : null;
+  const transactionOrDeferredRef =
+    doc.method === 'NEXT_INSTALLMENT'
+      ? doc.reference
+      : doc.gatewayTransactionId || doc.walletTransactionId || doc.reference;
+
+  return {
+    id: String(doc._id),
+    reference: doc.reference,
+    transactionOrDeferredRef,
+    attempt: doc.attempt,
+    method: doc.method,
+    settlementOption: METHOD_LABELS[doc.method] || doc.method,
+    status: doc.status,
+    amount: doc.amount,
+    currency: CURRENCY,
+    relevantDate: relevantDateOf(doc),
+    paidAt: doc.paidAt ?? null,
+    confirmedAt: doc.confirmedAt ?? null,
+    createdAt: doc.createdAt ?? null,
+    walletTransactionId: doc.walletTransactionId ?? null,
+    gatewayTransactionId: doc.gatewayTransactionId ?? null,
+    installmentLabel: doc.installmentLabel ?? null,
+    installmentDeadline: doc.installmentDeadline ?? null,
+    failureReason: doc.failureReason ?? null,
+    anomaly: doc.anomaly ?? null,
+    reversible: doc.status === 'SUCCEEDED' || doc.status === 'OUTSTANDING',
+    reversedAt: doc.reversedAt ?? null,
+    reversedBy: reversedByDoc
+      ? { id: String(reversedByDoc._id), fullName: reversedByDoc.fullName, email: reversedByDoc.email }
+      : null,
+    reversalReason: doc.reversalReason || '',
+    refundWalletTransactionId: doc.refundWalletTransactionId ?? null,
+    student: studentDoc
+      ? {
+          id: String(studentDoc._id),
+          studentId: studentDoc.studentId,
+          fullName: studentDoc.fullName,
+          email: studentDoc.email,
+          major: studentDoc.major,
+          semester: studentDoc.semester,
+        }
+      : { id: String(doc.student) },
+    term: termDoc ? { id: String(termDoc._id), name: termDoc.name } : null,
+    request: reqDoc
+      ? {
+          id: String(reqDoc._id),
+          requestedHours: reqDoc.requestedHours,
+          standardAllowance: reqDoc.standardAllowance,
+          totalHours: reqDoc.totalHours,
+          totalCost: reqDoc.totalCost,
+          coordinatorDecision: reqDoc.coordinatorDecision,
+          settlementStatus: reqDoc.settlementStatus,
+          settlementOption: reqDoc.settlementOption,
+          displayStatus: displayStatus?.displayStatus ?? reqDoc.settlementStatus,
+          courses: reqDoc.courses || [],
+          itemizedCost: reqDoc.itemizedCost || [],
+          reason: reqDoc.reason || '',
+          responseNote: reqDoc.responseNote || '',
+        }
+      : { id: String(doc.request) },
+  };
+}
+
+// Reqs 98, 99, 100: list, search & filter extra-hours financial records
+export async function listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status } = {}) {
+  const query = {};
+  const methodFilter = normalizeMethodFilter(method ?? settlementOption);
+  const statusFilter = normalizeStatusFilter(status);
+  const fromDate = parseDateBound(dateFrom, false);
+  const toDate = parseDateBound(dateTo, true);
+
+  if (methodFilter) query.method = methodFilter;
+  if (statusFilter) query.status = statusFilter;
+
+  const searchTerm = String(q ?? search ?? '').trim();
+  if (searchTerm) {
+    const rx = new RegExp(escapeRegex(searchTerm), 'i');
+    const matchingStudents = await Student.find({
+      type: 'Advising',
+      $or: [{ studentId: rx }, { fullName: rx }, { email: rx }],
+    }).select('_id').lean();
+    const studentIds = matchingStudents.map((s) => s._id);
+
+    const orClauses = [
+      { reference: rx },
+      { walletTransactionId: rx },
+      { gatewayTransactionId: rx },
+    ];
+    if (studentIds.length > 0) orClauses.push({ student: { $in: studentIds } });
+    if (isId(searchTerm)) orClauses.push({ request: searchTerm }, { _id: searchTerm });
+
+    query.$or = orClauses;
+  }
+
+  const docs = await ExtraHoursSettlement.find(query)
+    .populate('student', 'studentId fullName email major semester')
+    .populate('academicTerm', 'name')
+    .populate('reversedBy', 'fullName email')
+    .populate('request', 'requestedHours standardAllowance totalHours totalCost coordinatorDecision settlementStatus settlementOption courses itemizedCost reason responseNote createdAt decidedAt settledAt statusHistory advisor coordinator')
+    .sort({ createdAt: -1 })
+    .lean();
+
+  let records = docs.map(formatFinancialRecord);
+
+  if (fromDate || toDate) {
+    records = records.filter((rec) => {
+      const dt = rec.relevantDate ? new Date(rec.relevantDate) : null;
+      if (!dt || Number.isNaN(dt.getTime())) return false;
+      if (fromDate && dt < fromDate) return false;
+      if (toDate && dt > toDate) return false;
+      return true;
+    });
+  }
+
+  const summary = records.reduce(
+    (acc, rec) => {
+      acc.totalCount += 1;
+      if (rec.status === 'SUCCEEDED') {
+        acc.paidCount += 1;
+        acc.paidAmount += rec.amount || 0;
+      } else if (rec.status === 'OUTSTANDING') {
+        acc.deferredCount += 1;
+        acc.deferredAmount += rec.amount || 0;
+      } else if (rec.status === 'REFUNDED' || rec.status === 'CANCELLED') {
+        acc.reversedCount += 1;
+        acc.reversedAmount += rec.amount || 0;
+      }
+      return acc;
+    },
+    { totalCount: 0, paidCount: 0, paidAmount: 0, deferredCount: 0, deferredAmount: 0, reversedCount: 0, reversedAmount: 0 },
+  );
+
+  return { records, count: records.length, summary };
+}
+
+// Req 101: view single extra-hours financial record details + status timeline
+export async function getFinancialRecordById(settlementId) {
+  assertSettlementId(settlementId);
+  const doc = await ExtraHoursSettlement.findById(settlementId)
+    .populate('student', 'studentId fullName email major semester')
+    .populate('academicTerm', 'name')
+    .populate('reversedBy', 'fullName email')
+    .populate('request')
+    .lean();
+
+  if (!doc) {
+    throw err(404, 'FINANCIAL_RECORD_NOT_FOUND', 'Extra-hours financial record not found.', 'Refresh the financial records list and try again.');
+  }
+
+  const record = formatFinancialRecord(doc);
+  const history = doc.request ? buildStatusEvents(doc.request) : [];
+  return { record, history };
+}
+
+// Req 102: refund a paid charge to the student's wallet OR cancel an unpaid deferred charge
+// without crediting the wallet. In both cases, revoke extra hours, pull schedule additions, and retain history.
+export async function reverseFinancialRecord(settlementId, { actor = {}, reason = '', now = new Date() } = {}) {
+  assertSettlementId(settlementId);
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) {
+    throw err(400, 'REVERSAL_REASON_REQUIRED', 'A reversal reason is required.', 'Explain why this charge is being refunded or cancelled.');
+  }
+  if (cleanReason.length > 500) {
+    throw err(400, 'REVERSAL_REASON_TOO_LONG', 'The reversal reason must be 500 characters or fewer.', 'Shorten the reason note and try again.');
+  }
+
+  const txResult = await inTransaction(async (session) => {
+    const existing = await ExtraHoursSettlement.findById(settlementId).session(session).lean();
+    if (!existing) {
+      throw err(404, 'FINANCIAL_RECORD_NOT_FOUND', 'Extra-hours financial record not found.', 'Refresh the list and try again.');
+    }
+    if (existing.status === 'REFUNDED') {
+      throw err(409, 'ALREADY_REFUNDED', 'This paid extra-hours charge has already been refunded.', 'A paid charge cannot be refunded twice.');
+    }
+    if (existing.status === 'CANCELLED') {
+      throw err(409, 'ALREADY_CANCELLED', 'This deferred extra-hours charge has already been cancelled.', 'It has already been removed from the next installment.');
+    }
+    if (!['SUCCEEDED', 'OUTSTANDING'].includes(existing.status)) {
+      throw err(409, 'NOT_REVERSIBLE', `Records with status "${existing.status}" cannot be refunded or cancelled.`, 'Only paid (SUCCEEDED) or deferred (OUTSTANDING) records can be reversed.');
+    }
+
+    const request = await ExtraHoursRequest.findById(existing.request).session(session).lean();
+    if (!request) {
+      throw err(404, 'REQUEST_NOT_FOUND', 'The linked extra-hours request no longer exists.', 'Contact support.');
+    }
+
+    const isPaid = existing.status === 'SUCCEEDED';
+    const nextSettlementStatus = isPaid ? 'REFUNDED' : 'CANCELLED';
+    const nextRequestSettlementStatus = isPaid ? 'Refunded' : 'Cancelled';
+
+    // Atomically claim the active record so concurrent requests cannot refund/cancel twice.
+    const claimed = await ExtraHoursSettlement.findOneAndUpdate(
+      { _id: existing._id, status: existing.status },
+      {
+        $set: {
+          status: nextSettlementStatus,
+          reversedAt: now,
+          reversedBy: actor.id || null,
+          reversalReason: cleanReason,
+        },
+        $unset: { activeKey: '' },
+      },
+      { new: true, session },
+    ).lean();
+
+    if (!claimed) {
+      throw err(409, isPaid ? 'ALREADY_REFUNDED' : 'ALREADY_CANCELLED', 'This financial record was already reversed.', 'Refresh the record to view its updated status.');
+    }
+
+    // Revoke extra hours, pull schedule courses, release offering/slot seats, and append status history.
+    const revocation = await revokeExtraHours(request, {
+      session,
+      settlementStatus: nextRequestSettlementStatus,
+      now,
+      actor,
+      note: isPaid
+        ? `Refunded ${CURRENCY} ${existing.amount} to wallet (${existing.reference}): ${cleanReason}`
+        : `Cancelled deferred charge (${existing.reference}): ${cleanReason}`,
+    });
+
+    // Paid charges are refunded to the student's wallet; unpaid deferred charges do NOT credit the wallet.
+    let walletResult = null;
+    if (isPaid && existing.amount > 0) {
+      walletResult = await postWalletTransaction({
+        studentId: String(existing.student),
+        direction: 'CREDIT',
+        amount: egpToWalletUnits(existing.amount),
+        sourceType: WALLET_REFUND_SOURCE_TYPE,
+        sourceReference: existing.reference,
+        sourceEventId: walletRefundEventId(existing.request),
+        occurredAt: now,
+      });
+
+      await ExtraHoursSettlement.updateOne(
+        { _id: existing._id },
+        { $set: { refundWalletTransactionId: String(walletResult.transaction?._id ?? '') } },
+        { session },
+      );
+    }
+
+    return {
+      action: isPaid ? 'REFUNDED_TO_WALLET' : 'DEFERRED_CHARGE_CANCELLED',
+      walletCredited: Boolean(walletResult),
+      walletBalance: walletResult ? walletResult.balance : null,
+      refundWalletTransactionId: walletResult ? String(walletResult.transaction?._id ?? '') : null,
+      removedCourses: revocation.removedCourses,
+      workflow: revocation.workflow,
+    };
+  });
+
+  const details = await getFinancialRecordById(settlementId);
+  return { ...details, reversal: txResult };
+}

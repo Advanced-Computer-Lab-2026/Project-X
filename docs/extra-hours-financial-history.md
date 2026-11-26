@@ -25,6 +25,12 @@ installment/failure details where available. Request history opens the existing
 student-owned history view. Internal gateway/session IDs and activation keys are
 not returned. Reading the page never changes payments, charges, wallets or schedules.
 
+The merged FR98–102 staff financial-records routes remain separate from this
+student endpoint. Refunds and deferred cancellations use the same settlement
+documents, so FR97 reads their current status and recorded reversal date. Advising
+workspaces retain both Submitted graduation plans (Advisor/Coordinator) and
+Financial records (Coordinator/Administrator), with wrapping tabs.
+
 ## Manual verification
 
 1. As an advising student, open Academic history → Extra-hours financial history.
@@ -52,3 +58,6 @@ node --test test/extraHoursFinancialHistory.test.js test/extraHoursRequests.test
 Tests use fixtures, not live Atlas data. They cover ownership, role restrictions,
 pagination, empty history, financial statuses, safe errors, response field allowlisting,
 read-only access and FR96 regression behavior.
+
+From the repository root, `node --test testing/advising-workspaces.ssr.test.mjs`
+checks the merged React workspace tabs and their role boundaries without live data.

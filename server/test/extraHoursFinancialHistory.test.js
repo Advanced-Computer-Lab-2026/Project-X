@@ -59,6 +59,15 @@ test('FR97 empty history is valid and malformed pagination never queries storage
   }
 });
 
+test('FR97 reflects FR102 refunds and deferred cancellations using the reversal date', async () => {
+  const deps = fixture([row(1, { status: 'REFUNDED', reversedAt: '2026-11-20', updatedAt: '2026-11-22', refundWalletTransactionId: 'PRIVATE_REFUND' }),
+    row(2, { method: 'NEXT_INSTALLMENT', status: 'CANCELLED', paidAt: null, reversedAt: '2026-11-21', installmentLabel: 'Winter installment 2' })]);
+  const result = await getStudentFinancialHistory(STUDENT, undefined, deps);
+  assert.equal(result.records[0].statusLabel, 'Refunded'); assert.equal(result.records[0].date, '2026-11-20');
+  assert.equal(result.records[1].statusLabel, 'Cancelled'); assert.equal(result.records[1].date, '2026-11-21');
+  assert.equal(result.records[1].settlementOption, 'Next Installment'); assert.ok(!JSON.stringify(result).includes('PRIVATE'));
+});
+
 test('FR97 HTTP enforces role and self-only identity, returns safe errors and never permits writes', async () => {
   const oldSecret = process.env.JWT_SECRET, oldExpiry = process.env.JWT_EXPIRES_IN;
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';

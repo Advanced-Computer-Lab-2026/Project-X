@@ -5,12 +5,14 @@ import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import StaffSlotChangeRequests from './SlotChangeRequests.jsx';
 import { StaffAdvisingRequests } from './AdvisingRequests.jsx';
 import ExtraHoursRequests from './ExtraHoursRequests.jsx';
+import ExtraHoursFinancialRecords from './ExtraHoursFinancialRecords.jsx';
 import { getAdvisingStudentFilters, getAdvisingStudents } from './api.js';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { getAcademicTerms } from '../api.js';
 import { readTargetAcademicTermId, saveTargetAcademicTermId } from '../academicTermSelection.js';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
+import './advising-workspaces.css';
 
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
@@ -94,7 +96,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   if (selectedId) return <AdvisingDetails studentId={selectedId} initialTermId={termId} onBack={() => setSelectedId(null)}/>;
 
   return (
-    <section className="directory-section" aria-labelledby="advising-title">
+    <section className="directory-section advising-workspaces" aria-labelledby="advising-title">
       <div className="section-heading">
         <div>
           <div className="eyebrow" aria-hidden="true">&nbsp;</div>
@@ -102,12 +104,17 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
           <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
         </div>
         <div className="heading-actions">
-          {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
-            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'graduation-plans'} className={`subtle-button${activeWorkspaceTab === 'graduation-plans' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('graduation-plans')}>Submitted graduation plans</button>
+          {['ADVISOR', 'COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
             <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'students'} className={`subtle-button${activeWorkspaceTab === 'students' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('students')}>Students</button>
-            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
-            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
-            <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
+            {['ADVISOR', 'COORDINATOR'].includes(user?.role) && <>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'graduation-plans'} className={`subtle-button${activeWorkspaceTab === 'graduation-plans' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('graduation-plans')}>Submitted graduation plans</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'slots'} className={`subtle-button${activeWorkspaceTab === 'slots' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('slots')}>Slot-change requests</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'requests'} className={`subtle-button${activeWorkspaceTab === 'requests' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('requests')}>Exception requests</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
+            </>}
+            {['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'financial-records'} className={`subtle-button${activeWorkspaceTab === 'financial-records' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('financial-records')}>Financial records</button>
+            )}
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
         </div>
@@ -124,6 +131,9 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
       )}
       {activeWorkspaceTab === 'graduation-plans' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
         <SubmittedGraduationPlans onBack={() => setActiveWorkspaceTab('students')}/>
+        )}
+      {activeWorkspaceTab === 'financial-records' && ['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
+        <ExtraHoursFinancialRecords onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'students' && <>
 
