@@ -2,7 +2,6 @@ import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Plus,
   RefreshCw,
   X,
   Check,
@@ -10,71 +9,76 @@ import {
   Search,
   AlertCircle,
   ShieldCheck,
+  Info,
+  Clock3,
 } from 'lucide-react';
 import {
-  getMyAdvisingRequests,
-  createMyAdvisingRequest,
-  withdrawMyAdvisingRequest,
+  createMandatoryRemovalRequest,
   getAdvisingRequestsStaff,
+  getAdvisingRequestByIdStaff,
   decideAdvisingRequestStaff,
-  getMandatoryCandidates,
   getAdvisingStudentFilters,
   getMyExtraHoursRequests,
+  requestExtraHoursReversal,
 } from './api.js';
-import { dateLabel } from './format.js';
+import { dateLabel, timeLabel } from './format.js';
 import { ExtraHoursSettlementModal, ExtraHoursReceiptModal } from './ExtraHoursSettlement.jsx';
 import { ExtraHoursHistoryModal, DisplayStatusPill } from './ExtraHoursHistory.jsx';
 import { useAuth } from '../hooks/useAuth.js';
 import './slotChangeRequests.css';
 import './advisingRequests.css';
 
-const REQUEST_TYPES = [
-  'Mandatory Course Removal',
-  'Extra Hours',
-  'Exit Exam',
-  'Graduation Plan',
+export const MANDATORY_REMOVAL_REASON_CATEGORIES = [
+  {
+    value: 'Incorrect Mandatory Designation (First Makeup Eligibility)',
+    label: 'Incorrect mandatory designation · First makeup eligibility',
+    hint: 'Students always receive a first makeup attempt when eligible.',
+  },
+  {
+    value: 'Incorrect Mandatory Designation (Second Makeup Eligibility)',
+    label: 'Incorrect mandatory designation · Second makeup eligibility',
+    hint: 'A second makeup is available only when the student has 1 or 2 failed courses.',
+  },
+  {
+    value: 'Deferral (Completed > 157 Credit Hours)',
+    label: 'Deferral · Completed more than 157 credit hours',
+    hint: 'Applicable when deferring a mandatory course after completing over 157 hours.',
+  },
+  {
+    value: 'Deferral (Restricted CS/Math/Physics Course Pair)',
+    label: 'Deferral · Restricted CS, Math, or Physics course pair',
+    hint: 'Applicable when two restricted CS, Math, or Physics courses fall in the same term.',
+  },
+  {
+    value: 'Other Academic Justification',
+    label: 'Other valid academic justification',
+    hint: 'Provide a clear academic explanation for Coordinator review.',
+  },
 ];
 
-// ---------------------------------------------------------------- Student View
+// ---------------------------------------------------------------- Student View (Extra Hours Settlement & History)
 
-export function StudentAdvisingRequests({ termId, schedule }) {
-  const [requests, setRequests] = useState([]);
+export function StudentAdvisingRequests({ termId }) {
   const [extraHoursRequests, setExtraHoursRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [mandatoryCourses, setMandatoryCourses] = useState([]);
-  const [activeModal, setActiveModal] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [withdrawingId, setWithdrawingId] = useState(null);
-  // Req 90-95: which extra-hours dialog is open (settle / receipt / history).
   const [settleRequest, setSettleRequest] = useState(null);
   const [receiptId, setReceiptId] = useState(null);
   const [historyId, setHistoryId] = useState(null);
-
-  // Form states
-  const [selectedCourse, setSelectedCourse] = useState('');
-  const [customCourse, setCustomCourse] = useState('');
-  const [extraHours, setExtraHours] = useState(3);
-  const [gradTerm, setGradTerm] = useState('');
-  const [planTerms, setPlanTerms] = useState([
-    { termName: 'Next Term', courses: [{ courseCode: '', creditHours: 3 }] },
-  ]);
-  const [reason, setReason] = useState('');
-  const [formError, setFormError] = useState('');
+  const [reversalTarget, setReversalTarget] = useState(null);
+  const [reversalReason, setReversalReason] = useState('');
+  const [reversalSubmitting, setReversalSubmitting] = useState(false);
+  const [reversalError, setReversalError] = useState('');
 
   const loadRequests = useCallback(async (signal) => {
     if (!termId) return;
     try {
       setLoading(true);
       setError('');
-      const [res, extraRes] = await Promise.all([
-        getMyAdvisingRequests({ termId }, signal),
-        getMyExtraHoursRequests({ termId }, signal).catch(() => []),
-      ]);
-      setRequests(res || []);
+      const extraRes = await getMyExtraHoursRequests({ termId }, signal);
       setExtraHoursRequests(Array.isArray(extraRes) ? extraRes : (extraRes?.data || []));
     } catch (err) {
-      if (err.name !== 'AbortError') setError(err.message || 'Failed to load requests.');
+      if (err.name !== 'AbortError') setError(err.message || 'Failed to load extra-hours requests.');
     } finally {
       setLoading(false);
     }
@@ -86,137 +90,30 @@ export function StudentAdvisingRequests({ termId, schedule }) {
     return () => controller.abort();
   }, [loadRequests]);
 
-  // Load mandatory courses to populate the course removal dropdown
-  useEffect(() => {
-    let current = true;
-    getMandatoryCandidates('me')
-      .then((data) => {
-        const list = data?.candidates || data?.mandatory || [];
-        if (current && list.length > 0) {
-          setMandatoryCourses(list);
-          setSelectedCourse(list[0].courseCode);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, []);
-
-  const handleOpenModal = (type) => {
-    setActiveModal(type);
-    setReason('');
-    setFormError('');
-    setCustomCourse('');
-    setExtraHours(3);
-    if (type === 'Mandatory Course Removal' && mandatoryCourses.length > 0) {
-      setSelectedCourse(mandatoryCourses[0].courseCode);
-    }
-  };
-
-  const handleCloseModal = () => {
-    setActiveModal(null);
-    setFormError('');
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!reason.trim()) {
-      setFormError('Please provide a reason or justification for this request.');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      setFormError('');
-
-      const payload = {
-        academicTermId: termId,
-        requestType: activeModal,
-        reason: reason.trim(),
-      };
-
-      if (activeModal === 'Mandatory Course Removal') {
-        const code = selectedCourse || customCourse.trim();
-        if (!code) {
-          setFormError('Please select or specify the mandatory course.');
-          setSubmitting(false);
-          return;
-        }
-        payload.courseCode = code.toUpperCase();
-      } else if (activeModal === 'Extra Hours') {
-        payload.requestedHours = Number(extraHours);
-      } else if (activeModal === 'Exit Exam') {
-        if (!customCourse.trim()) {
-          setFormError('Please enter the course code for the exit exam.');
-          setSubmitting(false);
-          return;
-        }
-        payload.courseCode = customCourse.trim().toUpperCase();
-      } else if (activeModal === 'Graduation Plan') {
-        payload.graduationPlan = {
-          expectedGraduationTerm: gradTerm.trim() || 'Next Academic Year',
-          termsPlan: planTerms.filter((t) => t.courses?.some((c) => c.courseCode.trim())),
-        };
-      }
-
-      await createMyAdvisingRequest(payload);
-      handleCloseModal();
-      loadRequests();
-    } catch (err) {
-      setFormError(err.message || 'Failed to submit request.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleWithdraw = async (requestId) => {
-    if (!window.confirm('Are you sure you want to withdraw this request?')) return;
-    try {
-      setWithdrawingId(requestId);
-      await withdrawMyAdvisingRequest(requestId);
-      loadRequests();
-    } catch (err) {
-      alert(err.message || 'Failed to withdraw request.');
-    } finally {
-      setWithdrawingId(null);
-    }
-  };
-
-  const handleAddPlanTerm = () => {
-    setPlanTerms([
-      ...planTerms,
-      { termName: `Term ${planTerms.length + 1}`, courses: [{ courseCode: '', creditHours: 3 }] },
-    ]);
-  };
-
-  const handleAddCourseToTerm = (termIdx) => {
-    const updated = [...planTerms];
-    updated[termIdx].courses.push({ courseCode: '', creditHours: 3 });
-    setPlanTerms(updated);
-  };
+  if (!loading && !error && extraHoursRequests.length === 0) {
+    return null;
+  }
 
   return (
-    <div className="directory-panel schedule-block advising-requests-card print-hide" aria-label="Advising exception requests">
+    <div className="directory-panel schedule-block advising-requests-card print-hide" aria-label="Extra credit hours requests">
       <div className="section-heading" style={{ marginBottom: '14px' }}>
         <div>
-          <div className="eyebrow">EXCEPTIONS & REQUESTS</div>
-          <h3>Advising Exception Requests</h3>
+          <div className="eyebrow">ACADEMIC ADVISING · EXTRA HOURS</div>
+          <h3>Extra credit hours requests</h3>
+          <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
+            Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
+          </p>
         </div>
         <button
           type="button"
           className="subtle-button"
           onClick={() => loadRequests()}
           disabled={loading}
-          title="Refresh requests"
+          title="Refresh extra-hours requests"
         >
           <RefreshCw size={13} className={loading ? 'spin' : ''} /> Refresh
         </button>
       </div>
-
-      <p className="schedule-help" style={{ marginBottom: '14px' }}>
-        Submit requests for <strong>Mandatory Course Removal</strong>, <strong>Extra Credit Hours</strong>, <strong>Exit Exams</strong>, or a <strong>Graduation Plan</strong>. Your advisor will review your submission.
-      </p>
 
       {error && (
         <p className="api-error" role="alert" style={{ marginBottom: '12px' }}>
@@ -224,202 +121,186 @@ export function StudentAdvisingRequests({ termId, schedule }) {
         </p>
       )}
 
-      {/* Action buttons to initiate requests */}
-      <div className="advising-action-bar">
-        <button
-          type="button"
-          className="btn-primary-compact"
-          onClick={() => handleOpenModal('Mandatory Course Removal')}
-        >
-          <Plus size={14} /> Request Mandatory Course Removal
-        </button>
-        <button
-          type="button"
-          className="subtle-button"
-          onClick={() => handleOpenModal('Extra Hours')}
-        >
-          <Plus size={14} /> Request Extra Hours
-        </button>
-        <button
-          type="button"
-          className="subtle-button"
-          onClick={() => handleOpenModal('Exit Exam')}
-        >
-          <Plus size={14} /> Request Exit Exam
-        </button>
-        <button
-          type="button"
-          className="subtle-button"
-          onClick={() => handleOpenModal('Graduation Plan')}
-        >
-          <Plus size={14} /> Submit Graduation Plan
-        </button>
-      </div>
+      {loading && !extraHoursRequests.length && <p role="status">Loading extra-hours requests…</p>}
 
-      {/* List of submitted requests */}
-      <div style={{ marginTop: '20px' }}>
-        {loading && !requests.length && <p role="status">Loading requests…</p>}
-
-        {!loading && !requests.length && (
-          <div className="empty-state" style={{ padding: '24px 0', textAlign: 'center' }}>
-            <span>No exception requests submitted yet.</span>
-          </div>
-        )}
-
-        {requests.length > 0 && (
-          <div className="requests-container">
-            {requests.map((req) => (
-              <div className="advising-request-card" key={req._id}>
-                <div className="request-card-header">
-                  <div>
-                    <span className="request-type-badge">{req.requestType}</span>
-                    {req.courseCode && <span className="request-course-code">({req.courseCode})</span>}
-                    {req.requestedHours && (
-                      <span className="request-hours-badge">
-                        +{req.requestedHours} hrs
-                        {req.status === 'Approved' && req.approvedHours !== undefined
-                          ? ` (Approved: +${req.approvedHours} hrs)`
-                          : ''}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`workflow-label ${
-                      req.status === 'Approved'
-                        ? 'green'
-                        : req.status === 'Pending'
-                        ? 'gold'
-                        : 'gray'
-                    }`}
-                  >
-                    <i /> {req.status}
+      {extraHoursRequests.length > 0 && (
+        <div className="requests-container">
+          {extraHoursRequests.map((req) => (
+            <div className="advising-request-card" key={req.id}>
+              <div className="request-card-header">
+                <div>
+                  <span className="request-type-badge">Extra Credit Hours</span>
+                  <span className="request-hours-badge">+{req.requestedHours} hrs (Total: {req.totalHours}h / 34h max)</span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <DisplayStatusPill status={req.displayStatus} />
+                  <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
+                    {req.coordinatorDecision}
+                  </span>
+                  <span className="request-status-badge">
+                    Settlement: {req.settlementStatus}
                   </span>
                 </div>
+              </div>
 
-                <p className="request-reason">
-                  <strong>Reason:</strong> {req.reason}
-                </p>
+              <div style={{ margin: '14px 0', overflowX: 'auto' }}>
+                <DataTable className="extra-hours-table" style={{ width: '100%', fontSize: 10 }}>
+                  <thead>
+                    <tr>
+                      <th>Course</th>
+                      <th>Type</th>
+                      <th>Credit Hours</th>
+                      <th>Price / Hour</th>
+                      <th>Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(req.itemizedCost || req.courses || []).map((c, idx) => (
+                      <tr key={idx}>
+                        <td><b>{c.courseCode}</b> {c.courseName && `(${c.courseName})`}</td>
+                        <td>
+                          <span className={`extra-hours-badge ${c.isRepeated ? 'badge-repeated' : 'badge-new'}`}>
+                            {c.isRepeated ? 'Repeated (EGP 1,000/h)' : 'New course (EGP 800/h)'}
+                          </span>
+                        </td>
+                        <td>{c.creditHours} h</td>
+                        <td>EGP {c.pricePerHour?.toLocaleString()}</td>
+                        <td><b>EGP {c.subtotal?.toLocaleString()}</b></td>
+                      </tr>
+                    ))}
+                    <tr className="total-row" style={{ borderTop: '2px solid var(--line)' }}>
+                      <td colSpan={2}><b>Total Requested:</b></td>
+                      <td><b>{req.requestedHours} h</b></td>
+                      <td><b>Total Cost:</b></td>
+                      <td style={{ color: '#c39a58', fontSize: 12, fontWeight: 700 }}>
+                        EGP {req.totalCost?.toLocaleString()}
+                      </td>
+                    </tr>
+                  </tbody>
+                </DataTable>
+              </div>
 
-                {req.responseNote && (
-                  <div className="request-response">
-                    <strong>Advisor Decision Note:</strong> {req.responseNote}
-                    {req.respondedBy?.fullName && <span> — {req.respondedBy.fullName}</span>}
-                  </div>
-                )}
-
-                <div className="request-card-footer">
-                  <small>Submitted {dateLabel(req.createdAt)}</small>
-                  {req.status === 'Pending' && (
-                    <button
-                      type="button"
-                      className="subtle-button-danger"
-                      onClick={() => handleWithdraw(req._id)}
-                      disabled={withdrawingId === req._id}
-                    >
-                      {withdrawingId === req._id ? 'Withdrawing…' : 'Withdraw Request'}
+              <div className="request-card-footer">
+                <div className="request-dates">
+                  <span>Submitted by Advisor: {req.advisor?.fullName || 'Assigned Advisor'}</span>
+                  {req.responseNote && <span> · Coordinator note: {req.responseNote}</span>}
+                </div>
+                <div className="extra-hours-card-actions">
+                  {req.coordinatorDecision === 'Approved' && ['Awaiting Payment Choice', 'Failed', 'Cancelled'].includes(req.displayStatus) && (
+                    <button type="button" className="btn-primary" onClick={() => setSettleRequest(req)}>
+                      {req.displayStatus === 'Awaiting Payment Choice' ? 'Settle' : 'Settle again'}
                     </button>
                   )}
+                  {req.displayStatus === 'Paid' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View receipt</button>}
+                  {req.displayStatus === 'Deferred to Next Installment' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View deferred-payment confirmation</button>}
+                  {['Paid', 'Deferred to Next Installment'].includes(req.displayStatus) && (
+                    req.reversalRequest?.status === 'PENDING' ? (
+                      <span className="workflow-label gold" title="Waiting for Coordinator review">
+                        <i />Reversal Requested (Pending)
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="subtle-button"
+                        style={{ color: 'var(--red)', borderColor: 'color-mix(in srgb, var(--red) 40%, var(--line))' }}
+                        onClick={() => {
+                          setReversalTarget(req);
+                          setReversalReason('');
+                          setReversalError('');
+                        }}
+                      >
+                        {req.displayStatus === 'Paid' ? 'Request Refund' : 'Request Cancellation'}
+                      </button>
+                    )
+                  )}
+                  <button type="button" className="subtle-button" onClick={() => setHistoryId(req.id)}>History</button>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+              {req.reversalRequest?.status === 'REJECTED' && req.reversalRequest?.decisionNote && (
+                <div style={{ marginTop: 8, padding: '6px 10px', borderRadius: 4, background: 'var(--paper)', fontSize: 10, color: 'var(--muted)' }}>
+                  <b>Reversal request rejected:</b> &ldquo;{req.reversalRequest.decisionNote}&rdquo;
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
-        {/* Req 88: Advising Student views Coordinator-approved extra-hours requests with itemized breakdown */}
-        {extraHoursRequests.length > 0 && (
-          <div style={{ marginTop: '28px' }}>
-            <div className="section-heading" style={{ marginBottom: '14px' }}>
+      {reversalTarget && (
+        <div className="extra-hours-modal-overlay" onClick={() => !reversalSubmitting && setReversalTarget(null)}>
+          <div className="extra-hours-modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Request financial reversal">
+            <div className="extra-hours-modal-head">
               <div>
-                <div className="eyebrow">ACADEMIC ADVISING · FR88</div>
-                <h4 style={{ margin: '4px 0 0', font: "500 16px 'Playfair Display', Georgia, serif", color: 'var(--ink)' }}>
-                  Extra credit hours requests
-                </h4>
-                <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
-                  Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
+                <div className="eyebrow">FINANCIAL REVERSAL REQUEST</div>
+                <h3>{reversalTarget.displayStatus === 'Paid' ? 'Request Extra-Hours Refund' : 'Request Deferred-Charge Cancellation'}</h3>
+                <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 11 }}>
+                  {reversalTarget.displayStatus === 'Paid'
+                    ? `Requesting a refund of EGP ${reversalTarget.totalCost?.toLocaleString()} to your GUC Wallet.`
+                    : `Requesting cancellation of your EGP ${reversalTarget.totalCost?.toLocaleString()} deferred charge.`}
                 </p>
               </div>
+              <button
+                type="button"
+                className="extra-hours-modal-close"
+                onClick={() => setReversalTarget(null)}
+                disabled={reversalSubmitting}
+                aria-label="Close"
+              >
+                <X size={17} />
+              </button>
             </div>
-
-            <div className="requests-container">
-              {extraHoursRequests.map((req) => (
-                <div className="advising-request-card" key={req.id}>
-                  <div className="request-card-header">
-                    <div>
-                      <span className="request-type-badge">Extra Credit Hours</span>
-                      <span className="request-hours-badge">+{req.requestedHours} hrs (Total: {req.totalHours}h / 34h max)</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <DisplayStatusPill status={req.displayStatus} />
-                      <span className={`request-status-badge status-${req.coordinatorDecision.toLowerCase()}`}>
-                        {req.coordinatorDecision}
-                      </span>
-                      <span className="request-status-badge">
-                        Settlement: {req.settlementStatus}
-                      </span>
-                    </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!reversalReason.trim()) {
+                  setReversalError('Please explain why you are requesting this refund or cancellation.');
+                  return;
+                }
+                try {
+                  setReversalSubmitting(true);
+                  setReversalError('');
+                  await requestExtraHoursReversal(reversalTarget.id, reversalReason.trim());
+                  setReversalTarget(null);
+                  setReversalReason('');
+                  loadRequests();
+                } catch (err) {
+                  setReversalError(err.message || 'Could not submit reversal request.');
+                } finally {
+                  setReversalSubmitting(false);
+                }
+              }}
+            >
+              <div className="extra-hours-modal-body">
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, fontWeight: 600, color: 'var(--ink)' }}>
+                  Reason for Refund / Cancellation
+                  <textarea
+                    value={reversalReason}
+                    onChange={(e) => setReversalReason(e.target.value)}
+                    placeholder="Explain why you are cancelling this extra-hours request..."
+                    rows={4}
+                    required
+                    style={{ padding: 10, borderRadius: 4, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 11 }}
+                  />
+                </label>
+                {reversalError && (
+                  <div className="slot-change-error" role="alert" style={{ margin: 0 }}>
+                    <AlertCircle size={15} />
+                    <div><b>Unable to submit</b><span>{reversalError}</span></div>
                   </div>
-
-                  {/* Itemized pricing breakdown table (Req 88) */}
-                  <div style={{ margin: '14px 0', overflowX: 'auto' }}>
-                    <DataTable className="extra-hours-table" style={{ width: '100%', fontSize: 10 }}>
-                      <thead>
-                        <tr>
-                          <th>Course</th>
-                          <th>Type</th>
-                          <th>Credit Hours</th>
-                          <th>Price / Hour</th>
-                          <th>Subtotal</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(req.itemizedCost || req.courses || []).map((c, idx) => (
-                          <tr key={idx}>
-                            <td><b>{c.courseCode}</b> {c.courseName && `(${c.courseName})`}</td>
-                            <td>
-                              <span className={`extra-hours-badge ${c.isRepeated ? 'badge-repeated' : 'badge-new'}`}>
-                                {c.isRepeated ? 'Repeated (EGP 1,000/h)' : 'New course (EGP 800/h)'}
-                              </span>
-                            </td>
-                            <td>{c.creditHours} h</td>
-                            <td>EGP {c.pricePerHour?.toLocaleString()}</td>
-                            <td><b>EGP {c.subtotal?.toLocaleString()}</b></td>
-                          </tr>
-                        ))}
-                        <tr className="total-row" style={{ borderTop: '2px solid var(--line)' }}>
-                          <td colSpan={2}><b>Total Requested:</b></td>
-                          <td><b>{req.requestedHours} h</b></td>
-                          <td><b>Total Cost:</b></td>
-                          <td style={{ color: '#c39a58', fontSize: 12, fontWeight: 700 }}>
-                            EGP {req.totalCost?.toLocaleString()}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </DataTable>
-                  </div>
-
-                  <div className="request-card-footer">
-                    <div className="request-dates">
-                      <span>Submitted by Advisor: {req.advisor?.fullName || 'Assigned Advisor'}</span>
-                      {req.responseNote && <span> · Coordinator note: {req.responseNote}</span>}
-                    </div>
-                    {/* Req 90-95: settle, view the receipt / deferred confirmation, and history */}
-                    <div className="extra-hours-card-actions">
-                      {req.coordinatorDecision === 'Approved' && ['Awaiting Payment Choice', 'Failed', 'Cancelled'].includes(req.displayStatus) && (
-                        <button type="button" className="btn-primary" onClick={() => setSettleRequest(req)}>
-                          {req.displayStatus === 'Awaiting Payment Choice' ? 'Settle' : 'Settle again'}
-                        </button>
-                      )}
-                      {req.displayStatus === 'Paid' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View receipt</button>}
-                      {req.displayStatus === 'Deferred to Next Installment' && <button type="button" className="subtle-button" onClick={() => setReceiptId(req.id)}>View deferred-payment confirmation</button>}
-                      <button type="button" className="subtle-button" onClick={() => setHistoryId(req.id)}>History</button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                )}
+              </div>
+              <div className="extra-hours-modal-footer">
+                <button type="button" className="subtle-button" onClick={() => setReversalTarget(null)} disabled={reversalSubmitting}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary" disabled={reversalSubmitting}>
+                  {reversalSubmitting ? 'Submitting…' : 'Submit Reversal Request'}
+                </button>
+              </div>
+            </form>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {settleRequest && (
         <ExtraHoursSettlementModal
@@ -431,226 +312,151 @@ export function StudentAdvisingRequests({ termId, schedule }) {
       )}
       {receiptId && <ExtraHoursReceiptModal requestId={receiptId} onClose={() => setReceiptId(null)} />}
       {historyId && <ExtraHoursHistoryModal requestId={historyId} onClose={() => setHistoryId(null)} />}
-
-      {/* Request Modal */}
-      {activeModal && (
-        <WorkspacePage title="Academic services" onBack={handleCloseModal}>
-          <div className="advising-modal">
-            <div className="advising-modal-header">
-              <h4>{activeModal}</h4>
-              <button
-                type="button"
-                className="close-btn"
-                onClick={handleCloseModal}
-                disabled={submitting}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-              <div className="advising-modal-body">
-                {formError && (
-                  <p className="api-error" role="alert">
-                    <span>{formError}</span>
-                  </p>
-                )}
-
-                {activeModal === 'Mandatory Course Removal' && (
-                  <div className="form-group">
-                    <label>
-                      Mandatory Course to Remove
-                      {mandatoryCourses.length > 0 ? (
-                        <select
-                          className="filter-select"
-                          value={selectedCourse}
-                          onChange={(e) => setSelectedCourse(e.target.value)}
-                        >
-                          {mandatoryCourses.map((c) => (
-                            <option key={c.courseCode} value={c.courseCode}>
-                              {c.courseCode} — {c.courseName} ({c.status})
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="e.g. CSEN 301"
-                          value={customCourse}
-                          onChange={(e) => setCustomCourse(e.target.value)}
-                          required
-                        />
-                      )}
-                    </label>
-                    <small className="field-hint">
-                      You can only remove mandatory courses with failed or unattended attempts.
-                    </small>
-                  </div>
-                )}
-
-                {activeModal === 'Extra Hours' && (
-                  <div className="form-group">
-                    <label>
-                      Requested Additional Credit Hours
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={extraHours}
-                        onChange={(e) => setExtraHours(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <small className="field-hint">
-                      Maximum request is up to 12 additional hours beyond your allowance.
-                    </small>
-                  </div>
-                )}
-
-                {activeModal === 'Exit Exam' && (
-                  <div className="form-group">
-                    <label>
-                      Course Code for Exit Exam
-                      <input
-                        type="text"
-                        placeholder="e.g. CSEN 401"
-                        value={customCourse}
-                        onChange={(e) => setCustomCourse(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <small className="field-hint">
-                      Request an exit examination attempt for a remaining course.
-                    </small>
-                  </div>
-                )}
-
-                {activeModal === 'Graduation Plan' && (
-                  <div className="form-group">
-                    <label>
-                      Expected Graduation Term
-                      <input
-                        type="text"
-                        placeholder="e.g. Spring 2027"
-                        value={gradTerm}
-                        onChange={(e) => setGradTerm(e.target.value)}
-                        required
-                      />
-                    </label>
-
-                    <div style={{ marginTop: '10px' }}>
-                      <label style={{ marginBottom: '6px' }}>Proposed Terms & Courses:</label>
-                      {planTerms.map((term, tIdx) => (
-                        <div
-                          key={tIdx}
-                          style={{
-                            border: '1px solid var(--line, #333)',
-                            padding: '10px',
-                            borderRadius: '6px',
-                            marginBottom: '10px',
-                          }}
-                        >
-                          <input
-                            type="text"
-                            value={term.termName}
-                            onChange={(e) => {
-                              const updated = [...planTerms];
-                              updated[tIdx].termName = e.target.value;
-                              setPlanTerms(updated);
-                            }}
-                            placeholder="Term Name (e.g. Summer 2026)"
-                            style={{ marginBottom: '8px' }}
-                          />
-
-                          {term.courses.map((crs, cIdx) => (
-                            <div key={cIdx} style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
-                              <input
-                                type="text"
-                                placeholder="Course Code (e.g. CSEN 601)"
-                                value={crs.courseCode}
-                                onChange={(e) => {
-                                  const updated = [...planTerms];
-                                  updated[tIdx].courses[cIdx].courseCode = e.target.value;
-                                  setPlanTerms(updated);
-                                }}
-                              />
-                              <input
-                                type="number"
-                                placeholder="Credits"
-                                style={{ width: '80px' }}
-                                value={crs.creditHours}
-                                onChange={(e) => {
-                                  const updated = [...planTerms];
-                                  updated[tIdx].courses[cIdx].creditHours = Number(e.target.value);
-                                  setPlanTerms(updated);
-                                }}
-                              />
-                            </div>
-                          ))}
-
-                          <button
-                            type="button"
-                            className="subtle-button"
-                            style={{ fontSize: '11px', padding: '4px 8px' }}
-                            onClick={() => handleAddCourseToTerm(tIdx)}
-                          >
-                            + Add Course
-                          </button>
-                        </div>
-                      ))}
-
-                      <button
-                        type="button"
-                        className="subtle-button"
-                        style={{ fontSize: '11px', padding: '5px 10px', marginTop: '4px' }}
-                        onClick={handleAddPlanTerm}
-                      >
-                        + Add Another Term
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label>
-                    Reason / Justification
-                    <textarea
-                      rows={3}
-                      placeholder="Explain why you are requesting this exception…"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      required
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="advising-modal-footer">
-                <button
-                  type="button"
-                  className="subtle-button"
-                  onClick={handleCloseModal}
-                  disabled={submitting}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  disabled={submitting}
-                >
-                  {submitting ? 'Submitting…' : 'Submit Request'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </WorkspacePage>
-      )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- Staff View
+// ---------------------------------------------------------------- FR 64: Advisor Request Removal Modal
+
+export function MandatoryCourseRemovalModal({ student, course, termId = '', onClose, onSubmitted }) {
+  const [reasonCategory, setReasonCategory] = useState(MANDATORY_REMOVAL_REASON_CATEGORIES[0].value);
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const selectedCategoryMeta = MANDATORY_REMOVAL_REASON_CATEGORIES.find(
+    (item) => item.value === reasonCategory
+  );
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!reason.trim()) {
+      setError('Provide a reason explaining why this mandatory course should be removed.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError('');
+      const res = await createMandatoryRemovalRequest({
+        studentId: student._id,
+        academicTermId: termId || undefined,
+        courseCode: course.courseCode,
+        reasonCategory,
+        reason: reason.trim(),
+      });
+      onSubmitted?.(res);
+      onClose();
+    } catch (err) {
+      setError(err?.message || 'Failed to submit mandatory-course removal request.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <WorkspacePage title="Mandatory course removal" onBack={onClose}>
+      <div className="advising-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="advising-modal-header">
+          <div>
+            <div className="eyebrow">MANDATORY COURSE REMOVAL</div>
+            <h4>Request removal for {course.courseCode}</h4>
+          </div>
+          <button
+            type="button"
+            className="close-btn"
+            onClick={onClose}
+            disabled={submitting}
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="advising-modal-body">
+            {error && (
+              <div className="slot-change-error" role="alert" style={{ margin: 0 }}>
+                <AlertCircle size={15} />
+                <div><b>{error}</b></div>
+              </div>
+            )}
+
+            <div className="removal-summary-box">
+              <div>
+                <span>Student</span>
+                <b>{student.fullName} · {student.studentId}</b>
+              </div>
+              <div>
+                <span>Mandatory course</span>
+                <b>{course.courseCode}{course.courseName ? ` — ${course.courseName}` : ''}</b>
+              </div>
+              {course.status && (
+                <div>
+                  <span>Record status</span>
+                  <b style={{ textTransform: 'capitalize' }}>
+                    {course.status}{course.grade ? ` (${course.grade})` : ''}
+                  </b>
+                </div>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label>
+                Reason category
+                <select
+                  value={reasonCategory}
+                  onChange={(e) => setReasonCategory(e.target.value)}
+                >
+                  {MANDATORY_REMOVAL_REASON_CATEGORIES.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </label>
+              {selectedCategoryMeta && (
+                <small className="field-hint">{selectedCategoryMeta.hint}</small>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label>
+                Reason / Academic justification
+                <textarea
+                  rows={3}
+                  placeholder="Explain the makeup eligibility, completed credit hours (> 157), or restricted CS/Math/Physics pair..."
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  required
+                  maxLength={2000}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="advising-modal-footer">
+            <button
+              type="button"
+              className="subtle-button"
+              onClick={onClose}
+              disabled={submitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? 'Submitting…' : 'Submit removal request'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </WorkspacePage>
+  );
+}
+
+// ---------------------------------------------------------------- FR 65–69: Staff / Coordinator Queue, Search, Filter, Details & Decision
 
 export function StaffAdvisingRequests({ onOpenStudent }) {
   const [requests, setRequests] = useState([]);
@@ -658,23 +464,24 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
   const [error, setError] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [advisorFilter, setAdvisorFilter] = useState('');
+  const [submittedFrom, setSubmittedFrom] = useState('');
+  const [submittedTo, setSubmittedTo] = useState('');
   const [advisorOptions, setAdvisorOptions] = useState([]);
 
-  const { user } = useAuth();
-  const isCoordinator = user?.role === 'COORDINATOR' || user?.role === 'ADMINISTRATOR';
-
-  // Decision Modal
-  const [activeItem, setActiveItem] = useState(null);
-  const [decision, setDecision] = useState('Approved');
+  // Detail & Decision Modal (FR 68–69)
+  const [detailItem, setDetailItem] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [responseNote, setResponseNote] = useState('');
-  const [approvedHours, setApprovedHours] = useState(3);
   const [deciding, setDeciding] = useState(false);
   const [decisionError, setDecisionError] = useState('');
+  const [toast, setToast] = useState('');
 
-  // Load advisor filter options for Coordinators
+  const { user } = useAuth();
+  const isCoordinator = user?.role === 'COORDINATOR';
+
   useEffect(() => {
     if (!isCoordinator) return;
     const controller = new AbortController();
@@ -686,7 +493,6 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
     return () => controller.abort();
   }, [isCoordinator]);
 
-  // Debounce search input
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
     return () => window.clearTimeout(timer);
@@ -697,10 +503,11 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       setLoading(true);
       setError('');
       const filters = {};
-      if (typeFilter) filters.requestType = typeFilter;
       if (statusFilter) filters.status = statusFilter;
       if (search.trim()) filters.q = search.trim();
       if (isCoordinator && advisorFilter) filters.advisorId = advisorFilter;
+      if (submittedFrom) filters.submittedFrom = submittedFrom;
+      if (submittedTo) filters.submittedTo = submittedTo;
 
       const res = await getAdvisingRequestsStaff(filters, signal);
       setRequests(res || []);
@@ -709,7 +516,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
     } finally {
       setLoading(false);
     }
-  }, [typeFilter, statusFilter, search, advisorFilter, isCoordinator]);
+  }, [statusFilter, search, advisorFilter, submittedFrom, submittedTo, isCoordinator]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -718,61 +525,76 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
   }, [loadStaffRequests]);
 
   const activeFilterCount =
-    Number(Boolean(typeFilter)) +
     Number(Boolean(statusFilter)) +
     Number(Boolean(advisorFilter)) +
-    Number(Boolean(searchInput.trim()));
+    Number(Boolean(searchInput.trim())) +
+    Number(Boolean(submittedFrom)) +
+    Number(Boolean(submittedTo));
 
   const clearFilters = () => {
     setSearchInput('');
     setSearch('');
-    setTypeFilter('');
     setStatusFilter('');
     setAdvisorFilter('');
+    setSubmittedFrom('');
+    setSubmittedTo('');
   };
 
-  const handleOpenDecision = (item, dec) => {
-    setActiveItem(item);
-    setDecision(dec);
-    setResponseNote('');
-    setApprovedHours(item.requestedHours || 3);
+  const handleOpenDetails = async (item) => {
+    setDetailItem(item);
+    setResponseNote(item.responseNote || '');
     setDecisionError('');
+    setDetailError('');
+    setDetailLoading(true);
+    try {
+      const full = await getAdvisingRequestByIdStaff(item._id);
+      if (full) setDetailItem(full);
+    } catch (err) {
+      setDetailError(err.message || 'Could not refresh request details.');
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
-  const handleCloseDecision = () => {
-    setActiveItem(null);
+  const handleCloseDetails = () => {
+    setDetailItem(null);
     setDecisionError('');
+    setDetailError('');
   };
 
-  const handleConfirmDecision = async (e) => {
-    e.preventDefault();
-    if (!activeItem) return;
+  const handleDecision = async (decision) => {
+    if (!detailItem) return;
+    if (!responseNote.trim()) {
+      setDecisionError('Please provide a response note before recording your decision.');
+      return;
+    }
 
     try {
       setDeciding(true);
       setDecisionError('');
-
-      await decideAdvisingRequestStaff(activeItem._id, {
+      await decideAdvisingRequestStaff(detailItem._id, {
         decision,
         responseNote: responseNote.trim(),
-        approvedHours: activeItem.requestType === 'Extra Hours' ? Number(approvedHours) : undefined,
       });
-
-      handleCloseDecision();
+      setToast(`Request ${decision.toLowerCase()} for ${detailItem.courseCode}.`);
+      window.setTimeout(() => setToast(''), 4000);
+      handleCloseDetails();
       loadStaffRequests();
     } catch (err) {
-      setDecisionError(err.message || 'Failed to submit decision.');
+      setDecisionError(err.message || 'Failed to record decision.');
     } finally {
       setDeciding(false);
     }
   };
 
   return (
-    <section className="directory-panel slot-change-inbox staff-advising-requests" aria-labelledby="exception-requests-inbox-title">
+    <section className="directory-panel slot-change-inbox staff-advising-requests" aria-labelledby="removal-requests-inbox-title">
       <div className="advisor-panel-head slot-change-heading">
         <div>
-          <h3 id="exception-requests-inbox-title">Advising exception requests</h3>
-          <p>Review and decide on student requests for mandatory course removal, extra credit hours, exit exams, and graduation plans.</p>
+          <h3 id="removal-requests-inbox-title">Mandatory course removal requests</h3>
+          <p>
+            Review Advisor requests to remove a mandatory course from the mandatory list and any unprocessed draft schedules.
+          </p>
         </div>
         <button
           type="button"
@@ -786,19 +608,21 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
 
       <p className="slot-change-scope">
         <ShieldCheck size={14} />
-        Advisors see requests from their assigned students. Coordinators see all advising-student requests.
+        {isCoordinator
+          ? 'Coordinators review all Advisor-submitted removal requests. Approval removes the course from the mandatory list and any unprocessed draft schedule.'
+          : 'Advisors see mandatory-course removal requests submitted for their assigned students. Coordinator approval is required.'}
       </p>
 
-      {/* Filter toolbar matching native slot-request-filter-panel */}
-      <div className="slot-request-filter-panel" aria-label="Search and filter exception requests">
+      {/* Search (FR 66) & Filter Toolbar (FR 67) */}
+      <div className="slot-request-filter-panel" aria-label="Search and filter mandatory course removal requests">
         <label className="slot-request-search">
           <Search size={15} />
           <input
             type="text"
-            placeholder="Search student ID, name, or email"
+            placeholder="Search student ID, course code, or Advisor name/email"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search by student ID, name, or email"
+            aria-label="Search by student ID, course code, or Advisor name or GUC email"
           />
           {searchInput && (
             <button
@@ -815,20 +639,6 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
         </label>
 
         <label>
-          <span>Request type</span>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            aria-label="Filter by request type"
-          >
-            <option value="">All request types</option>
-            {REQUEST_TYPES.map((t) => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-        </label>
-
-        <label>
           <span>Request status</span>
           <select
             value={statusFilter}
@@ -839,13 +649,12 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
             <option value="Pending">Pending</option>
             <option value="Approved">Approved</option>
             <option value="Rejected">Rejected</option>
-            <option value="Withdrawn">Withdrawn</option>
           </select>
         </label>
 
         {isCoordinator ? (
           <label>
-            <span>Advisor</span>
+            <span>Submitting Advisor</span>
             <select
               value={advisorFilter}
               onChange={(e) => setAdvisorFilter(e.target.value)}
@@ -865,6 +674,28 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
             <b>Assigned students</b>
           </div>
         )}
+
+        <label>
+          <span>Submitted from</span>
+          <input
+            type="date"
+            value={submittedFrom}
+            max={submittedTo || undefined}
+            onChange={(e) => setSubmittedFrom(e.target.value)}
+            aria-label="Filter from submission date"
+          />
+        </label>
+
+        <label>
+          <span>Submitted to</span>
+          <input
+            type="date"
+            value={submittedTo}
+            min={submittedFrom || undefined}
+            onChange={(e) => setSubmittedTo(e.target.value)}
+            aria-label="Filter through submission date"
+          />
+        </label>
 
         <button
           type="button"
@@ -888,184 +719,269 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
         <div className="empty-state" role="status" style={{ padding: '28px 0' }}>
           <RefreshCw size={18} className="spin" />
           <b>Loading requests</b>
-          <span>Fetching exception requests…</span>
+          <span>Fetching mandatory-course removal requests…</span>
         </div>
       )}
 
       {!loading && !requests.length && (
         <div className="slot-change-empty" style={{ padding: '36px 18px', textAlign: 'center' }}>
-          <b>{activeFilterCount ? 'No requests match these filters' : 'No exception requests yet'}</b>
-          <span>{activeFilterCount ? 'Adjust or clear the filters to view more requests.' : 'New exception requests submitted by advising students will appear here.'}</span>
+          <b>{activeFilterCount ? 'No requests match these filters' : 'No mandatory-course removal requests yet'}</b>
+          <span>
+            {activeFilterCount
+              ? 'Adjust or clear the search and filter fields to see more requests.'
+              : 'Requests submitted by Advisors for mandatory course removals will appear here.'}
+          </span>
         </div>
       )}
 
-      {/* List of cards */}
+      {/* Search/Filter Results (FR 65 & FR 68) */}
       {requests.length > 0 && (
-        <div className="staff-requests-grid" style={{ padding: '16px 18px' }}>
-          {requests.map((item) => (
-            <article className="staff-request-card" key={item._id}>
-              <div className="staff-request-header">
-                <div>
-                  <b className="student-name">{item.student?.fullName || 'Student'}</b>
-                  <span className="student-meta">
-                    {item.student?.studentId} · {item.student?.major} Sem {item.student?.semester} · GPA: {item.student?.gpa ?? 'N/A'}
+        <div className="slot-change-cards" style={{ paddingTop: 14 }}>
+          {requests.map((item) => {
+            const submittingAdvisor = item.requestedBy?.fullName || 'Assigned Advisor';
+            return (
+              <article
+                className="slot-request-card slot-request-card-selectable"
+                key={item._id}
+                tabIndex={0}
+                onClick={() => handleOpenDetails(item)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    handleOpenDetails(item);
+                  }
+                }}
+                aria-label={`Open removal request details for ${item.student?.fullName || 'student'} · ${item.courseCode}`}
+              >
+                <div className="slot-request-card-top">
+                  <div className="slot-request-person">
+                    <b>{item.student?.fullName || 'Student'} · {item.student?.studentId}</b>
+                    <span>
+                      {item.student?.major} Sem {item.student?.semester} · Requested by {submittingAdvisor}
+                      {item.requestedBy?.email ? ` (${item.requestedBy.email})` : ''}
+                    </span>
+                  </div>
+                  <span className={`slot-request-status status-${String(item.status || '').toLowerCase()}`}>
+                    <i /> {item.status}
                   </span>
                 </div>
-                <span className={`workflow-label ${item.status === 'Approved' ? 'green' : item.status === 'Pending' ? 'gold' : 'gray'}`}>
-                  <i /> {item.status}
-                </span>
-              </div>
 
-              <div className="staff-request-content">
-                <div>
-                  <span className="request-type-pill">{item.requestType}</span>
-                  {item.courseCode && <strong> {item.courseCode}</strong>}
-                  {item.requestedHours && <strong> +{item.requestedHours} Credit Hours</strong>}
-                  <span className="term-pill"> · {item.academicTerm?.name}</span>
+                <h4>
+                  {item.courseCode}
+                  {item.courseName ? ` · ${item.courseName}` : ''}
+                  {item.reasonCategory && <span> · {item.reasonCategory}</span>}
+                </h4>
+                <p>"{item.reason}"</p>
+
+                <div className="slot-request-card-bottom" style={{ marginTop: 10 }}>
+                  <span>Submitted {dateLabel(item.createdAt)}</span>
+                  <button
+                    type="button"
+                    className="slot-request-view-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenDetails(item);
+                    }}
+                  >
+                    View details <ChevronRight size={13} />
+                  </button>
                 </div>
-
-                <p className="request-reason-text">"{item.reason}"</p>
-
-                {item.responseNote && (
-                  <p className="response-note-text">
-                    <strong>Decision Note:</strong> {item.responseNote}
-                    {item.respondedBy?.fullName && <small> ({item.respondedBy.fullName})</small>}
-                  </p>
-                )}
-              </div>
-
-              <div className="staff-request-actions">
-                <small>Submitted {dateLabel(item.createdAt)}</small>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  {item.status === 'Pending' ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-primary-compact"
-                        onClick={() => handleOpenDecision(item, 'Approved')}
-                      >
-                        <Check size={13} /> Approve
-                      </button>
-                      <button
-                        type="button"
-                        className="subtle-button-danger"
-                        onClick={() => handleOpenDecision(item, 'Rejected')}
-                      >
-                        <X size={13} /> Reject
-                      </button>
-                    </>
-                  ) : (
-                    onOpenStudent && item.student?.studentId && (
-                      <button
-                        type="button"
-                        className="subtle-button"
-                        onClick={() => onOpenStudent(item.student.studentId)}
-                      >
-                        View Student <ChevronRight size={13} />
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
 
       <div className="table-footer">
-        <span>{error ? 'Request list unavailable' : `Showing ${requests.length} requests`}</span>
-        <span>Review student exception requests and record advisor decisions</span>
+        <span>{error ? 'Request list unavailable' : `Showing ${requests.length} request${requests.length === 1 ? '' : 's'}`}</span>
+        <span>Select any request to inspect details and record Coordinator decisions</span>
       </div>
 
-      {/* Decision Modal */}
-      {activeItem && (
-        <WorkspacePage title="Academic services" onBack={handleCloseDecision}>
-          <div className="advising-modal">
-            <div className="advising-modal-header">
-              <h4>
-                {decision === 'Approved' ? 'Approve' : 'Reject'} {activeItem.requestType}
-              </h4>
-              <button
-                type="button"
-                className="close-btn"
-                onClick={handleCloseDecision}
-                disabled={deciding}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmDecision}>
-              <div className="advising-modal-body">
-                {decisionError && (
-                  <p className="api-error" role="alert">
-                    <span>{decisionError}</span>
-                  </p>
-                )}
-
-                <div style={{ fontSize: '12px', background: 'var(--surface, #141414)', padding: '10px', borderRadius: '6px' }}>
-                  <div><strong>Student:</strong> {activeItem.student?.fullName} ({activeItem.student?.studentId})</div>
-                  <div><strong>Request:</strong> {activeItem.requestType} {activeItem.courseCode || ''}</div>
-                  <div><strong>Reason:</strong> "{activeItem.reason}"</div>
-                </div>
-
-                {activeItem.requestType === 'Extra Hours' && decision === 'Approved' && (
-                  <div className="form-group">
-                    <label>
-                      Approved Credit Hours
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={approvedHours}
-                        onChange={(e) => setApprovedHours(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <small className="field-hint">
-                      Student requested +{activeItem.requestedHours} hours. You may grant up to this or specify an alternative allowance.
-                    </small>
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label>
-                    Decision Note / Feedback
-                    <textarea
-                      rows={3}
-                      placeholder={
-                        decision === 'Approved'
-                          ? 'Optional approval note or terms…'
-                          : 'Provide the reason for rejection (required)…'
-                      }
-                      value={responseNote}
-                      onChange={(e) => setResponseNote(e.target.value)}
-                      required={decision === 'Rejected'}
-                    />
-                  </label>
-                </div>
+      {/* Details & Decision Modal (FR 68–69) */}
+      {detailItem && (
+        <WorkspacePage title="Mandatory course removal details" onBack={handleCloseDetails}>
+          <div className="slot-request-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div className="slot-request-modal-header">
+              <div>
+                <div className="eyebrow">MANDATORY COURSE REMOVAL</div>
+                <h3>
+                  {detailItem.courseCode}
+                  {detailItem.courseName ? ` · ${detailItem.courseName}` : ''}
+                </h3>
+                <p className="slot-request-modal-course-name">
+                  Submitted {dateLabel(detailItem.createdAt)} at {timeLabel(detailItem.createdAt)}
+                </p>
               </div>
-
-              <div className="advising-modal-footer">
+              <div className="slot-request-modal-header-actions">
+                <span className={`slot-request-status status-${String(detailItem.status || '').toLowerCase()}`}>
+                  <i /> {detailItem.status}
+                </span>
                 <button
                   type="button"
-                  className="subtle-button"
-                  onClick={handleCloseDecision}
+                  className="slot-request-modal-close"
+                  onClick={handleCloseDetails}
                   disabled={deciding}
+                  aria-label="Close"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className={decision === 'Approved' ? 'btn-primary' : 'subtle-button-danger'}
-                  disabled={deciding}
-                >
-                  {deciding ? 'Recording…' : `Confirm ${decision}`}
+                  <X size={16} />
                 </button>
               </div>
-            </form>
+            </div>
+
+            <div className="slot-request-modal-body">
+              {detailError && (
+                <div className="slot-change-error" role="alert" style={{ margin: 0 }}>
+                  <AlertCircle size={15} />
+                  <div><b>{detailError}</b></div>
+                </div>
+              )}
+
+              {/* Student Details */}
+              <div className="slot-request-modal-section">
+                <div className="slot-request-modal-section-title">
+                  <h5>Student record</h5>
+                  {onOpenStudent && detailItem.student?.studentId && (
+                    <button
+                      type="button"
+                      className="subtle-button slot-request-link-btn"
+                      onClick={() => {
+                        const targetStudentId = detailItem.student.studentId;
+                        handleCloseDetails();
+                        onOpenStudent(targetStudentId);
+                      }}
+                    >
+                      Open student record <ChevronRight size={12} />
+                    </button>
+                  )}
+                </div>
+                <dl className="slot-request-grid-3">
+                  <div><dt>Full Name</dt><dd>{detailItem.student?.fullName || '—'}</dd></div>
+                  <div><dt>Student ID</dt><dd>{detailItem.student?.studentId || '—'}</dd></div>
+                  <div><dt>GUC Email</dt><dd>{detailItem.student?.email || '—'}</dd></div>
+                  <div><dt>Major / Semester</dt><dd>{detailItem.student?.major} · Sem {detailItem.student?.semester}</dd></div>
+                  <div><dt>GPA</dt><dd>{detailItem.student?.gpa ?? '—'}</dd></div>
+                  <div><dt>Standing</dt><dd>{detailItem.student?.standing || '—'}</dd></div>
+                </dl>
+              </div>
+
+              {/* Advisor & Reason */}
+              <div className="slot-request-modal-section">
+                <div className="slot-request-modal-section-title">
+                  <h5>Advisor submission & reason</h5>
+                </div>
+                <dl className="slot-request-grid-2">
+                  <div><dt>Submitting Advisor</dt><dd>{detailItem.requestedBy?.fullName || 'Assigned Advisor'}</dd></div>
+                  <div><dt>Advisor GUC Email</dt><dd>{detailItem.requestedBy?.email || '—'}</dd></div>
+                  {detailItem.reasonCategory && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <dt>Case / Category</dt>
+                      <dd>{detailItem.reasonCategory}</dd>
+                    </div>
+                  )}
+                </dl>
+                <div className="slot-request-note-box">
+                  <p>{detailItem.reason}</p>
+                </div>
+              </div>
+
+              {/* Unprocessed draft impact note */}
+              {detailItem.status === 'Pending' && (
+                <div className="slot-request-notice pending">
+                  <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>
+                    <b>Draft Schedule & Mandatory List Impact</b>
+                    {detailLoading
+                      ? 'Checking unprocessed draft schedules…'
+                      : detailItem.unprocessedDrafts?.length > 0
+                        ? `This course is currently in ${detailItem.unprocessedDrafts.map((d) => `${d.termName} (${d.status})`).join(', ')}. Approval will remove it from the mandatory list and from that unprocessed schedule automatically.`
+                        : 'Approval removes this course from the student’s mandatory list and any unprocessed draft schedule. Rejection leaves it mandatory.'}
+                  </div>
+                </div>
+              )}
+
+              {/* Coordinator Decision Box (FR 69) */}
+              {detailItem.status === 'Pending' ? (
+                isCoordinator ? (
+                  <div className="slot-request-modal-section">
+                    <div className="slot-request-modal-section-title">
+                      <h5>Coordinator decision</h5>
+                    </div>
+
+                    {decisionError && (
+                      <div className="slot-change-error" role="alert" style={{ margin: '0 0 10px' }}>
+                        <AlertCircle size={15} />
+                        <div><b>{decisionError}</b></div>
+                      </div>
+                    )}
+
+                    <div className="slot-decision-panel">
+                      <label className="slot-decision-note-label">
+                        <span>Response note <em>(required)</em></span>
+                        <textarea
+                          rows={3}
+                          placeholder="Explain why this mandatory course removal request is approved or rejected…"
+                          value={responseNote}
+                          onChange={(e) => setResponseNote(e.target.value)}
+                          maxLength={2000}
+                        />
+                      </label>
+
+                      <div className="slot-decision-actions">
+                        <span className="slot-char-count">{responseNote.length}/2000</span>
+                        <div className="slot-decision-buttons">
+                          <button
+                            type="button"
+                            className="slot-btn-reject"
+                            onClick={() => handleDecision('Rejected')}
+                            disabled={deciding}
+                          >
+                            <X size={13} /> {deciding ? 'Saving…' : 'Reject'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() => handleDecision('Approved')}
+                            disabled={deciding}
+                          >
+                            <Check size={13} /> {deciding ? 'Saving…' : 'Approve removal'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="slot-request-notice">
+                    <Clock3 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <div>
+                      <b>Awaiting Coordinator review</b>
+                      Only a Coordinator can approve or reject mandatory-course removal requests.
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className={`slot-request-notice ${String(detailItem.status).toLowerCase()}`}>
+                  <Check size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div>
+                    <b>Decision recorded: {detailItem.status}</b>
+                    <div>{detailItem.responseNote || 'No response note recorded.'}</div>
+                    {detailItem.respondedBy?.fullName && (
+                      <div style={{ marginTop: 4, opacity: 0.85 }}>
+                        By {detailItem.respondedBy.fullName} ({detailItem.respondedBy.email})
+                        {detailItem.respondedAt ? ` · ${dateLabel(detailItem.respondedAt)}` : ''}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </WorkspacePage>
+      )}
+
+      {toast && (
+        <div className="slot-modal-toast slot-change-success" role="status">
+          {toast}
+        </div>
       )}
     </section>
   );

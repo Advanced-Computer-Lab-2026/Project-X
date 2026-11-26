@@ -38,8 +38,10 @@ export const createExtraHoursRequest = (data) => request('/extra-hours-requests'
 export const getExtraHoursRequests = (filters = {}, signal) => request('/extra-hours-requests', { params: filters, signal });
 export const getExtraHoursRequestById = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideExtraHoursRequest = (requestId, decisionData) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });
+export const withdrawExtraHoursRequest = (requestId) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
 export const getMyExtraHoursRequests = (params = {}, signal) => request('/me/extra-hours-requests', { params, signal });
 export const getMyExtraHoursRequestById = (requestId, signal) => request(`/me/extra-hours-requests/${encodeURIComponent(requestId)}`, { signal });
+export const getMyExtraHoursFinancialHistory = (page = 1, signal) => request('/me/extra-hours-financial-history', { params: { page }, signal });
 
 // Req 90-95: settling an approved extra-hours request (student routes use the signed-in student's token).
 const settlePath = (requestId, suffix = '') => `/me/extra-hours-requests/${encodeURIComponent(requestId)}${suffix}`;
@@ -55,6 +57,17 @@ export const confirmExtraHoursDeferral = (requestId) => request(settlePath(reque
 export const getExtraHoursReceipt = (requestId, signal) => request(settlePath(requestId, '/receipt'), { signal });
 export const getMyExtraHoursHistory = (requestId, signal) => request(settlePath(requestId, '/history'), { signal });
 export const getExtraHoursHistoryStaff = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/history`, { signal });
+
+// Reqs 98-102: Coordinator / Administrator extra-hours financial records, details, and refund/cancellation
+export const getExtraHoursFinancialRecords = (filters = {}, signal) => request('/extra-hours-financial-records', { params: filters, signal });
+export const exportExtraHoursFinancialRecords = (filters = {}) => {
+  const query = new URLSearchParams(filters);
+  return apiRequest(`/advising-students/extra-hours-financial-records/export?${query}`, { responseType: 'blob' });
+};
+export const getExtraHoursFinancialRecordById = (settlementId, signal) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}`, { signal });
+export const reverseExtraHoursFinancialRecord = (settlementId, reason) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reverse`, { method: 'POST', body: { reason } });
+export const requestExtraHoursReversal = (requestId, reason) => request(settlePath(requestId, '/reversal-request'), { method: 'POST', body: { reason } });
+export const rejectExtraHoursReversalRequest = (settlementId, note) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reject-reversal`, { method: 'POST', body: { note } });
 
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
@@ -98,10 +111,8 @@ export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/re
 export const processAdvisingSchedule = (id, termId) => request(`${schedulePath(id)}/process`, { method: 'POST', body: { termId } });
 export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedulePath(id)}/reopen`, { method: 'POST', body: { termId, reason } });
 
-// Advising exception requests (mandatory course removal, extra hours, exit exam, graduation plan).
-export const getMyAdvisingRequests = (params, signal) => request('/me/advising-requests', { params, signal });
-export const createMyAdvisingRequest = (payload) => request('/me/advising-requests', { method: 'POST', body: payload });
-export const withdrawMyAdvisingRequest = (requestId) => request(`/me/advising-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
+// Mandatory-course removal requests (Advisor submits; Coordinator reviews and decides).
+export const createMandatoryRemovalRequest = (payload) => request('/advising-requests', { method: 'POST', body: payload });
 export const getAdvisingRequestsStaff = (filters = {}, signal) => request('/advising-requests', { params: filters, signal });
 export const getAdvisingRequestByIdStaff = (requestId, signal) => request(`/advising-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideAdvisingRequestStaff = (requestId, decisionData) => request(`/advising-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });

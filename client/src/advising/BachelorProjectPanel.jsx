@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, GraduationCap, LoaderCircle, RotateCcw, Save, ShieldAlert, Trash2, TriangleAlert } from 'lucide-react';
+import DataTable from '../components/ui/DataTable.jsx';
 import { checkBachelorProject, getBachelorProject, removeBachelorProject, saveBachelorProject } from './api.js';
 import { hasUnsavedChanges, initialPanelState, notFinanciallyValidated, panelReducer, saveButtonState, selectionTotals, submissionBlocked } from './bachelorProjectState.js';
 
@@ -27,8 +28,9 @@ const creditCell = (course) => (Number(course.creditHours) > 0
   : <><span className="account-label inactive"><i/>Not set</span><span className="blocker-label">No official credit hours in the catalogue</span></>);
 const contactCell = (course) => (course.contactHours ? `${course.contactHours} / week` : <span className="table-muted">—</span>);
 
-// The shared .btn-primary style has no disabled look, so this panel marks its own disabled buttons (scoped, no global CSS change).
-const DISABLED_STYLE = { opacity: 0.45, cursor: 'not-allowed', transform: 'none', boxShadow: 'none' };
+// The new UI already removes hover and shows a not-allowed cursor on disabled buttons, but .btn-primary keeps its full
+// colour; this panel only adds the faded look so a disabled Save is recognisable (scoped, no global CSS change).
+const DISABLED_STYLE = { opacity: 0.45 };
 
 export function SaveProjectButton({ state, busy, hasProject, onSave }) {
   return (
@@ -233,7 +235,7 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
             {seasonInfo?.academicTerm && options.length === 0 ? (
               <StatePanel icon={<ShieldAlert size={22}/>} title="No additional courses available" text={`No published Core or Humanities course in ${seasonInfo.academicTerm.name} can be taken with the project. The project can still be added alone.`}/>
             ) : options.length > 0 && (
-              <table className="student-table">
+              <DataTable className="student-table" pageSize={20}>
                 <thead><tr><th></th><th>COURSE</th><th>CATEGORY</th><th>CREDIT HOURS</th><th>CONTACT HOURS</th><th>SEMESTER</th></tr></thead>
                 <tbody>
                   {options.map((course) => (
@@ -250,7 +252,7 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             )}
           </div>
 

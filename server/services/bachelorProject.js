@@ -256,10 +256,20 @@ export function additionalCoursesUsable(request, projectSchedule, courses = []) 
   return courses.every((c) => locked.has(normalizeCode(c.courseCode)));
 }
 
+/**
+ * A request that no longer holds the selection: rejected by the Coordinator, withdrawn by the Advisor (FR96) or
+ * refunded (FR102). A new request may then be submitted for the project's courses.
+ */
+export const requestClosed = (request) => Boolean(request && (request.coordinatorDecision === 'Rejected' || request.withdrawnAt || request.settlementStatus === 'Refunded'));
+/** Undecided and not withdrawn: the selection may still update this same request. */
+export const requestPendingOpen = (request) => Boolean(request && request.coordinatorDecision === 'Pending' && !request.withdrawnAt && !request.decidedAt);
+
 /** What the additional courses are waiting for, for the panel. */
 export function activationBlocker(request, usable) {
   if (!request) return null;
   if (usable) return null;
+  if (request.withdrawnAt) return 'The extra-hours request was withdrawn. Save the Bachelor Project again to submit a new request, or remove the additional courses.';
+  if (request.settlementStatus === 'Refunded') return 'The extra hours were refunded, so the courses left the schedule. Save the Bachelor Project again to submit a new request, or remove the additional courses.';
   if (request.coordinatorDecision === 'Pending') return 'Waiting for the Coordinator to approve the extra-hours request.';
   if (request.coordinatorDecision === 'Rejected') return 'The Coordinator rejected the extra-hours request. Change the selection to submit a new request, or remove the additional courses.';
   if (!['Settled', 'Deferred'].includes(request.settlementStatus)) return 'Approved. Waiting for the student to pay (or choose the next installment) for the extra hours.';

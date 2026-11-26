@@ -1,4 +1,5 @@
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { X, Copy, AlertCircle, AlertTriangle, CheckCircle, Info, ChevronDown, LoaderCircle } from 'lucide-react';
 import { duplicateTermOfferings, getDuplicationSource } from './api.js';
@@ -284,28 +285,35 @@ export function OfferingChecklist({ loading, error, hasTarget, selectable, unava
             {hasTarget && <span style={{ color: willSkip ? '#f59e0b' : 'inherit' }}><b>{willSkip}</b> will be skipped (already in the target term)</span>}
             {!hasTarget && <span style={{ opacity: 0.75 }}>Choose a target term to see which courses already exist there.</span>}
           </div>
-          <div style={{ maxHeight: '240px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '6px' }}>
-            {selectable.length === 0 && unavailable.length === 0 && (
-              <div style={{ padding: '10px 12px', fontSize: '0.85rem', opacity: 0.8 }}>This term has no course offerings.</div>
-            )}
-            {selectable.map((o) => (
-              <label key={o._id} style={{ display: 'flex', gap: '10px', alignItems: 'center', padding: '7px 12px', borderBottom: '1px solid var(--border-color)', cursor: disabled ? 'default' : 'pointer', fontSize: '0.85rem' }}>
-                <input type="checkbox" checked={selected.has(o._id)} onChange={() => onToggle(o._id)} disabled={disabled} aria-label={`Duplicate ${o.courseCode}`} />
-                <span style={{ fontWeight: 600, minWidth: '90px' }}>{o.courseCode}</span>
-                <span style={{ flex: 1 }}>{o.courseName}</span>
-                <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>{o.status} · {o.slotCount} slot(s)</span>
-                {o.existsInTarget && <span style={{ fontSize: '0.75rem', color: '#f59e0b' }}>Already in target</span>}
-              </label>
-            ))}
-            {unavailable.map((o) => (
-              <div key={o._id} style={{ display: 'flex', gap: '10px', alignItems: 'center', padding: '7px 12px', borderBottom: '1px solid var(--border-color)', fontSize: '0.85rem', opacity: 0.6 }} title={o.unavailableReason}>
-                <input type="checkbox" checked={false} disabled aria-label={`${o.courseCode} cannot be duplicated`} />
-                <span style={{ fontWeight: 600, minWidth: '90px' }}>{o.courseCode}</span>
-                <span style={{ flex: 1 }}>{o.courseName}</span>
-                <span style={{ fontSize: '0.75rem' }}>{o.status} · {o.unavailableReason}</span>
-              </div>
-            ))}
-          </div>
+          {selectable.length === 0 && unavailable.length === 0 ? (
+            <div className="empty-state" role="status"><b>This term has no course offerings.</b></div>
+          ) : (
+            <div className="student-table-wrap">
+              {/* Shared table component from the new UI; 50 rows per page keeps a whole term on one page. */}
+              <DataTable className="student-table" pageSize={50}>
+                <thead><tr><th></th><th>COURSE</th><th>STATUS</th><th>SLOTS</th><th>IN TARGET</th></tr></thead>
+                <tbody>
+                  {selectable.map((o) => (
+                    <tr key={o._id} style={{ cursor: 'default' }}>
+                      <td><input type="checkbox" checked={selected.has(o._id)} onChange={() => onToggle(o._id)} disabled={disabled} aria-label={`Duplicate ${o.courseCode}`} /></td>
+                      <td><span className="date-label">{o.courseCode}</span><br/><b>{o.courseName}</b></td>
+                      <td><span className="workflow-label"><i/>{o.status}</span></td>
+                      <td>{o.slotCount}</td>
+                      <td>{o.existsInTarget ? <span className="workflow-label gold"><i/>Already in target · will be skipped</span> : <span className="table-muted">—</span>}</td>
+                    </tr>
+                  ))}
+                  {unavailable.map((o) => (
+                    <tr key={o._id} style={{ cursor: 'default', opacity: 0.6 }} title={o.unavailableReason}>
+                      <td><input type="checkbox" checked={false} disabled aria-label={`${o.courseCode} cannot be duplicated`} /></td>
+                      <td><span className="date-label">{o.courseCode}</span><br/><b>{o.courseName}</b></td>
+                      <td><span className="account-label inactive"><i/>{o.status}</span></td>
+                      <td colSpan={2}><span className="table-muted">{o.unavailableReason}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTable>
+            </div>
+          )}
           {selectedCount === 0 && selectable.length > 0 && (
             <div style={{ fontSize: '0.8rem', marginTop: '4px', color: '#ef4444' }}>Select at least one course offering to duplicate.</div>
           )}

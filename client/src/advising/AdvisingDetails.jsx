@@ -1,5 +1,12 @@
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
+import GraduationDrafts from './GraduationDrafts.jsx';
+import ExitExamReview from './ExitExamReview.jsx';
+import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
+import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
+import StudentExitExamRequests from './StudentExitExamRequests.jsx';
+import ExtraHoursFinancialHistory from './ExtraHoursFinancialHistory.jsx';
+import './academic-record-term.css';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
@@ -7,10 +14,11 @@ import { getAcademicTerms } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
 import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
+import { getAdvisingRequestsStaff, getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -144,20 +152,53 @@ function Transcript({ studentId }) {
   );
 }
 
-function MandatoryCandidates({ studentId }) {
+const normalizeCode = (code) => String(code || '').replace(/\s+/g, '').toUpperCase();
+
+function MandatoryCandidates({ student, termId }) {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
+  const [requests, setRequests] = useState([]);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [requestingCourse, setRequestingCourse] = useState(null);
+
+  const studentId = student?._id;
+  const advisorId = student?.advisor?._id || student?.advisor;
+  const isStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const isAssignedAdvisor = user?.role === 'ADVISOR' && Boolean(advisorId) && String(advisorId) === String(user.id);
 
   useEffect(() => {
+    if (!studentId) return undefined;
     const controller = new AbortController();
     setData(null);
     setError(null);
-    getMandatoryCandidates(studentId, controller.signal)
-      .then(setData)
-      .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
+    Promise.all([
+      getMandatoryCandidates(studentId, controller.signal),
+      isStaff
+        ? getAdvisingRequestsStaff({ studentId }, controller.signal).catch((failure) => {
+            if (failure.name === 'AbortError') throw failure;
+            return [];
+          })
+        : Promise.resolve([]),
+    ])
+      .then(([candidatesRes, requestsRes]) => {
+        setData(candidatesRes);
+        setRequests(Array.isArray(requestsRes) ? requestsRes : []);
+      })
+      .catch((failure) => {
+        if (failure.name !== 'AbortError') setError(failure);
+      });
     return () => controller.abort();
-  }, [studentId, attempt]);
+  }, [studentId, isStaff, attempt]);
+
+  const requestByCode = new Map();
+  for (const item of requests) {
+    const key = normalizeCode(item.courseCode);
+    const existing = requestByCode.get(key);
+    if (!existing || (existing.status !== 'Pending' && item.status === 'Pending')) {
+      requestByCode.set(key, item);
+    }
+  }
 
   return (
     <div className="advisor-panel" style={{ marginTop: 19 }}>
@@ -177,21 +218,63 @@ function MandatoryCandidates({ studentId }) {
           <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="This student has no failed or unattended courses."/>
         ) : (
           <DataTable className="student-table">
-            <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th><th>STATUS</th><th>LAST ATTEMPT</th></tr></thead>
+            <thead>
+              <tr>
+                <th>COURSE CODE</th>
+                <th>COURSE NAME</th>
+                <th>CREDIT HOURS</th>
+                <th>STATUS</th>
+                <th>LAST ATTEMPT</th>
+                {isStaff && <th>REMOVAL REQUEST</th>}
+              </tr>
+            </thead>
             <tbody>
-              {data.candidates.map((course) => (
-                <tr key={course._id} style={{ cursor: 'default' }}>
-                  <td><span className="date-label">{course.courseCode}</span></td>
-                  <td><b>{course.courseName}</b></td>
-                  <td>{course.creditHours}</td>
-                  <td>{course.status === 'failed' ? <span className="account-label inactive"><i/>Failed</span> : <span className="workflow-label"><i/>Unattended</span>}</td>
-                  <td><span className="table-muted">{course.term} {course.academicYear}</span></td>
-                </tr>
-              ))}
+              {data.candidates.map((course) => {
+                const reqItem = requestByCode.get(normalizeCode(course.courseCode));
+                const isPending = reqItem?.status === 'Pending';
+                return (
+                  <tr key={course._id} style={{ cursor: 'default' }}>
+                    <td><span className="date-label">{course.courseCode}</span></td>
+                    <td><b>{course.courseName}</b></td>
+                    <td>{course.creditHours}</td>
+                    <td>{course.status === 'failed' ? <span className="account-label inactive"><i/>Failed</span> : <span className="workflow-label"><i/>Unattended</span>}</td>
+                    <td><span className="table-muted">{course.term} {course.academicYear}</span></td>
+                    {isStaff && (
+                      <td>
+                        {isPending ? (
+                          <span className="workflow-label gold"><i/>Pending review</span>
+                        ) : isAssignedAdvisor ? (
+                          <button
+                            type="button"
+                            className="subtle-button"
+                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            onClick={() => setRequestingCourse(course)}
+                          >
+                            Request removal
+                          </button>
+                        ) : reqItem?.status === 'Rejected' ? (
+                          <span className="table-muted">Last request rejected</span>
+                        ) : (
+                          <span className="table-muted">—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </DataTable>
         )}
       </div>
+      {requestingCourse && (
+        <MandatoryCourseRemovalModal
+          student={student}
+          course={requestingCourse}
+          termId={termId}
+          onClose={() => setRequestingCourse(null)}
+          onSubmitted={() => setAttempt((count) => count + 1)}
+        />
+      )}
     </div>
   );
 }
@@ -247,7 +330,7 @@ function Overview({ student, termId }) {
         </div>
       </div>
       <AdvisingSummaryCard studentId={student._id} termId={termId} onStatus={setLive}/>
-      <MandatoryCandidates studentId={student._id}/>
+      <MandatoryCandidates student={student} termId={termId}/>
     </>
   );
 }
@@ -749,6 +832,11 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
+  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id}/>;
+  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id}/>;
+  if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
   if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
@@ -770,6 +858,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
 function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
+  const [financialHistoryOpen, setFinancialHistoryOpen] = useState(false);
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -779,7 +868,17 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
   const recordId = self ? 'me' : studentId;
   const { user } = useAuth();
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
-  const pageTabs = self ? selfTabs : tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
+  const submittedTab = { id: 'submitted-plans', label: 'Submitted graduation plans' };
+  const pageTabs = self
+    ? user?.role === 'ADVISING_STUDENT'
+      ? [...selfTabs, { id: 'accepted-plans', label: 'Accepted graduation plan' }, { id: 'my-exit-exams', label: 'Exit-exam requests' }]
+      : selfTabs
+    : user?.role === 'ADVISOR'
+      ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
+      : user?.role === 'COORDINATOR'
+        ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
+        : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
@@ -806,11 +905,11 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
-          <div className="eyebrow">{self ? <>MY ACADEMIC RECORD <span className="eyebrow-dot">·</span> FR-54—57</> : <>ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</>}</div>
+          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
           <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>
-        {student && <div className="heading-actions"><span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
+        {student && <div className="heading-actions">{self && user?.role === 'ADVISING_STUDENT' && currentTab === 'history' && <button type="button" className="subtle-button" onClick={() => setFinancialHistoryOpen(true)}>Extra-hours financial history</button>}<span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
       </div>
 
       {error ? (
@@ -828,9 +927,13 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>}
-          {self && currentTab === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && currentTab === 'history' && <label className="academic-record-term">
+            <span className="academic-record-term-label">Academic term</span>
+            <span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span>
+          </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}
         </>
       )}
     </section>

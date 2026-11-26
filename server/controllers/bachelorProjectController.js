@@ -21,7 +21,7 @@ import { getExtraHoursDisplayStatus, historyEntry } from '../services/extraHours
 import {
   BachelorProjectError, PROJECT_SEASONS, requireProjectSeason, findProjectTerm, listAdditionalCandidates,
   resolveAdditionalCourses, countSelection, sameCourseSelection, additionalCoursesUsable, activationBlocker, courseHours,
-  coursesMissingCreditHours,
+  coursesMissingCreditHours, requestClosed, requestPendingOpen,
 } from '../services/bachelorProject.js';
 
 const fail = (res, status, code, message, hint, details) =>
@@ -226,18 +226,16 @@ async function prepareSelection(req, { forSave }) {
   // How the selection relates to the real request lifecycle.
   let plan;
   if (!additionalCourses.length) {
-    if (linked && linked.coordinatorDecision !== 'Rejected') {
+    if (linked && !requestClosed(linked)) {
       throw err(409, 'EXTRA_HOURS_REQUEST_OPEN', `The additional courses are part of a ${getExtraHoursDisplayStatus(linked).displayStatus.toLowerCase()} extra-hours request, so they cannot be removed here.`,
-        linked.coordinatorDecision === 'Pending'
-          ? 'The extra-hours workflow has no withdrawal step: ask the Coordinator to reject the pending request first, then remove the courses.'
-          : 'Approved extra hours can only be undone by the refund/cancellation step (Req 102).');
+        requestPendingOpen(linked) ? 'Withdraw the pending request first (Advising students → Extra-hours requests → Withdraw request, FR96), then remove the courses.' : 'Approved extra hours can only be undone through the refund or deferred-charge cancellation flow (FR102).');
     }
     plan = { action: 'none' };
-  } else if (!linked || linked.coordinatorDecision === 'Rejected') {
+  } else if (!linked || requestClosed(linked)) {
     plan = { action: 'create' };
   } else if (unchanged) {
     plan = { action: 'keep' };
-  } else if (linked.coordinatorDecision === 'Pending') {
+  } else if (requestPendingOpen(linked)) {
     plan = { action: 'update' };
   } else {
     throw err(409, 'EXTRA_HOURS_ALREADY_APPROVED', 'The extra-hours request for these courses is already approved, so the selection can no longer be changed.',
@@ -306,7 +304,7 @@ export const putBachelorProject = handle('save the Bachelor Project', async (req
     breakdown = calculateExtraHoursCostAndEligibility(student, requested, graduatingWithinOneYear, data.records);
     if (plan.action === 'create') {
       // Same rule as Req 83: one pending extra-hours request per student and term.
-      const otherPending = await ExtraHoursRequest.findOne({ student: student._id, academicTerm: projectTerm._id, coordinatorDecision: 'Pending' }).lean();
+      const otherPending = await ExtraHoursRequest.findOne({ student: student._id, academicTerm: projectTerm._id, coordinatorDecision: 'Pending', withdrawnAt: null }).lean();
       if (otherPending) {
         throw err(409, 'DUPLICATE_PENDING_REQUEST', `A pending extra-hours request already exists for this student in ${projectTerm.name}.`,
           'Wait for the Coordinator to decide the existing request, then save the Bachelor Project again.');
@@ -342,7 +340,7 @@ export const putBachelorProject = handle('save the Bachelor Project', async (req
     } else if (plan.action === 'update') {
       // Only while the Coordinator has not decided: the filter refuses if it was decided a moment ago.
       const updated = await ExtraHoursRequest.findOneAndUpdate(
-        { _id: linked._id, coordinatorDecision: 'Pending' },
+        { _id: linked._id, coordinatorDecision: 'Pending', withdrawnAt: null, decidedAt: null },
         { $set: requestFields, $push: { statusHistory: historyEntry('Updated', { ...actor, note: 'FR60 Bachelor Project selection changed.' }) } },
         { new: true, session, runValidators: true },
       ).lean();
@@ -382,11 +380,9 @@ export const removeBachelorProject = handle('remove the Bachelor Project', async
   const project = schedule.bachelorProject;
   if (!project) throw err(404, 'BACHELOR_PROJECT_NOT_FOUND', 'This draft has no Bachelor Project.', 'Refresh the page to see the current draft.');
   const linked = project.extraHoursRequest ? await ExtraHoursRequest.findById(project.extraHoursRequest).lean() : null;
-  if (linked && linked.coordinatorDecision !== 'Rejected') {
+  if (linked && !requestClosed(linked)) {
     throw err(409, 'EXTRA_HOURS_REQUEST_OPEN', 'The Bachelor Project has an open extra-hours request, so it cannot be removed here.',
-      linked.coordinatorDecision === 'Pending'
-        ? 'The extra-hours workflow has no withdrawal step: ask the Coordinator to reject the pending request first.'
-        : 'Approved extra hours can only be undone by the refund/cancellation step (Req 102).');
+      requestPendingOpen(linked) ? 'Withdraw the pending request first (Advising students → Extra-hours requests → Withdraw request, FR96), then remove the courses.' : 'Approved extra hours can only be undone through the refund or deferred-charge cancellation flow (FR102).');
   }
   const stored = await StudentSchedule.findOneAndUpdate({ _id: schedule._id, status: 'Draft' }, { $set: { bachelorProject: null } }, { new: true }).lean();
   if (!stored) throw err(409, 'DRAFT_CHANGED', 'The draft changed while the Bachelor Project was being removed.', 'Reload the draft and try again.');

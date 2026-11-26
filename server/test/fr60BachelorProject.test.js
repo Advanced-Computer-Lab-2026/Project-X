@@ -118,6 +118,7 @@ function installMocks(db, account) {
       if ('$ne' in value) return String(doc[key]) !== String(value.$ne);
       return true;
     }
+    if (value === null) return doc[key] === null || doc[key] === undefined;
     return String(doc[key]) === String(value);
   });
   mock.method(RevokedToken, 'exists', async () => null);
@@ -770,5 +771,42 @@ test('German courses are offered every term (shared rule from main), so they can
     const view = (await get(call)).body.data;
     assert.ok(view.seasons.Spring.candidates.some((c) => c.courseCode === 'DE 303'));
     assert.equal((await put(call, 'Spring', ['DE 303'])).status, 201);
+  });
+});
+
+// ======================================================================== latest extra-hours workflow on main (FR96 withdrawal, FR102 refund)
+test('a withdrawn request (FR96) no longer holds the selection: courses can be removed or a new request submitted', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    fails(await put(call, 'Winter', []), 409, 'EXTRA_HOURS_REQUEST_OPEN');
+    assert.match((await put(call, 'Winter', [])).body.error.hint, /Withdraw the pending request/);
+    db.requests[0].withdrawnAt = new Date(); // the Advisor withdrew it through FR96
+    const snapshot = structuredClone(db.requests[0]);
+    const view = (await get(call)).body.data.project;
+    assert.match(view.blocker, /withdrawn/);
+    const fresh = await put(call, 'Winter', ['CSEN 703']);
+    assert.equal(fresh.body.data.extraHoursAction, 'create', 'a withdrawn request is never updated');
+    assert.equal(db.requests.length, 2);
+    assert.deepEqual(db.requests[0], snapshot, 'the withdrawn request is kept unchanged');
+    assert.equal((await put(call, 'Winter', [])).status, 409, 'the new pending request holds the courses again');
+  });
+});
+
+test('a withdrawn pending request does not block a new one (same rule as Req 83 on main)', async () => {
+  const withdrawn = { _id: oid(0x7300), student: STUDENT_ID, advisor: ADVISOR_ID, academicTerm: T.winter27._id, coordinatorDecision: 'Pending', withdrawnAt: new Date(), settlementStatus: 'Unsettled', courses: [{ courseCode: 'CSEN901', creditHours: 3 }] };
+  await withServer('ADVISOR', baseDb({ requests: [withdrawn] }), async (call, db) => {
+    assert.equal((await put(call, 'Winter', ['CSEN 701'])).status, 201);
+    assert.equal(db.requests.length, 2);
+  });
+});
+
+test('refunded extra hours (FR102) are not usable and allow a new request', async () => {
+  await withServer('ADVISOR', baseDb(), async (call, db) => {
+    await put(call, 'Winter', ['CSEN 701']);
+    Object.assign(db.requests[0], { coordinatorDecision: 'Approved', settlementStatus: 'Refunded' });
+    const project = (await get(call)).body.data.project;
+    assert.equal(project.additionalCoursesUsable, false);
+    assert.match(project.blocker, /refunded/);
+    assert.equal((await put(call, 'Winter', ['CSEN 703'])).body.data.extraHoursAction, 'create');
   });
 });

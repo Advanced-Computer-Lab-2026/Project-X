@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, CheckCircle2, ClipboardList, LoaderCircle, Lock, Plus, Save, ShieldAlert, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth.js';
 import { getAcademicTerms } from '../api.js';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import ScheduleSlots from './ScheduleSlots.jsx';
 import ScheduleWorkflow from './ScheduleWorkflow.jsx';
+import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
 import BachelorProjectPanel from './BachelorProjectPanel.jsx';
 import {
-  addDraftCourse, addMandatoryCourses, createDraft, getAdvisingSummary, getDraft, getDraftValidation,
-  getEligibleCourses, removeDraftCourse, saveDraft,
+  addDraftCourse, addMandatoryCourses, createDraft, getAdvisingRequestsStaff, getAdvisingSummary,
+  getDraft, getDraftValidation, getEligibleCourses, removeDraftCourse, saveDraft,
 } from './api.js';
 import { dateLabel, timeLabel } from './format.js';
 import './extraHoursRequests.css';
@@ -102,7 +104,9 @@ function PreferencesPanel({ preferences }) {
   );
 }
 
-function MandatoryStep({ mandatory, editable, busy, onAdd }) {
+const normalizeCourseCode = (code) => String(code || '').replace(/\s+/g, '').toUpperCase();
+
+function MandatoryStep({ mandatory, editable, busy, onAdd, canRequestRemoval = false, pendingRemovalCodes = new Set(), onRequestRemoval }) {
   const [chosen, setChosen] = useState([]);
   const candidates = mandatory?.candidates || [];
   const selectable = candidates.filter((item) => !item.selected && item.hasPublishedOffering);
@@ -132,10 +136,16 @@ function MandatoryStep({ mandatory, editable, busy, onAdd }) {
           <StatePanel icon={<CheckCircle2 size={22}/>} title="No mandatory courses" text="This student has no failed or unattended courses to retake."/>
         ) : (
           <table className="student-table">
-            <thead><tr><th></th><th>COURSE</th><th>CREDIT HOURS</th><th>REASON</th><th>LAST ATTEMPT</th><th>STATE</th></tr></thead>
+            <thead>
+              <tr>
+                <th></th><th>COURSE</th><th>CREDIT HOURS</th><th>REASON</th><th>LAST ATTEMPT</th><th>STATE</th>
+                {(canRequestRemoval || pendingRemovalCodes.size > 0) && <th>REMOVAL</th>}
+              </tr>
+            </thead>
             <tbody>
               {candidates.map((item) => {
                 const canPick = !item.selected && item.hasPublishedOffering;
+                const isPendingRemoval = pendingRemovalCodes.has(normalizeCourseCode(item.courseCode));
                 return (
                   <tr key={item.courseCode} style={{ cursor: 'default' }}>
                     <td>
@@ -151,6 +161,25 @@ function MandatoryStep({ mandatory, editable, busy, onAdd }) {
                         : !item.hasPublishedOffering ? <span className="table-muted">{item.noOfferingReason || 'No published offering this term.'}</span>
                           : <span className="workflow-label"><i/>Pending</span>}
                     </td>
+                    {(canRequestRemoval || pendingRemovalCodes.size > 0) && (
+                      <td>
+                        {isPendingRemoval ? (
+                          <span className="workflow-label gold"><i/>Pending review</span>
+                        ) : canRequestRemoval ? (
+                          <button
+                            type="button"
+                            className="subtle-button"
+                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            disabled={busy}
+                            onClick={() => onRequestRemoval?.(item)}
+                          >
+                            Request removal
+                          </button>
+                        ) : (
+                          <span className="table-muted">—</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -221,7 +250,7 @@ function EligibleCourses({ eligible, error, onRetry, editable, busy, busyCode, o
 
 const LOCKED_HINT = 'Paid for or deferred through an extra-hours request — can only be removed by a refund or cancellation.';
 
-function DraftCourses({ draft, editable, busy, onRemove }) {
+function DraftCourses({ draft, editable, busy, onRemove, canRequestRemoval = false, pendingRemovalCodes = new Set(), onRequestRemoval }) {
   const courses = draft.courses || [];
   return (
     <div className="advisor-panel" style={{ marginTop: 19 }}>
@@ -246,8 +275,27 @@ function DraftCourses({ draft, editable, busy, onRemove }) {
                   <td>{course.mandatory ? <span className="account-label inactive"><i/>Mandatory</span> : <span className="workflow-label"><i/>Added by advisor</span>}
                     {course.extraHoursLocked && <span className="eh-lock" title={LOCKED_HINT}><Lock size={10}/> Extra hours</span>}</td>
                   <td>
-                    {course.extraHoursLocked ? <span className="table-muted" title={LOCKED_HINT}>Locked: {LOCKED_HINT}</span> : course.mandatory ? <span className="table-muted">Mandatory: removal needs an approved removal request</span>
-                      : editable && <button className="danger-button" disabled={busy} aria-label={`Remove ${course.courseCode}`} onClick={() => onRemove(course)}><Trash2 size={13}/> Remove</button>}
+                    {course.extraHoursLocked ? <span className="table-muted" title={LOCKED_HINT}>Locked: {LOCKED_HINT}</span>
+                      : course.mandatory ? (
+                        pendingRemovalCodes.has(normalizeCourseCode(course.courseCode)) ? (
+                          <span className="workflow-label gold"><i/>Removal pending Coordinator review</span>
+                        ) : canRequestRemoval ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="table-muted">Mandatory course</span>
+                            <button
+                              type="button"
+                              className="subtle-button"
+                              style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                              disabled={busy}
+                              onClick={() => onRequestRemoval?.(course)}
+                            >
+                              Request removal
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="table-muted">Mandatory: removal needs an approved removal request</span>
+                        )
+                      ) : editable && <button className="danger-button" disabled={busy} aria-label={`Remove ${course.courseCode}`} onClick={() => onRemove(course)}><Trash2 size={13}/> Remove</button>}
                   </td>
                 </tr>
               ))}
@@ -299,7 +347,11 @@ function ValidationPanel({ validation, error, onRetry }) {
 }
 
 function DraftScheduleBuilder({ student }) {
+  const { user } = useAuth();
   const studentId = student._id;
+  const advisorId = student?.advisor?._id || student?.advisor;
+  const isStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const isAssignedAdvisor = user?.role === 'ADVISOR' && Boolean(advisorId) && String(advisorId) === String(user.id);
   const [terms, setTerms] = useState([]);
   const [termId, setTermId] = useState('');
   const [termsError, setTermsError] = useState(null);
@@ -314,6 +366,8 @@ function DraftScheduleBuilder({ student }) {
   const [eligibleError, setEligibleError] = useState(null);
   const [validation, setValidation] = useState(null);
   const [validationError, setValidationError] = useState(null);
+  const [removalRequests, setRemovalRequests] = useState([]);
+  const [requestingRemoval, setRequestingRemoval] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [busy, setBusy] = useState(false);
@@ -332,7 +386,7 @@ function DraftScheduleBuilder({ student }) {
     return () => { current = false; };
   }, [termAttempt]);
 
-  // Eligible courses and validation depend on the draft; refresh them after every change.
+  // Eligible courses, removal request state, and validation depend on the draft; refresh them after every change.
   const loadSide = useCallback(async (signal) => {
     const eligibleCall = getEligibleCourses(studentId, termId, signal)
       .then((value) => { setEligible(value); setEligibleError(null); })
@@ -340,8 +394,13 @@ function DraftScheduleBuilder({ student }) {
     const validationCall = getDraftValidation(studentId, termId, signal)
       .then((value) => { setValidation(value); setValidationError(null); })
       .catch((failure) => { if (failure.name !== 'AbortError') setValidationError(failure); });
-    await Promise.all([eligibleCall, validationCall]);
-  }, [studentId, termId]);
+    const requestsCall = isStaff
+      ? getAdvisingRequestsStaff({ studentId }, signal)
+          .then((list) => { setRemovalRequests(Array.isArray(list) ? list : []); })
+          .catch((failure) => { if (failure.name !== 'AbortError') setRemovalRequests([]); })
+      : Promise.resolve();
+    await Promise.all([eligibleCall, validationCall, requestsCall]);
+  }, [studentId, termId, isStaff]);
 
   useEffect(() => {
     if (!termId) return undefined;
@@ -405,6 +464,11 @@ function DraftScheduleBuilder({ student }) {
     await loadSide();
   };
 
+  const pendingRemovalCodes = new Set(
+    removalRequests
+      .filter((item) => item.status === 'Pending')
+      .map((item) => normalizeCourseCode(item.courseCode))
+  );
   const draft = draftView?.draft;
   const editable = Boolean(draft) && isEditable(draft) && !readOnly;
   const hours = draftView || allowedHint || {};
@@ -487,9 +551,25 @@ function DraftScheduleBuilder({ student }) {
 
           {draftView && (
             <>
-              <MandatoryStep mandatory={draftView.mandatory} editable={editable} busy={busy} onAdd={addMandatory}/>
+              <MandatoryStep
+                mandatory={draftView.mandatory}
+                editable={editable}
+                busy={busy}
+                onAdd={addMandatory}
+                canRequestRemoval={isAssignedAdvisor}
+                pendingRemovalCodes={pendingRemovalCodes}
+                onRequestRemoval={setRequestingRemoval}
+              />
               <EligibleCourses eligible={eligible} error={eligibleError} onRetry={() => loadSide()} editable={editable} busy={busy} busyCode={busyCode} onAdd={addCourse}/>
-              <DraftCourses draft={draft} editable={editable} busy={busy} onRemove={setRemoving}/>
+              <DraftCourses
+                draft={draft}
+                editable={editable}
+                busy={busy}
+                onRemove={setRemoving}
+                canRequestRemoval={isAssignedAdvisor}
+                pendingRemovalCodes={pendingRemovalCodes}
+                onRequestRemoval={setRequestingRemoval}
+              />
               <BachelorProjectPanel studentId={studentId} termId={termId} reloadKey={reloadKey} onChanged={() => loadSide()}/>
               <div style={{ marginTop: 19 }}>
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
@@ -501,6 +581,20 @@ function DraftScheduleBuilder({ student }) {
         </>
       )}
 
+      {requestingRemoval && (
+        <MandatoryCourseRemovalModal
+          student={student}
+          course={requestingRemoval}
+          termId={termId}
+          onClose={() => setRequestingRemoval(null)}
+          onSubmitted={() => {
+            const code = requestingRemoval.courseCode;
+            setRequestingRemoval(null);
+            setToast(`Removal request submitted for ${code}.`);
+            loadSide();
+          }}
+        />
+      )}
       {removing && <RemoveDialog course={removing} busy={busy} onConfirm={confirmRemove} onCancel={closeRemove}/>}
       {toast && <div className="toast" role="status"><Check size={16}/><span>{toast}</span><button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
     </>
