@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Check,
   CircleDollarSign,
   CreditCard,
+  Download,
   LoaderCircle,
   RotateCcw,
   Search,
@@ -17,6 +18,7 @@ import DataTable from '../components/ui/DataTable.jsx';
 import {
   getExtraHoursFinancialRecords,
   getExtraHoursFinancialRecordById,
+  exportExtraHoursFinancialRecords,
   reverseExtraHoursFinancialRecord,
 } from './api.js';
 import { ExtraHoursHistory, fullDateTime, money } from './ExtraHoursHistory.jsx';
@@ -60,6 +62,10 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
   const [dateTo, setDateTo] = useState('');
   const [methodFilter, setMethodFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [exporting, setExporting] = useState(false), [loadedFilters, setLoadedFilters] = useState(null);
+  const filters = useMemo(() => ({ ...(search ? { q: search } : {}), ...(dateFrom ? { dateFrom } : {}),
+    ...(dateTo ? { dateTo } : {}), ...(methodFilter !== 'All' ? { method: methodFilter } : {}),
+    ...(statusFilter !== 'All' ? { status: statusFilter } : {}) }), [search, dateFrom, dateTo, methodFilter, statusFilter]);
 
   // Req 101 & 102: detail modal & reversal workflow
   const [selected, setSelected] = useState(null);
@@ -83,22 +89,17 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
     try {
       setLoading(true);
       setError(null);
-      const params = {};
-      if (search) params.q = search;
-      if (dateFrom) params.dateFrom = dateFrom;
-      if (dateTo) params.dateTo = dateTo;
-      if (methodFilter !== 'All') params.method = methodFilter;
-      if (statusFilter !== 'All') params.status = statusFilter;
-
-      const data = await getExtraHoursFinancialRecords(params, signal);
+      const data = await getExtraHoursFinancialRecords(filters, signal);
+      if (signal?.aborted) return;
       setRecords(data?.records || []);
       setSummary(data?.summary || null);
+      setLoadedFilters(filters);
     } catch (err) {
       if (err.name !== 'AbortError') setError(err.message || 'Failed to load financial records.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [search, dateFrom, dateTo, methodFilter, statusFilter]);
+  }, [filters]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,6 +114,22 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
     setDateTo('');
     setMethodFilter('All');
     setStatusFilter('All');
+  };
+
+  const exportReady = !loading && !error && !exporting && records.length > 0 && loadedFilters === filters && searchInput.trim() === search;
+  const downloadCsv = async () => {
+    if (!exportReady) return;
+    setExporting(true);
+    try {
+      const blob = await exportExtraHoursFinancialRecords(loadedFilters);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = `extra-hours-financial-records-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('Financial records exported using the displayed search and filters.');
+    } catch (failure) { showToast(`${failure.message} ${failure.hint || 'Reload the records and try again.'}`.trim(), 'error'); }
+    finally { setExporting(false); }
   };
 
   const openDetails = async (rec) => {
@@ -193,6 +210,7 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
       )}
 
       <div className="directory-panel">
+        <div className="eh-fin-export-actions"><span className="table-muted">Export includes all matching records across table pages.</span><button type="button" className="subtle-button" disabled={!exportReady} onClick={downloadCsv}><Download size={15}/>{exporting ? 'Exporting…' : 'Export CSV'}</button></div>
         {/* Search & Filter Toolbar (Reqs 99 & 100) */}
         <div className="eh-fin-toolbar">
           <label>
