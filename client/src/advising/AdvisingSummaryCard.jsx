@@ -30,7 +30,6 @@ function CourseCombobox({
       setQuery('');
     }
   }, [courseCode, courseName]);
-
   useEffect(() => {
     function handleClickOutside(event) {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
