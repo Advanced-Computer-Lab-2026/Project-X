@@ -6,6 +6,7 @@ import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
 import StudentExitExamRequests from './StudentExitExamRequests.jsx';
 import ExtraHoursFinancialHistory from './ExtraHoursFinancialHistory.jsx';
+import './academic-record-term.css';
 import RegisteredCourses from '../scheduling/RegisteredCourses.jsx';
 import ProcessedSchedule from '../scheduling/ProcessedSchedule.jsx';
 import { StudentWeeklySchedule } from '../scheduling/StudentWeeklySchedule.jsx';
@@ -828,7 +829,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
-          <div className="eyebrow">{self ? <>MY ACADEMIC RECORD <span className="eyebrow-dot">·</span> FR-54—57</> : <>ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</>}</div>
+          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
           <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>
@@ -850,7 +851,10 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
               <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>}
-          {self && currentTab === 'history' && <label className="assignment-select">Academic term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>}
+          {self && currentTab === 'history' && <label className="academic-record-term">
+            <span className="academic-record-term-label">Academic term</span>
+            <span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span>
+          </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
           {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}

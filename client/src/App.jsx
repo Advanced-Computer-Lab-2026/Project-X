@@ -176,7 +176,7 @@ function RegistryApp({ user }) {
         {isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Staff'); setNavOpen(false); }}><Users size={17}/><span>Staff</span></button>}
         {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
         {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && <>
-          {[['Overview','Dashboard'], ['history','Academic history'], ['transcript','Transcript'], ['Scheduling','My schedule'], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences']] : []), ['wallet','Wallet']].map(([id,label]) =>
+          {[['Overview','Dashboard'], ['history','Academic history'], ['transcript','Transcript'], ['Scheduling','My schedule'], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences'], ['my-exit-exams','Exit-exam requests']] : []), ['wallet','Wallet']].map(([id,label]) =>
             <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><BookOpen size={17}/><span>{label}</span></button>)}
         </>}
       </nav>
@@ -187,7 +187,7 @@ function RegistryApp({ user }) {
 
     {section !== 'Overview' && !selected && <nav className="workspace-breadcrumb" aria-label="Page navigation">
       <button className="back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>
+      <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>
     </nav>}
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
@@ -218,8 +218,8 @@ function RegistryApp({ user }) {
       <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services')}><CircleHelp size={14}/>Help desk</button></footer></div></main>}
 
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Overview' && <StudentDashboard user={user} onNavigate={setSection}/>}
-    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && ['history', 'transcript', 'preferences', 'wallet'].includes(section) && <main className="portal-content"><AdvisingDetails key={user.id} self hideTabs activeTab={section}/></main>}
-    {user.role === 'ADVISING_STUDENT' && section === 'My advisor' && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">ADVISING STUDENT · FR-15</div><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
+    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && ['history', 'transcript', 'preferences', 'wallet', ...(user.role === 'ADVISING_STUDENT' ? ['my-exit-exams'] : [])].includes(section) && <main className="portal-content"><AdvisingDetails key={user.id} self hideTabs activeTab={section}/></main>}
+    {user.role === 'ADVISING_STUDENT' && section === 'My advisor' && <main className="portal-content self-service"><section className="directory-section"><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Scheduling' && <ProcessedSchedule key={user.id} />}
     {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
