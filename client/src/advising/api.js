@@ -56,6 +56,11 @@ export const getExtraHoursReceipt = (requestId, signal) => request(settlePath(re
 export const getMyExtraHoursHistory = (requestId, signal) => request(settlePath(requestId, '/history'), { signal });
 export const getExtraHoursHistoryStaff = (requestId, signal) => request(`/extra-hours-requests/${encodeURIComponent(requestId)}/history`, { signal });
 
+// Reqs 98-102: Coordinator / Administrator extra-hours financial records, details, and refund/cancellation
+export const getExtraHoursFinancialRecords = (filters = {}, signal) => request('/extra-hours-financial-records', { params: filters, signal });
+export const getExtraHoursFinancialRecordById = (settlementId, signal) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}`, { signal });
+export const reverseExtraHoursFinancialRecord = (settlementId, reason) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reverse`, { method: 'POST', body: { reason } });
+
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',

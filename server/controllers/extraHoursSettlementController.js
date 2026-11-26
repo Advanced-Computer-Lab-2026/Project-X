@@ -10,6 +10,9 @@ import {
   getGatewayResult, cancelGatewayAttempt, handleGatewayNotification, confirmDeferral, getReceipt,
   getOwnHistory, getStaffHistory, assertAttemptId, assertRequestId,
 } from '../services/extraHoursSettlement.js';
+import {
+  listFinancialRecords, getFinancialRecordById, reverseFinancialRecord, assertSettlementId,
+} from '../services/extraHoursFinancialService.js';
 
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
 const ok = (res, data, status = 200) => res.status(status).json({ success: true, data });
@@ -148,3 +151,23 @@ export const paymobCallback = async (req, res) => {
   }
   return res.status(200).json({ success: true, data: { received: true } });
 };
+
+// Reqs 98-100 - GET /extra-hours-financial-records (Coordinator / Administrator)
+export const getFinancialRecords = handle(async (req, res) => {
+  const { q, search, dateFrom, dateTo, method, settlementOption, status } = req.query || {};
+  ok(res, await listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status }));
+});
+
+// Req 101 - GET /extra-hours-financial-records/:settlementId (Coordinator / Administrator)
+export const getFinancialRecordDetails = handle(async (req, res) => {
+  assertSettlementId(req.params.settlementId);
+  ok(res, await getFinancialRecordById(req.params.settlementId));
+});
+
+// Req 102 - POST /extra-hours-financial-records/:settlementId/reverse (Coordinator / Administrator)
+export const postReverseFinancialRecord = handle(async (req, res) => {
+  assertSettlementId(req.params.settlementId);
+  const reason = isPlainObject(req.body) ? req.body.reason : '';
+  const actor = { id: req.user?.id || req.auth?.id, role: req.user?.role || req.auth?.role || 'COORDINATOR' };
+  ok(res, await reverseFinancialRecord(req.params.settlementId, { actor, reason }));
+});
