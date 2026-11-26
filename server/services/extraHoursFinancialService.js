@@ -10,6 +10,7 @@ import { revokeExtraHours } from './extraHoursActivation.js';
 import { buildStatusEvents, getExtraHoursDisplayStatus, historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
 import { SettlementError } from './extraHoursErrors.js';
 import { CURRENCY, egpToWalletUnits, assertRequestId } from './extraHoursSettlement.js';
+import { notifyExtraHoursRefund } from './extraHoursNotifications.js';
 
 export const WALLET_REFUND_SOURCE_TYPE = 'EXTRA_HOURS_REFUND';
 export const walletRefundEventId = (requestId) => `extra-hours:${requestId}:refund`;
@@ -346,6 +347,15 @@ export async function reverseFinancialRecord(settlementId, { actor = {}, reason 
         { $set: { refundWalletTransactionId: String(walletResult.transaction?._id ?? '') } },
         { session },
       );
+
+      // The successful refund, wallet credit, revocation, audit event, and
+      // inbox notification share this transaction. A failed notice aborts all.
+      await notifyExtraHoursRefund({
+        settlement: { ...claimed, request: existing.request, student: existing.student },
+        actorId: actor.id,
+        actorRole: actor.role,
+        session,
+      });
     }
 
     return {

@@ -6,7 +6,7 @@ import CourseOffering from '../models/CourseOffering.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { activateExtraHours } from '../services/extraHoursActivation.js';
+import { activateExtraHours, revokeExtraHours } from '../services/extraHoursActivation.js';
 
 afterEach(() => mock.restoreAll());
 
@@ -15,6 +15,7 @@ const query = (value) => {
     select: () => q,
     session: () => q,
     lean: async () => value,
+    then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
   };
   return q;
 };
@@ -68,4 +69,33 @@ test('extra-hours activation advances the shared fence without overwriting a wor
   assert.equal(studentUpdate.update.$inc.workflowRevision, 1, 'activation still fences concurrent readiness checks');
   assert.equal(studentUpdate.update.$set, undefined);
   assert.equal(studentUpdate.options.session, session);
+});
+
+test('extra-hours revocation advances workflowRevision once in its transaction even when the visible status is workflow-owned', async () => {
+  const studentId = new mongoose.Types.ObjectId();
+  const termId = new mongoose.Types.ObjectId();
+  const requestId = new mongoose.Types.ObjectId();
+  const session = { transaction: true };
+  const request = { _id: requestId, student: studentId, academicTerm: termId };
+  let revisionWrite;
+  let historyWrite;
+
+  mock.method(StudentSchedule, 'findOne', () => query(null));
+  mock.method(ExtraHoursRequest, 'updateOne', (_filter, _update, options) => {
+    historyWrite = options;
+    return Promise.resolve({ matchedCount: 1 });
+  });
+  mock.method(Student, 'findById', () => query({ workflowStatus: 'Processed', blockingStep: '' }));
+  mock.method(Student, 'updateOne', (filter, update, options) => {
+    revisionWrite = { filter, update, options };
+    return Promise.resolve({ matchedCount: 1 });
+  });
+
+  const result = await revokeExtraHours(request, { session, settlementStatus: 'Refunded' });
+
+  assert.deepEqual(result, { removedCourses: [], workflow: null });
+  assert.equal(historyWrite.session, session);
+  assert.equal(String(revisionWrite.filter._id), String(studentId));
+  assert.deepEqual(revisionWrite.update, { $inc: { workflowRevision: 1 } });
+  assert.equal(revisionWrite.options.session, session);
 });

@@ -1,5 +1,21 @@
 # FR5: In-app notifications
 
+## FR-117 requirement
+
+> “Receive notifications about open or completed group-based schedule swaps,
+> advising schedule review and slot-change decisions, schedule processing or
+> reopening, extra-hours decisions, payments, deferred charges, refunds,
+> graduation-plan decisions and exit-exam decisions.”
+
+Business rule: “Only events relevant to the student's type and own requests are
+sent.” Stakeholders are Normal Student / Advising Student; dependency FR-5;
+Sprint 2; 4 marks.
+
+All 12 event categories in the requirement are implemented for their current
+authoritative workflows. Existing limitations are recorded below: historical
+generic graduation/exit records are not linked to the dedicated formal
+workflows, and live MongoDB transaction/index verification remains pending.
+
 All five roles open Notifications from the workspace header. The inbox loads
 20 records per page, newest first, and persists read status through the API.
 No notifications are generated merely by logging in or opening the inbox.
@@ -154,12 +170,11 @@ The existing ActivityEvent idempotency key and Notification unique key on
 repeated requests from creating duplicate notices.
 
 These notices cover formal dedicated GraduationPlan and ExitExamRequest
-decisions. The generic `AdvisingRequest` workflow still accepts its separate
-`Graduation Plan` and `Exit Exam` request types, and existing records remain
-unlinked from dedicated records. Whether those generic legacy/intake decisions
-also need FR-117 notices remains a product decision; this stage does not change
-generic request behavior. FR-117 refund notifications still depend on the
-missing authoritative FR-102 refund/reversal workflow.
+decisions. Current student submission routes use those dedicated workflows;
+the generic staff workflow is limited to mandatory-course removal. Legacy
+generic records, if present, are not migrated or linked to dedicated records.
+They do not produce formal graduation/exit decision notices through these
+dedicated transitions.
 
 Offline tests verify decision outcomes, recipient identity and type, event
 identity, retries, validation/concurrency behavior, and rollback when
@@ -167,6 +182,64 @@ notification persistence fails. They do not exercise MongoDB transaction
 rollback or the installed unique indexes against a live database. Live database
 verification remains pending and must use an explicitly approved isolated test
 target; the shared application database is not used by these offline tests.
+
+## FR-117 Stage 4: extra-hours refund
+
+After a paid extra-hours settlement is conditionally changed to `REFUNDED`, the
+refund is credited to the owning Advising Student's wallet, and the refund
+wallet transaction is linked, the service records an `EXTRA_HOURS_REFUNDED`
+ActivityEvent and an in-app notification for that same eligible active Advising
+Student. The message is: “Your extra-hours payment has been refunded to your
+wallet.” It contains no staff note, gateway detail, or amount. A direct
+Coordinator/Administrator reversal and execution of a pending student
+reversal request both use the same authoritative `reverseFinancialRecord`
+transition.
+
+The event identity is settlement-based: `extra-hours-refund:<settlementId>`
+(scoped to the student in the ActivityEvent idempotency key). The event and
+recipient-scoped inbox notification use the existing student workflow
+notification service and `(sourceEventId, recipientModel, recipientId)` unique
+index. The settlement claim, schedule/allowance revocation, capacity release,
+workflow revision increment, wallet ledger credit, refund reference, event, and
+notification all use the same MongoDB transaction. A failed notification write
+aborts the reversal; there is no non-transactional fallback. Repeated or
+concurrent reversal attempts cannot claim the same settlement twice. Pending
+request submission, request rejection, unpaid deferred-charge cancellation,
+failed reversals, and rolled-back transactions do not produce a refund notice.
+
+FR-117 coverage audit (12 listed categories): open group swaps, completed group
+swaps, advising schedule review, slot-change decisions, schedule processing,
+schedule reopening, extra-hours decisions, confirmed payments, confirmed
+deferrals, successful paid refunds, formal graduation-plan decisions, and
+formal exit-exam decisions are implemented as student in-app notices. Existing
+generic legacy graduation/exit request records are not linked to the dedicated
+formal workflows and are not notified by their transitions; current submission
+routes use the dedicated workflows and generic staff decisions cover mandatory
+course removal only. If product owners require notices for historical generic
+graduation/exit records, that compatibility scope remains a separate decision.
+No email notifications are added by FR-117.
+
+Offline tests verify service transaction/session propagation, conditional
+reversal, wallet linkage, notification identity, rollback behavior, and
+workflow-revision increments. Mocked tests cannot establish MongoDB's actual
+transaction retry/write-conflict behavior or installed-index enforcement.
+Those checks require an explicitly isolated replica-set integration target;
+live database verification remains pending.
+
+The opt-in test is `server/test/fr117ExtraHoursRefund.mongo.test.js`. From the
+`server` directory, run it only after `MONGO_TEST_URI` explicitly targets the
+separate `projectx_fr117_refund_test` database on the configured MongoDB
+deployment and `MONGO_URI` identifies the application database. It never falls
+back to `MONGO_URI`; it connects with `autoIndex: false` and `autoCreate: false`,
+requires a replica set or compatible sharded deployment, and fails before
+fixture writes if its collections or required unique/partial indexes are not
+already installed. The required unique constraints include student email and
+student ID, settlement reference/attempt/active key, wallet owner, wallet
+source event, ActivityEvent idempotency key, and recipient-scoped notification
+source event. The fixture uses random run-specific identity fields, records its
+generated IDs, and deletes only those records in `finally`; it verifies
+zero fixture-linked leftovers. No migration or index setup is performed by the
+test. It has not been executed as part of this change.
 
 ## Verification
 

@@ -18,6 +18,8 @@ import User from '../models/User.js';
 import Wallet from '../models/Wallet.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { RevokedToken } from '../models/RevokedToken.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
 const STUDENT_1 = id(101);
@@ -183,6 +185,7 @@ const setupSessionMock = () => {
     endSession: async () => {},
   };
   mock.method(mongoose, 'startSession', async () => fakeSession);
+  return fakeSession;
 };
 
 async function withServer(run) {
@@ -341,12 +344,15 @@ test('Req 101: Coordinator/Administrator can open details of a selected financia
 
 test('Req 102 (Paid Refund): Refunds paid charge to wallet once, revokes extra hours, pulls schedule course, and blocks double refund', async () => {
   setupAuthMocks();
-  setupSessionMock();
+  const transactionSession = setupSessionMock();
 
   let settlementState = { ...makePaidSettlement(), request: REQ_PAID, student: STUDENT_1, academicTerm: TERM };
   let requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
   let walletBalance = 500;
   let walletCredits = 0;
+  const createdEvents = [];
+  const createdNotifications = [];
+  const revisionWrites = [];
   let offeringState = {
     _id: OFFERING_1,
     enrolledCount: 5,
@@ -406,7 +412,27 @@ test('Req 102 (Paid Refund): Refunds paid charge to wallet once, revokes extra h
   mock.method(Course, 'find', () => query([]));
   mock.method(CourseOffering, 'find', () => query([]));
   mock.method(AcademicTerm, 'findById', () => query(termDoc));
-  mock.method(Student, 'updateOne', () => query({ matchedCount: 1 }));
+  mock.method(Student, 'updateOne', (filter, update, options) => {
+    revisionWrites.push({ filter, update, options });
+    return query({ matchedCount: 1 });
+  });
+  mock.method(Student, 'findOne', () => query({ _id: STUDENT_1 }).select('_id'));
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async (docs, options) => {
+    assert.ok(options.session, 'refund ActivityEvent must join the reversal transaction');
+    const event = { _id: id(952), ...docs[0] };
+    createdEvents.push(event);
+    return [event];
+  });
+  mock.method(ActivityEvent, 'updateOne', (_filter, _update, options) => {
+    assert.ok(options.session, 'refund event receipt must join the reversal transaction');
+    return query({ matchedCount: 1 });
+  });
+  mock.method(Notification, 'findOneAndUpdate', (filter, update, options) => {
+    assert.ok(options.session, 'refund notification must join the reversal transaction');
+    createdNotifications.push({ filter, values: update.$setOnInsert });
+    return query({ _id: id(953), ...update.$setOnInsert });
+  });
   mock.method(WalletTransaction, 'findOne', () => query(null));
   mock.method(Wallet, 'updateOne', () => query({ matchedCount: 1 }));
   mock.method(Wallet, 'findOneAndUpdate', (_f, update) => {
@@ -434,6 +460,21 @@ test('Req 102 (Paid Refund): Refunds paid charge to wallet once, revokes extra h
     assert.equal(offeringState.scheduleSlots[0].enrolledCount, 2);
     assert.equal(requestState.settlementStatus, 'Refunded');
     assert.equal(requestState.statusHistory.at(-1).status, 'Refunded');
+    assert.equal(createdEvents.length, 1);
+    assert.equal(createdEvents[0].action, 'EXTRA_HOURS_REFUNDED');
+    assert.equal(createdEvents[0].details.settlementId, SETTLE_PAID);
+    assert.equal(createdEvents[0].idempotencyKey, `fr117:extra-hours-refund:${SETTLE_PAID}:${STUDENT_1}`);
+    assert.equal(createdNotifications.length, 1);
+    assert.equal(String(createdNotifications[0].filter.recipientId), STUDENT_1);
+    assert.equal(createdNotifications[0].filter.recipientModel, 'Student');
+    assert.equal(createdNotifications[0].filter.sourceEventId, id(952));
+    assert.equal(createdNotifications[0].values.type, 'EXTRA_HOURS_REFUNDED');
+    assert.equal(createdNotifications[0].values.title, 'Extra-hours payment refunded');
+    assert.equal(createdNotifications[0].values.message, 'Your extra-hours payment has been refunded to your wallet.');
+    assert.equal(createdNotifications[0].values.relatedEntityId, REQ_PAID);
+    assert.equal(revisionWrites.length, 1, 'revocation advances the shared fence once');
+    assert.equal(revisionWrites[0].update.$inc.workflowRevision, 1);
+    assert.equal(revisionWrites[0].options.session, transactionSession);
 
     // 2nd refund attempt is blocked (cannot refund twice)
     const res2 = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reverse`, {
@@ -446,16 +487,18 @@ test('Req 102 (Paid Refund): Refunds paid charge to wallet once, revokes extra h
     assert.equal(body2.error.code, 'ALREADY_REFUNDED');
     assert.equal(walletBalance, 3500);
     assert.equal(walletCredits, 1);
+    assert.equal(createdNotifications.length, 1, 'a duplicate reversal cannot create another notice');
   });
 });
 
 test('Req 102 (Deferred Cancel): Cancels unpaid deferred charge without crediting wallet and revokes extra hours', async () => {
   setupAuthMocks();
-  setupSessionMock();
+  const transactionSession = setupSessionMock();
 
   let settlementState = { ...makeDeferredSettlement(), request: REQ_DEFERRED, student: STUDENT_2, academicTerm: TERM };
   let requestState = { ...makeDeferredRequest(), student: STUDENT_2, academicTerm: TERM };
   let walletCalled = false;
+  let refundNoticeCalls = 0;
 
   mock.method(ExtraHoursSettlement, 'findById', () => query({
     ...settlementState,
@@ -478,7 +521,15 @@ test('Req 102 (Deferred Cancel): Cancels unpaid deferred charge without creditin
     return query({ matchedCount: 1 });
   });
   mock.method(ExtraHoursRequest, 'countDocuments', () => query(0));
-  mock.method(Student, 'updateOne', () => query({ matchedCount: 1 }));
+  let revisionSession;
+  mock.method(Student, 'updateOne', (_filter, update, options) => {
+    assert.equal(update.$inc.workflowRevision, 1);
+    revisionSession = options.session;
+    return query({ matchedCount: 1 });
+  });
+  mock.method(Student, 'findOne', () => query({ _id: STUDENT_2 }).select('_id'));
+  mock.method(ActivityEvent, 'create', async () => { refundNoticeCalls += 1; return []; });
+  mock.method(Notification, 'findOneAndUpdate', async () => { refundNoticeCalls += 1; });
   mock.method(Wallet, 'findOneAndUpdate', () => { walletCalled = true; return query(null); });
 
   await withServer(async (base) => {
@@ -494,6 +545,8 @@ test('Req 102 (Deferred Cancel): Cancels unpaid deferred charge without creditin
     assert.equal(walletCalled, false);
     assert.equal(requestState.settlementStatus, 'Cancelled');
     assert.equal(requestState.statusHistory.at(-1).status, 'Cancelled');
+    assert.equal(refundNoticeCalls, 0, 'an unpaid deferred cancellation is not a refund');
+    assert.equal(revisionSession, transactionSession);
   });
 });
 
@@ -503,11 +556,14 @@ test('Req 102 (Processed Schedule Guard): Blocks reversal with 409 if student sc
 
   const settlementState = { ...makeDeferredSettlement(), request: REQ_DEFERRED, student: STUDENT_2, academicTerm: TERM };
   const requestState = { ...makeDeferredRequest(), student: STUDENT_2, academicTerm: TERM };
+  let eventOrNoticeWrites = 0;
 
   mock.method(ExtraHoursSettlement, 'findById', () => query(settlementState));
   mock.method(ExtraHoursRequest, 'findById', () => query(requestState));
   mock.method(ExtraHoursSettlement, 'findOneAndUpdate', () => query({ ...settlementState, status: 'CANCELLED' }));
   mock.method(StudentSchedule, 'findOne', () => query({ _id: SCHEDULE_1, status: 'Processed', courses: [] }));
+  mock.method(ActivityEvent, 'create', async () => { eventOrNoticeWrites += 1; return []; });
+  mock.method(Notification, 'findOneAndUpdate', async () => { eventOrNoticeWrites += 1; });
 
   await withServer(async (base) => {
     const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_DEFERRED}/reverse`, {
@@ -518,6 +574,7 @@ test('Req 102 (Processed Schedule Guard): Blocks reversal with 409 if student sc
     assert.equal(res.status, 409);
     const body = await res.json();
     assert.equal(body.error.code, 'SCHEDULE_NOT_DRAFT');
+    assert.equal(eventOrNoticeWrites, 0, 'a rejected reversal has no refund event or notification');
   });
 });
 
@@ -591,16 +648,32 @@ test('Req 102 (Session Propagation & Rollback): Wallet refund shares outer trans
     return [{ _id: id(951), ...docs[0] }];
   });
 
-  // Simulate a failure AFTER wallet credit (when linking refundWalletTransactionId on ExtraHoursSettlement)
-  mock.method(ExtraHoursSettlement, 'updateOne', () => {
-    throw new Error('Simulated DB failure after wallet credit');
+  // Fail the in-app notice after the wallet credit and settlement linkage. The
+  // transaction must abort every write, including the revision fence.
+  mock.method(ExtraHoursSettlement, 'updateOne', (_filter, _update, options) => {
+    seenSessions.push(['ExtraHoursSettlement.updateOne', options?.session]);
+    return query({ matchedCount: 1 });
+  });
+  mock.method(Student, 'findOne', () => query({ _id: STUDENT_1 }).select('_id'));
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async (docs, options) => {
+    seenSessions.push(['ActivityEvent.create', options?.session]);
+    return [{ _id: id(954), ...docs[0] }];
+  });
+  mock.method(Notification, 'findOneAndUpdate', (_filter, _update, options) => {
+    seenSessions.push(['Notification.findOneAndUpdate', options?.session]);
+    throw new Error('Simulated notification persistence failure');
+  });
+  mock.method(ActivityEvent, 'updateOne', (_filter, _update, options) => {
+    seenSessions.push(['ActivityEvent.updateOne', options?.session]);
+    return query({ matchedCount: 1 });
   });
 
   await withServer(async (base) => {
     const res = await fetch(`${base}/extra-hours-financial-records/${SETTLE_PAID}/reverse`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reason: 'Test rollback after wallet credit' }),
+      body: JSON.stringify({ reason: 'Test rollback after notification failure' }),
     });
     assert.equal(res.status, 500);
   });
@@ -612,6 +685,7 @@ test('Req 102 (Session Propagation & Rollback): Wallet refund shares outer trans
   for (const [op, sess] of seenSessions) {
     assert.ok(sess, `${op} must receive the outer transaction session`);
   }
+  assert.ok(seenSessions.some(([op]) => op === 'Notification.findOneAndUpdate'));
 });
 
 test('Financial-reversal request workflow: student submits, blocks duplicate, Coordinator rejects or approves, and filter works', async () => {
@@ -626,6 +700,7 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     reversalRequest: { status: 'NONE', reason: '', requestedAt: null, requestedBy: null, decidedAt: null, decidedBy: null, decisionNote: '' },
   };
   let requestState = { ...makePaidRequest(), student: STUDENT_1, academicTerm: TERM };
+  let refundEventWrites = 0;
 
   mock.method(ExtraHoursRequest, 'findOne', () => query(requestState));
   mock.method(ExtraHoursSettlement, 'findOne', () => query(settlementState));
@@ -664,6 +739,8 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     if (update?.$push?.statusHistory) requestState.statusHistory = [...requestState.statusHistory, update.$push.statusHistory];
     return query({ matchedCount: 1 });
   });
+  mock.method(ActivityEvent, 'create', async () => { refundEventWrites += 1; return []; });
+  mock.method(Notification, 'findOneAndUpdate', async () => { refundEventWrites += 1; });
 
   await withServer(async (base) => {
     // 1. Student submits financial-reversal request
@@ -706,5 +783,6 @@ test('Financial-reversal request workflow: student submits, blocks duplicate, Co
     assert.equal(bodyRej.data.record.status, 'SUCCEEDED');
     assert.equal(bodyRej.data.record.reversalRequest.status, 'REJECTED');
     assert.equal(requestState.statusHistory.at(-1).status, 'Reversal Request Rejected');
+    assert.equal(refundEventWrites, 0, 'request submission and rejection do not emit successful-refund notices');
   });
 });

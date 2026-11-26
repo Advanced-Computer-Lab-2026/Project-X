@@ -56,3 +56,25 @@ export function notifyExtraHoursSettlement({ settlement, session }) {
     session,
   });
 }
+
+export function notifyExtraHoursRefund({ settlement, actorId, actorRole, session }) {
+  if (settlement.status !== 'REFUNDED') throw new Error('Only a completed paid refund can be notified.');
+  if (!settlement._id || !settlement.student || !settlement.request) {
+    throw new Error('A persisted extra-hours settlement is required for its refund notification.');
+  }
+
+  return notifyStudentWorkflowTransition({
+    studentId: settlement.student,
+    studentType: 'Advising',
+    actorId,
+    actorRole,
+    eventAction: 'EXTRA_HOURS_REFUNDED',
+    eventKey: `extra-hours-refund:${settlement._id}`,
+    notificationType: 'EXTRA_HOURS_REFUNDED',
+    title: 'Extra-hours payment refunded',
+    message: 'Your extra-hours payment has been refunded to your wallet.',
+    relatedEntityId: settlement.request,
+    details: { settlementId: settlement._id, requestId: settlement.request },
+    session,
+  });
+}

@@ -303,8 +303,12 @@ export async function revokeExtraHours(request, {
       const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, scheduleAfter);
       workflow = { workflowStatus: derived.workflowStatus, blockingStep: derived.blockingStep };
     }
-    await Student.updateOne({ _id: request.student }, { $set: workflow }, { session });
   }
+
+  // Any successful reversal changes the authoritative inputs used by schedule
+  // readiness, even when the displayed status is unchanged or is owned by
+  // another workflow. Write the shared fence exactly once in this transaction.
+  await advanceAdvisingWorkflowRevision(request.student, session, workflow);
 
   return { removedCourses, workflow };
 }
