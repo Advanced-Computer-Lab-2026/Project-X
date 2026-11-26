@@ -105,10 +105,8 @@ export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/re
 export const processAdvisingSchedule = (id, termId) => request(`${schedulePath(id)}/process`, { method: 'POST', body: { termId } });
 export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedulePath(id)}/reopen`, { method: 'POST', body: { termId, reason } });
 
-// Advising exception requests (mandatory course removal, extra hours, exit exam, graduation plan).
-export const getMyAdvisingRequests = (params, signal) => request('/me/advising-requests', { params, signal });
-export const createMyAdvisingRequest = (payload) => request('/me/advising-requests', { method: 'POST', body: payload });
-export const withdrawMyAdvisingRequest = (requestId) => request(`/me/advising-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
+// Mandatory-course removal requests (Advisor submits; Coordinator reviews and decides).
+export const createMandatoryRemovalRequest = (payload) => request('/advising-requests', { method: 'POST', body: payload });
 export const getAdvisingRequestsStaff = (filters = {}, signal) => request('/advising-requests', { params: filters, signal });
 export const getAdvisingRequestByIdStaff = (requestId, signal) => request(`/advising-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideAdvisingRequestStaff = (requestId, decisionData) => request(`/advising-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });

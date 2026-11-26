@@ -14,10 +14,11 @@ import { getAcademicTerms } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
 import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
 import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Clock3, LoaderCircle, TriangleAlert, ChevronDown, Download, Plus, Trash2, Save, WalletCards } from 'lucide-react';
-import { getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
+import { getAdvisingRequestsStaff, getAdvisingStudent, getMandatoryCandidates, getMyWallet, getTranscript, updateMyPreferences } from './api.js';
 
 // Tabs of the advising details page. "overview" is FR53 + FR61.
 // The other tabs are reserved for FR54-58 (Sho3eib): to plug a view in, render the
@@ -151,20 +152,53 @@ function Transcript({ studentId }) {
   );
 }
 
-function MandatoryCandidates({ studentId }) {
+const normalizeCode = (code) => String(code || '').replace(/\s+/g, '').toUpperCase();
+
+function MandatoryCandidates({ student, termId }) {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
+  const [requests, setRequests] = useState([]);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [requestingCourse, setRequestingCourse] = useState(null);
+
+  const studentId = student?._id;
+  const advisorId = student?.advisor?._id || student?.advisor;
+  const isStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const isAssignedAdvisor = user?.role === 'ADVISOR' && Boolean(advisorId) && String(advisorId) === String(user.id);
 
   useEffect(() => {
+    if (!studentId) return undefined;
     const controller = new AbortController();
     setData(null);
     setError(null);
-    getMandatoryCandidates(studentId, controller.signal)
-      .then(setData)
-      .catch((failure) => { if (failure.name !== 'AbortError') setError(failure); });
+    Promise.all([
+      getMandatoryCandidates(studentId, controller.signal),
+      isStaff
+        ? getAdvisingRequestsStaff({ studentId }, controller.signal).catch((failure) => {
+            if (failure.name === 'AbortError') throw failure;
+            return [];
+          })
+        : Promise.resolve([]),
+    ])
+      .then(([candidatesRes, requestsRes]) => {
+        setData(candidatesRes);
+        setRequests(Array.isArray(requestsRes) ? requestsRes : []);
+      })
+      .catch((failure) => {
+        if (failure.name !== 'AbortError') setError(failure);
+      });
     return () => controller.abort();
-  }, [studentId, attempt]);
+  }, [studentId, isStaff, attempt]);
+
+  const requestByCode = new Map();
+  for (const item of requests) {
+    const key = normalizeCode(item.courseCode);
+    const existing = requestByCode.get(key);
+    if (!existing || (existing.status !== 'Pending' && item.status === 'Pending')) {
+      requestByCode.set(key, item);
+    }
+  }
 
   return (
     <div className="advisor-panel" style={{ marginTop: 19 }}>
@@ -184,21 +218,63 @@ function MandatoryCandidates({ studentId }) {
           <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="This student has no failed or unattended courses."/>
         ) : (
           <DataTable className="student-table">
-            <thead><tr><th>COURSE CODE</th><th>COURSE NAME</th><th>CREDIT HOURS</th><th>STATUS</th><th>LAST ATTEMPT</th></tr></thead>
+            <thead>
+              <tr>
+                <th>COURSE CODE</th>
+                <th>COURSE NAME</th>
+                <th>CREDIT HOURS</th>
+                <th>STATUS</th>
+                <th>LAST ATTEMPT</th>
+                {isStaff && <th>REMOVAL REQUEST</th>}
+              </tr>
+            </thead>
             <tbody>
-              {data.candidates.map((course) => (
-                <tr key={course._id} style={{ cursor: 'default' }}>
-                  <td><span className="date-label">{course.courseCode}</span></td>
-                  <td><b>{course.courseName}</b></td>
-                  <td>{course.creditHours}</td>
-                  <td>{course.status === 'failed' ? <span className="account-label inactive"><i/>Failed</span> : <span className="workflow-label"><i/>Unattended</span>}</td>
-                  <td><span className="table-muted">{course.term} {course.academicYear}</span></td>
-                </tr>
-              ))}
+              {data.candidates.map((course) => {
+                const reqItem = requestByCode.get(normalizeCode(course.courseCode));
+                const isPending = reqItem?.status === 'Pending';
+                return (
+                  <tr key={course._id} style={{ cursor: 'default' }}>
+                    <td><span className="date-label">{course.courseCode}</span></td>
+                    <td><b>{course.courseName}</b></td>
+                    <td>{course.creditHours}</td>
+                    <td>{course.status === 'failed' ? <span className="account-label inactive"><i/>Failed</span> : <span className="workflow-label"><i/>Unattended</span>}</td>
+                    <td><span className="table-muted">{course.term} {course.academicYear}</span></td>
+                    {isStaff && (
+                      <td>
+                        {isPending ? (
+                          <span className="workflow-label gold"><i/>Pending review</span>
+                        ) : isAssignedAdvisor ? (
+                          <button
+                            type="button"
+                            className="subtle-button"
+                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            onClick={() => setRequestingCourse(course)}
+                          >
+                            Request removal
+                          </button>
+                        ) : reqItem?.status === 'Rejected' ? (
+                          <span className="table-muted">Last request rejected</span>
+                        ) : (
+                          <span className="table-muted">—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
             </tbody>
           </DataTable>
         )}
       </div>
+      {requestingCourse && (
+        <MandatoryCourseRemovalModal
+          student={student}
+          course={requestingCourse}
+          termId={termId}
+          onClose={() => setRequestingCourse(null)}
+          onSubmitted={() => setAttempt((count) => count + 1)}
+        />
+      )}
     </div>
   );
 }
@@ -254,7 +330,7 @@ function Overview({ student, termId }) {
         </div>
       </div>
       <AdvisingSummaryCard studentId={student._id} termId={termId} onStatus={setLive}/>
-      <MandatoryCandidates studentId={student._id}/>
+      <MandatoryCandidates student={student} termId={termId}/>
     </>
   );
 }
