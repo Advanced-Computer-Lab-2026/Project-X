@@ -6,7 +6,7 @@ import {
   putSettlementChoice, getSettlement, postPayWithWallet, postPayWithGateway, postRetryGateway,
   getGatewayAttemptResult, postCancelGatewayAttempt, postConfirmDeferral, getSettlementReceipt,
   getMyHistory, getStaffRequestHistory, paymobCallback,
-  getFinancialRecords, getFinancialRecordDetails, postReverseFinancialRecord,
+  getFinancialRecords, getFinancialRecordsExport, getFinancialRecordDetails, postReverseFinancialRecord,
 } from '../controllers/extraHoursSettlementController.js';
 
 // Extra-hours settlement (Reqs 90-95) & financial records (Reqs 98-102). Mounted in server.js at /api/advising-students
@@ -35,6 +35,7 @@ router.get('/extra-hours-requests/:requestId/history', staffOnly, getStaffReques
 
 // Reqs 98-102: Extra-hours financial records, search/filter, details & refund/cancellation (Coordinator / Administrator).
 router.get('/extra-hours-financial-records', financialAdminOnly, getFinancialRecords);
+router.get('/extra-hours-financial-records/export', financialAdminOnly, getFinancialRecordsExport);
 router.get('/extra-hours-financial-records/:settlementId', financialAdminOnly, getFinancialRecordDetails);
 router.post('/extra-hours-financial-records/:settlementId/reverse', financialAdminOnly, postReverseFinancialRecord);
 

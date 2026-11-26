@@ -60,6 +60,10 @@ export const getExtraHoursHistoryStaff = (requestId, signal) => request(`/extra-
 
 // Reqs 98-102: Coordinator / Administrator extra-hours financial records, details, and refund/cancellation
 export const getExtraHoursFinancialRecords = (filters = {}, signal) => request('/extra-hours-financial-records', { params: filters, signal });
+export const exportExtraHoursFinancialRecords = (filters = {}) => {
+  const query = new URLSearchParams(filters);
+  return apiRequest(`/advising-students/extra-hours-financial-records/export?${query}`, { responseType: 'blob' });
+};
 export const getExtraHoursFinancialRecordById = (settlementId, signal) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}`, { signal });
 export const reverseExtraHoursFinancialRecord = (settlementId, reason) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reverse`, { method: 'POST', body: { reason } });
 
