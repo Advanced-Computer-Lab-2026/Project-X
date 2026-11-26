@@ -1,3 +1,4 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -215,8 +216,8 @@ export function ExtraHoursSettlementModal({ request, onClose, onChanged, onViewR
   const nextDisabled = Boolean(busy) || (step === 1 && savedChoice !== choice) || (step === 2 && (choice === 'PAY_NOW' ? !method : !next));
 
   return (
-    <div className="extra-hours-modal-overlay" onClick={close}>
-      <div className="extra-hours-modal" role="dialog" aria-modal="true" aria-labelledby="eh-settle-title" onClick={(e) => e.stopPropagation()}>
+    <WorkspacePage title="Academic services" onBack={close}>
+      <div className="extra-hours-modal" role="region"  aria-labelledby="eh-settle-title" onClick={(e) => e.stopPropagation()}>
         <div className="extra-hours-modal-head">
           <div>
             <div className="eyebrow">EXTRA CREDIT HOURS · SETTLEMENT</div>
@@ -388,7 +389,7 @@ export function ExtraHoursSettlementModal({ request, onClose, onChanged, onViewR
         </div>
       </div>
       <Toast toast={toast} />
-    </div>
+    </WorkspacePage>
   );
 }
 
@@ -426,8 +427,8 @@ export function ExtraHoursReceiptModal({ requestId, onClose }) {
 
   // Portalled to <body> so the print rules of the surrounding (print-hidden) requests card do not hide it.
   return createPortal(
-    <div className="extra-hours-modal-overlay eh-receipt-overlay" onClick={onClose}>
-      <div className="extra-hours-modal receipt-printable" role="dialog" aria-modal="true" aria-labelledby="eh-receipt-title" onClick={(e) => e.stopPropagation()}>
+    <WorkspacePage title="Payment receipt" onBack={onClose}>
+      <div className="extra-hours-modal receipt-printable" aria-labelledby="eh-receipt-title" onClick={(e) => e.stopPropagation()}>
         <div className="extra-hours-modal-head">
           <div>
             <div className="eyebrow">GERMAN UNIVERSITY IN CAIRO · EXTRA CREDIT HOURS</div>
@@ -487,7 +488,7 @@ export function ExtraHoursReceiptModal({ requestId, onClose }) {
           {data && <button type="button" className="btn-primary" onClick={() => window.print()}><Printer size={13} /> Print / Save as PDF</button>}
         </div>
       </div>
-    </div>,
+    </WorkspacePage>,
     document.body
   );
 }
@@ -545,8 +546,8 @@ export function ExtraHoursPaymentReturn({ onClose }) {
   const reason = result?.failureReason ? String(result.failureReason).slice(0, 300) : '';
 
   return (
-    <div className="extra-hours-modal-overlay">
-      <div className="extra-hours-modal" role="dialog" aria-modal="true" aria-labelledby="eh-return-title">
+    <WorkspacePage title="Payment result" onBack={onClose}>
+      <div className="extra-hours-modal"  aria-labelledby="eh-return-title">
         <div className="extra-hours-modal-head">
           <div>
             <div className="eyebrow">EXTRA CREDIT HOURS · CARD PAYMENT</div>
@@ -601,7 +602,7 @@ export function ExtraHoursPaymentReturn({ onClose }) {
         </div>
       </div>
       {receiptOpen && <ExtraHoursReceiptModal requestId={params.requestId} onClose={() => setReceiptOpen(false)} />}
-    </div>
+    </WorkspacePage>
   );
 }
 

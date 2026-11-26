@@ -1,3 +1,5 @@
+import InstructorDropdown from './InstructorDropdown.jsx';
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useState } from 'react';
 import { X, BookPlus, AlertCircle } from 'lucide-react';
 import { createCourseOffering } from './api.js';
@@ -50,8 +52,8 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" style={{ maxWidth: '520px', width: '92%', maxHeight: '90vh', overflowY: 'auto' }}>
+    <WorkspacePage title="CreateOffering" label="Course offerings" onBack={onClose}>
+      <div className="page-form offering-form">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -76,7 +78,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
             <div>
               <label className="field-label">Select Course</label>
-              <select
+              <select aria-label="Select Course"
                 value={courseId}
                 onChange={(e) => setCourseId(e.target.value)}
                 required
@@ -92,7 +94,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div>
               <label className="field-label">Academic Term</label>
-              <select
+              <select aria-label="Academic Term"
                 value={academicTermId}
                 onChange={(e) => setAcademicTermId(e.target.value)}
                 required
@@ -109,7 +111,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label className="field-label">Initial Capacity</label>
-                <input
+                <input aria-label="Initial Capacity"
                   type="number"
                   min="1"
                   value={capacity}
@@ -121,7 +123,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
               <div>
                 <label className="field-label">Status</label>
-                <select
+                <select aria-label="Status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
@@ -135,7 +137,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div>
               <label className="field-label">Course Coordinator</label>
-              <select
+              <select aria-label="Course Coordinator"
                 value={coordinatorId}
                 onChange={(e) => setCoordinatorId(e.target.value)}
                 style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
@@ -151,29 +153,17 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="field-label">Other Instructors</label>
-                <select
-                  multiple
-                  value={instructors}
-                  onChange={(e) => setInstructors(Array.from(e.target.selectedOptions, option => option.value))}
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
-                >
-                  {staff.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.fullName || s.email}
-                    </option>
-                  ))}
-                </select>
+                <InstructorDropdown staff={staff} value={instructors} onChange={setInstructors}/>
               </div>
 
               <div>
                 <label className="field-label">Teaching Assistants (comma separated)</label>
-                <textarea
-                  rows="2"
+                <input aria-label="Teaching Assistants (comma separated)"
+                  type="text"
                   value={teachingAssistants}
                   onChange={(e) => setTeachingAssistants(e.target.value)}
                   placeholder="e.g. TA Ahmed, TA Sara"
-                  style={{ width: '100%', height: '56px', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                 />
               </div>
             </div>
@@ -187,7 +177,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
                 <label className="field-label">Eligible Majors (comma separated)</label>
-                <input
+                <input aria-label="Eligible Majors (comma separated)"
                   type="text"
                   value={eligibleMajors}
                   onChange={(e) => setEligibleMajors(e.target.value)}
@@ -198,7 +188,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
               <div>
                 <label className="field-label">Eligible Semesters (comma separated)</label>
-                <input
+                <input aria-label="Eligible Semesters (comma separated)"
                   type="text"
                   value={eligibleSemesters}
                   onChange={(e) => setEligibleSemesters(e.target.value)}
@@ -210,7 +200,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
 
             <div>
               <label className="field-label">Notes</label>
-              <textarea
+              <textarea aria-label="Notes"
                 rows="2"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -230,6 +220,6 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
           </div>
         </form>
       </div>
-    </div>
+    </WorkspacePage>
   );
 }

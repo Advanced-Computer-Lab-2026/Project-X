@@ -1,3 +1,5 @@
+import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import DataTable from '../components/ui/DataTable.jsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -303,7 +305,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
 
       {/* Details & Decision Modal (Req 84 & Req 87) */}
       {selectedRequest && (
-        <div className="extra-hours-modal-overlay" onClick={() => setSelectedRequest(null)}>
+        <WorkspacePage title="Details" onBack={() => setSelectedRequest(null)}>
           <div className="extra-hours-modal" onClick={(e) => e.stopPropagation()}>
             <div className="extra-hours-modal-head">
               <div>
@@ -341,7 +343,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                 <div className="drawer-section-title" style={{ marginBottom: 8 }}>
                   ITEMIZED COURSES & PRICING BREAKDOWN
                 </div>
-                <table className="extra-hours-table">
+                <DataTable className="extra-hours-table">
                   <thead>
                     <tr>
                       <th>Course</th>
@@ -377,7 +379,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                       </td>
                     </tr>
                   </tbody>
-                </table>
+                </DataTable>
               </div>
 
               {selectedRequest.reason && (
@@ -454,7 +456,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
               <ExtraHoursHistory key={`${selectedRequest._id}-${selectedRequest.withdrawnAt || ''}`} requestId={selectedRequest._id} staff collapsible />
             </div>
           </div>
-        </div>
+        </WorkspacePage>
       )}
 
       {confirmWithdrawal && selectedRequest && <WithdrawalConfirmation request={selectedRequest} onClose={() => setConfirmWithdrawal(false)} onSaved={updated => {
