@@ -12,8 +12,7 @@ import {
   getOwnHistory, getStaffHistory, assertAttemptId, assertRequestId,
 } from '../services/extraHoursSettlement.js';
 import {
-  listFinancialRecords, getFinancialRecordById, reverseFinancialRecord,
-  requestFinancialReversal, rejectFinancialReversalRequest, assertSettlementId,
+  listFinancialRecords, getFinancialRecordById, reverseFinancialRecord, assertSettlementId,
 } from '../services/extraHoursFinancialService.js';
 
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
@@ -185,21 +184,4 @@ export const postReverseFinancialRecord = handle(async (req, res) => {
   const reason = isPlainObject(req.body) ? req.body.reason : '';
   const actor = { id: req.user?.id || req.auth?.id, role: req.user?.role || req.auth?.role || 'COORDINATOR' };
   ok(res, await reverseFinancialRecord(req.params.settlementId, { actor, reason }));
-});
-
-// Student financial-reversal request (pre-requisite for FR-120)
-// POST /me/extra-hours-requests/:requestId/reversal-request
-export const postRequestFinancialReversal = handle(async (req, res) => {
-  assertRequestId(req.params.requestId);
-  const reason = isPlainObject(req.body) ? req.body.reason : '';
-  ok(res, await requestFinancialReversal(req.auth.id, req.params.requestId, { reason }), 201);
-});
-
-// Coordinator / Administrator rejects a pending financial-reversal request
-// POST /extra-hours-financial-records/:settlementId/reject-reversal
-export const postRejectFinancialReversal = handle(async (req, res) => {
-  assertSettlementId(req.params.settlementId);
-  const note = isPlainObject(req.body) ? req.body.note : '';
-  const actor = { id: req.user?.id || req.auth?.id, role: req.user?.role || req.auth?.role || 'COORDINATOR' };
-  ok(res, await rejectFinancialReversalRequest(req.params.settlementId, { actor, note }));
 });

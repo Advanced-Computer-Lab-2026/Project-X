@@ -66,8 +66,6 @@ export const exportExtraHoursFinancialRecords = (filters = {}) => {
 };
 export const getExtraHoursFinancialRecordById = (settlementId, signal) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}`, { signal });
 export const reverseExtraHoursFinancialRecord = (settlementId, reason) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reverse`, { method: 'POST', body: { reason } });
-export const requestExtraHoursReversal = (requestId, reason) => request(settlePath(requestId, '/reversal-request'), { method: 'POST', body: { reason } });
-export const rejectExtraHoursReversalRequest = (settlementId, note) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reject-reversal`, { method: 'POST', body: { note } });
 
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {

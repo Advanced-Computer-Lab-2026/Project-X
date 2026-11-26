@@ -7,9 +7,9 @@ import Student from '../models/Student.js';
 import { postWalletTransaction } from './walletLedger.js';
 import { inTransaction } from './advisingSlots.js';
 import { revokeExtraHours } from './extraHoursActivation.js';
-import { buildStatusEvents, getExtraHoursDisplayStatus, historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
+import { buildStatusEvents, getExtraHoursDisplayStatus } from './extraHoursStatus.js';
 import { SettlementError } from './extraHoursErrors.js';
-import { CURRENCY, egpToWalletUnits, assertRequestId } from './extraHoursSettlement.js';
+import { CURRENCY, egpToWalletUnits } from './extraHoursSettlement.js';
 
 export const WALLET_REFUND_SOURCE_TYPE = 'EXTRA_HOURS_REFUND';
 export const walletRefundEventId = (requestId) => `extra-hours:${requestId}:refund`;
@@ -116,15 +116,6 @@ export function formatFinancialRecord(doc) {
       : null,
     reversalReason: doc.reversalReason || '',
     refundWalletTransactionId: doc.refundWalletTransactionId ?? null,
-    reversalRequest: doc.reversalRequest
-      ? {
-          status: doc.reversalRequest.status || 'NONE',
-          reason: doc.reversalRequest.reason || '',
-          requestedAt: doc.reversalRequest.requestedAt ?? null,
-          decidedAt: doc.reversalRequest.decidedAt ?? null,
-          decisionNote: doc.reversalRequest.decisionNote || '',
-        }
-      : { status: 'NONE', reason: '', requestedAt: null, decidedAt: null, decisionNote: '' },
     student: studentDoc
       ? {
           id: String(studentDoc._id),
@@ -157,7 +148,7 @@ export function formatFinancialRecord(doc) {
 }
 
 // Reqs 98, 99, 100: list, search & filter extra-hours financial records
-export async function listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status, reversalStatus } = {}) {
+export async function listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status } = {}) {
   const query = {};
   const methodFilter = normalizeMethodFilter(method ?? settlementOption);
   const statusFilter = normalizeStatusFilter(status);
@@ -166,13 +157,6 @@ export async function listFinancialRecords({ q, search, dateFrom, dateTo, method
 
   if (methodFilter) query.method = methodFilter;
   if (statusFilter) query.status = statusFilter;
-  if (reversalStatus && reversalStatus !== 'All') {
-    const normRev = String(reversalStatus).trim().toUpperCase();
-    if (!['NONE', 'PENDING', 'APPROVED', 'REJECTED'].includes(normRev)) {
-      throw err(400, 'INVALID_REVERSAL_STATUS_FILTER', `Unsupported reversalStatus filter "${reversalStatus}".`, 'Use NONE, PENDING, APPROVED, or REJECTED.');
-    }
-    query['reversalRequest.status'] = normRev;
-  }
 
   const searchTerm = String(q ?? search ?? '').trim();
   if (searchTerm) {
@@ -227,12 +211,9 @@ export async function listFinancialRecords({ q, search, dateFrom, dateTo, method
         acc.reversedCount += 1;
         acc.reversedAmount += rec.amount || 0;
       }
-      if (rec.reversalRequest?.status === 'PENDING') {
-        acc.pendingReversalCount += 1;
-      }
       return acc;
     },
-    { totalCount: 0, paidCount: 0, paidAmount: 0, deferredCount: 0, deferredAmount: 0, reversedCount: 0, reversedAmount: 0, pendingReversalCount: 0 },
+    { totalCount: 0, paidCount: 0, paidAmount: 0, deferredCount: 0, deferredAmount: 0, reversedCount: 0, reversedAmount: 0 },
   );
 
   return { records, count: records.length, summary };
@@ -294,20 +275,15 @@ export async function reverseFinancialRecord(settlementId, { actor = {}, reason 
     const nextRequestSettlementStatus = isPaid ? 'Refunded' : 'Cancelled';
 
     // Atomically claim the active record so concurrent requests cannot refund/cancel twice.
-    const setFields = {
-      status: nextSettlementStatus,
-      reversedAt: now,
-      reversedBy: actor.id || null,
-      reversalReason: cleanReason,
-      'reversalRequest.status': 'APPROVED',
-      'reversalRequest.decidedAt': now,
-      'reversalRequest.decidedBy': actor.id || null,
-      'reversalRequest.decisionNote': cleanReason,
-    };
     const claimed = await ExtraHoursSettlement.findOneAndUpdate(
       { _id: existing._id, status: existing.status },
       {
-        $set: setFields,
+        $set: {
+          status: nextSettlementStatus,
+          reversedAt: now,
+          reversedBy: actor.id || null,
+          reversalReason: cleanReason,
+        },
         $unset: { activeKey: '' },
       },
       { new: true, session },
@@ -339,7 +315,7 @@ export async function reverseFinancialRecord(settlementId, { actor = {}, reason 
         sourceReference: existing.reference,
         sourceEventId: walletRefundEventId(existing.request),
         occurredAt: now,
-      }, { session });
+      });
 
       await ExtraHoursSettlement.updateOne(
         { _id: existing._id },
@@ -360,152 +336,4 @@ export async function reverseFinancialRecord(settlementId, { actor = {}, reason 
 
   const details = await getFinancialRecordById(settlementId);
   return { ...details, reversal: txResult };
-}
-
-// Student-initiated financial-reversal request (authoritative pending request for FR-120 notification trigger).
-export async function requestFinancialReversal(studentId, requestId, { reason = '', now = new Date() } = {}) {
-  assertRequestId(requestId);
-  const cleanReason = String(reason || '').trim();
-  if (!cleanReason) {
-    throw err(400, 'REVERSAL_REASON_REQUIRED', 'Please provide a reason for your refund or cancellation request.', 'Explain why you want to reverse this extra-hours charge.');
-  }
-  if (cleanReason.length > 500) {
-    throw err(400, 'REVERSAL_REASON_TOO_LONG', 'The reason must be 500 characters or fewer.', 'Shorten your reason and try again.');
-  }
-
-  const settlementId = await inTransaction(async (session) => {
-    const request = await ExtraHoursRequest.findOne({ _id: requestId, student: studentId }).session(session).lean();
-    if (!request) {
-      throw err(404, 'REQUEST_NOT_FOUND', 'Extra-hours request not found.', 'Refresh your extra-hours list and try again.');
-    }
-
-    const activeSettlement = await ExtraHoursSettlement.findOne({
-      request: request._id,
-      student: studentId,
-      status: { $in: ['SUCCEEDED', 'OUTSTANDING'] },
-    }).session(session).lean();
-
-    if (!activeSettlement) {
-      throw err(
-        409,
-        'NO_REVERSIBLE_SETTLEMENT',
-        'Only a paid or deferred extra-hours charge can be requested for reversal.',
-        'If this request has not been settled yet, no refund or cancellation is needed.',
-      );
-    }
-
-    if (activeSettlement.reversalRequest?.status === 'PENDING') {
-      throw err(
-        409,
-        'REVERSAL_ALREADY_PENDING',
-        'A financial-reversal request for this charge is already pending Coordinator review.',
-        'Wait for the Coordinator to review your existing request.',
-      );
-    }
-
-    const updated = await ExtraHoursSettlement.findOneAndUpdate(
-      {
-        _id: activeSettlement._id,
-        status: { $in: ['SUCCEEDED', 'OUTSTANDING'] },
-        'reversalRequest.status': { $ne: 'PENDING' },
-      },
-      {
-        $set: {
-          reversalRequest: {
-            status: 'PENDING',
-            reason: cleanReason,
-            requestedAt: now,
-            requestedBy: studentId,
-            decidedAt: null,
-            decidedBy: null,
-            decisionNote: '',
-          },
-        },
-      },
-      { new: true, session },
-    ).lean();
-
-    if (!updated) {
-      throw err(409, 'REVERSAL_ALREADY_PENDING', 'A financial-reversal request is already pending.', 'Refresh the page to see the current status.');
-    }
-
-    await ExtraHoursRequest.updateOne(
-      { _id: request._id },
-      {
-        $push: {
-          statusHistory: historyEntry(HISTORY_EVENTS.REVERSAL_REQUESTED, {
-            actorId: studentId,
-            actorRole: 'ADVISING_STUDENT',
-            note: cleanReason,
-            at: now,
-          }),
-        },
-      },
-      { session },
-    );
-
-    // FR-120 Integration Point:
-    // Notify active Coordinators here using createNotification(..., { session }) with relatedEntityId: updated._id.
-
-    return String(updated._id);
-  });
-
-  const details = await getFinancialRecordById(settlementId);
-  return { ...details, reversalRequested: true };
-}
-
-// Coordinator / Administrator rejects a student's pending financial-reversal request (keeps charge active).
-export async function rejectFinancialReversalRequest(settlementId, { actor = {}, note = '', now = new Date() } = {}) {
-  assertSettlementId(settlementId);
-  const cleanNote = String(note || '').trim();
-  if (!cleanNote) {
-    throw err(400, 'REJECTION_NOTE_REQUIRED', 'A decision note is required when rejecting a reversal request.', 'Explain why the refund or cancellation request was rejected.');
-  }
-  if (cleanNote.length > 500) {
-    throw err(400, 'REJECTION_NOTE_TOO_LONG', 'The decision note must be 500 characters or fewer.', 'Shorten the note and try again.');
-  }
-
-  await inTransaction(async (session) => {
-    const existing = await ExtraHoursSettlement.findById(settlementId).session(session).lean();
-    if (!existing) {
-      throw err(404, 'FINANCIAL_RECORD_NOT_FOUND', 'Extra-hours financial record not found.', 'Refresh the list and try again.');
-    }
-    if (existing.reversalRequest?.status !== 'PENDING') {
-      throw err(409, 'NO_PENDING_REVERSAL_REQUEST', 'There is no pending financial-reversal request on this record.', 'Refresh the record to see its current status.');
-    }
-
-    const claimed = await ExtraHoursSettlement.findOneAndUpdate(
-      { _id: existing._id, 'reversalRequest.status': 'PENDING' },
-      {
-        $set: {
-          'reversalRequest.status': 'REJECTED',
-          'reversalRequest.decidedAt': now,
-          'reversalRequest.decidedBy': actor.id || null,
-          'reversalRequest.decisionNote': cleanNote,
-        },
-      },
-      { new: true, session },
-    ).lean();
-
-    if (!claimed) {
-      throw err(409, 'NO_PENDING_REVERSAL_REQUEST', 'This reversal request was already processed.', 'Refresh the record.');
-    }
-
-    await ExtraHoursRequest.updateOne(
-      { _id: existing.request },
-      {
-        $push: {
-          statusHistory: historyEntry(HISTORY_EVENTS.REVERSAL_REJECTED, {
-            actorId: actor.id,
-            actorRole: actor.role || 'COORDINATOR',
-            note: cleanNote,
-            at: now,
-          }),
-        },
-      },
-      { session },
-    );
-  });
-
-  return getFinancialRecordById(settlementId);
 }
