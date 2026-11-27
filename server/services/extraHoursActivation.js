@@ -28,6 +28,12 @@ export const OPEN_SETTLEMENT_STATUSES = ['Unsettled', 'Pending', 'Failed', 'Canc
 const PAYMENT_OWNED_STATUSES = ['Awaiting Payment Choice', 'Deferred to Next Installment'];
 const OVERWRITABLE_STATUSES = [...PAYMENT_OWNED_STATUSES, 'Not Started', 'Draft'];
 
+// A Ready for Student Review schedule is accepted too: the new courses have no slots yet, so activation sends it back to
+// Draft (history action "Reopened"). Without this a student whose schedule was marked ready could never pay or defer,
+// and the Advisor could not reopen it either (only a Processed schedule can be reopened, and processing waits for the payment choice).
+const ACTIVATABLE_SCHEDULE_STATUSES = ['Draft', 'Ready for Student Review'];
+const REOPEN_REASON = 'Extra-hours courses were added after the student paid or deferred the charge. Assign their slots, then mark the schedule ready again.';
+
 const withSession = (query, session) => (session ? query.session(session) : query);
 
 const notPossible = (message, hint = ACTIVATION_ADVISOR_HINT) => new SettlementError(409, ACTIVATION_NOT_POSSIBLE, message, hint);
@@ -43,11 +49,11 @@ async function resolveCatalogueCourses(codes) {
 }
 
 // Throws SettlementError 409 ACTIVATION_NOT_POSSIBLE unless the hours could be activated right now:
-// the schedule is absent or still a Draft, and every course has a published (Open) offering with a free seat.
+// the schedule is absent, a Draft or Ready for Student Review, and every course has a published (Open) offering with a free seat.
 // Run BEFORE taking any money, and again inside the transaction. Returns the plan activateExtraHours executes.
 export async function assertCanActivate(request, { session = null } = {}) {
   const schedule = await withSession(StudentSchedule.findOne({ student: request.student, academicTerm: request.academicTerm }), session).lean();
-  if (schedule && schedule.status !== 'Draft') {
+  if (schedule && !ACTIVATABLE_SCHEDULE_STATUSES.includes(schedule.status)) {
     throw notPossible(
       `Your schedule for this term is "${schedule.status}", so the extra-hours courses cannot be added to it.`,
       ACTIVATION_ADVISOR_HINT,
@@ -78,13 +84,13 @@ export async function assertCanActivate(request, { session = null } = {}) {
     if (!offering || offering.status !== 'Open') {
       throw notPossible(
         `${course.code} has no published offering in this term${offering ? ` (it is ${offering.status})` : ''}.`,
-        `Ask the Coordinator to publish an offering for ${course.code} in this term, then pay again.`,
+        `Ask the Administrator to publish an offering for ${course.code} in this term, then pay again.`,
       );
     }
     if (!existing && (offering.enrolledCount || 0) >= offering.capacity) {
       throw notPossible(
         `${course.code} has no remaining capacity in this term.`,
-        `Ask the Coordinator to raise the capacity of ${course.code}, then pay again.`,
+        `Ask the Administrator to raise the capacity of ${course.code}, then pay again.`,
       );
     }
     return { item, course, offering, existing };
@@ -99,7 +105,7 @@ async function takeSeat(offeringId, courseCode, session) {
     { new: true, session },
   ).lean();
   if (!offering) {
-    throw notPossible(`${courseCode} has no remaining capacity, or its offering is no longer published.`, `Ask the Coordinator to raise the capacity of ${courseCode} or publish it, then pay again.`);
+    throw notPossible(`${courseCode} has no remaining capacity, or its offering is no longer published.`, `Ask the Administrator to raise the capacity of ${courseCode} or publish it, then pay again.`);
   }
 }
 
@@ -141,6 +147,7 @@ export async function activateExtraHours(request, {
   }
   const { schedule, plan } = await assertCanActivate(request, { session });
 
+  const reopened = schedule?.status === 'Ready for Student Review';
   const locked = plan.filter((entry) => entry.existing);
   const added = plan.filter((entry) => !entry.existing);
   const newEntries = [];
@@ -170,18 +177,29 @@ export async function activateExtraHours(request, {
   } else {
     if (locked.length) {
       await StudentSchedule.updateOne(
-        { _id: schedule._id, status: 'Draft' },
+        { _id: schedule._id, status: schedule.status },
         { $set: { 'courses.$[locked].extraHoursRequest': request._id } },
         { arrayFilters: [{ 'locked.courseCode': { $in: locked.map((entry) => entry.existing.courseCode) } }], session },
       );
     }
     if (newEntries.length) {
       const saved = await StudentSchedule.findOneAndUpdate(
-        { _id: schedule._id, status: 'Draft', 'courses.courseCode': { $nin: newEntries.map((entry) => entry.courseCode) } },
+        { _id: schedule._id, status: schedule.status, 'courses.courseCode': { $nin: newEntries.map((entry) => entry.courseCode) } },
         { $push: { courses: { $each: newEntries } } },
         { new: true, session },
       ).lean();
       if (!saved) throw notPossible('Your schedule changed while the extra-hours courses were being added.', 'Try again in a moment.');
+    }
+    if (reopened) {
+      const back = await StudentSchedule.updateOne(
+        { _id: schedule._id, status: 'Ready for Student Review' },
+        {
+          $set: { status: 'Draft', complete: false, validationIssues: [] },
+          $push: { workflowHistory: { action: 'Reopened', reason: REOPEN_REASON, byName: 'Extra-hours settlement', byRole: actor.role, at: now } },
+        },
+        { session },
+      );
+      if (!back?.matchedCount) throw notPossible('Your schedule changed while the extra-hours courses were being added.', 'Try again in a moment.');
     }
   }
 
@@ -205,6 +223,7 @@ export async function activateExtraHours(request, {
     scheduleId,
     lockedCourses: locked.map((entry) => entry.course.code),
     addedCourses: added.map((entry) => entry.course.code),
+    scheduleReopened: reopened,
     workflow,
   };
 }
