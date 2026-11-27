@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
@@ -21,7 +22,6 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [options, setOptions] = useState(null);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -79,7 +79,6 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
 
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => { setQuery(''); setSearch(''); setFilters(emptyFilters); };
-  const activeFilters = Object.values(filters).filter(Boolean).length;
   const error = termsError || listError || optionsError;
   const noTerms = Array.isArray(terms) && terms.length === 0;
   const students = result?.students || [];
@@ -138,40 +137,18 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
       {activeWorkspaceTab === 'students' && <>
 
       <div className="directory-panel">
-        <div className="directory-toolbar">
-          <label className="search-input">
-            <Search size={16}/>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student ID, full name, or GUC email" aria-label="Search advising students"/>
-            {query && <button type="button" className="text-button" aria-label="Clear search" onClick={() => { setQuery(''); setSearch(''); }}><X size={13}/></button>}
-          </label>
-          <div className="toolbar-side">
-            <label className="filter-select-wrap">
+        <FilterToolbar label="Search and filter advising students"
+          search={{ value: query, onChange: setQuery, onClear: () => { setQuery(''); setSearch(''); }, label: 'Search advising students', placeholder: 'Search student ID, full name, or GUC email' }}
+          definitions={filterFields.map(([key, emptyLabel, choices]) => ({ key, emptyLabel, label: ({ advisor: 'Advisor', major: 'Major', advisingReason: 'Advising reason', workflowStatus: 'Schedule status', pendingRequestType: 'Pending request' })[key], options: choices.map(([value, label]) => ({ value, label })) }))}
+          filters={filters} onChange={setFilter} onClear={clearFilters} count={result ? result.count : '—'}
+          context={<label className="filter-select-wrap">
               <span className="sr-only">Academic term</span>
               <select className="filter-select" aria-label="Academic term" value={termId} onChange={(event) => selectTerm(event.target.value)} disabled={!terms?.length}>
                 {!terms?.length && <option value="">{terms ? 'No academic terms' : 'Loading terms…'}</option>}
                 {(terms || []).map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
               </select>
               <ChevronDown size={12}/>
-            </label>
-            <span className="results-count">{result ? result.count : '—'} <span>results</span></span>
-            <button className="filter-toggle" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button>
-          </div>
-        </div>
-
-        <div className={`filterbar ${filtersOpen ? 'expanded' : ''}`}>
-          <div className="filterbar-label">REFINE BY <span>{activeFilters || ''}</span></div>
-          {filterFields.map(([key, label, choices]) => (
-            <label className="filter-select-wrap" key={key}>
-              <span className="sr-only">Filter by {label.replace('All ', '')}</span>
-              <select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key, event.target.value)}>
-                <option value="">{label}</option>
-                {choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-              </select>
-              <ChevronDown size={12}/>
-            </label>
-          ))}
-          <button className="clear-filters" onClick={clearFilters} disabled={!activeFilters && !query}>Clear all</button>
-        </div>
+            </label>}/>
 
         <div className="student-table-wrap">
           {error ? (

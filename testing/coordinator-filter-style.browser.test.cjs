@@ -5,7 +5,7 @@ const path = require('node:path');
 let chromium;
 try { ({ chromium } = require(process.env.PROJECT_X_PLAYWRIGHT_PATH || 'playwright')); } catch {}
 
-test('Coordinator Filter button opens categories then options, supports combined filters and keeps other roles unchanged', { skip: !chromium }, async () => {
+test('directory filters open categories then options and support combined criteria', { skip: !chromium }, async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const out = process.env.PROJECT_X_SCREENSHOT_DIR;
   if (out) fs.mkdirSync(out, { recursive: true });
@@ -45,7 +45,7 @@ test('Coordinator Filter button opens categories then options, supports combined
       await page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('button', { name: 'Students', exact: true }).click();
       await page.waitForFunction(() => document.querySelectorAll('.student-directory-table tbody tr').length === 4);
       assert.equal(await page.locator('.coordinator-filter-sidebar').count(), 0);
-      assert.equal(await page.locator('.filterbar .filter-select-wrap').count(), role === 'COORDINATOR' ? 0 : 5);
+      assert.equal(await page.locator('.filterbar .filter-select-wrap').count(), 0);
       assert.equal(await page.locator('.coordinator-student-directory').count(), role === 'COORDINATOR' ? 1 : 0);
       if (role !== 'COORDINATOR') { await context.close(); continue; }
       const directory = page.locator('.coordinator-student-directory');

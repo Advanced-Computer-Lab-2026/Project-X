@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, ShieldCheck } from 'lucide-react';
 import { request } from '../api.js';
@@ -57,20 +58,10 @@ export default function StaffDirectory({ setToast }) {
             <h3>All Staff Members</h3>
             <p>Review and toggle active login access.</p>
           </div>
-          <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-            <label className="filter-select-wrap">
-              <span className="sr-only">Filter by role</span>
-              <select className="filter-select" value={staffRoleFilter} onChange={(e) => setStaffRoleFilter(e.target.value)}>
-                <option value="">All roles</option>
-                <option value="ADMINISTRATOR">Administrator</option>
-                <option value="COORDINATOR">Coordinator</option>
-                <option value="ADVISOR">Advisor</option>
-              </select>
-              <ChevronDown size={12} />
-            </label>
-            <span className="member-count">{staff.length} TOTAL</span>
-          </div>
         </div>
+        <FilterToolbar label="Filter staff accounts"
+          definitions={[{ key: 'role', label: 'Role', emptyLabel: 'All roles', options: [{ value: 'ADMINISTRATOR', label: 'Administrator' }, { value: 'COORDINATOR', label: 'Coordinator' }, { value: 'ADVISOR', label: 'Advisor' }] }]}
+          filters={{ role: staffRoleFilter }} onChange={(key, value) => setStaffRoleFilter(value)} onClear={() => setStaffRoleFilter('')} count={staffLoading ? '…' : staff.length} countLabel="staff"/>
         {staffError && (
           <div className="api-error" role="alert">
             <b>Could not load staff.</b>
