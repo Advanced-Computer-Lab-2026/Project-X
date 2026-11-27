@@ -39,6 +39,8 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   // Modal and Decision state
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseNote, setResponseNote] = useState('');
+  const [responseNoteError, setResponseNoteError] = useState('');
+  const responseNoteRef = useRef(null);
   const [deciding, setDeciding] = useState(false);
   const [toast, setToast] = useState(null);
   const [confirmWithdrawal, setConfirmWithdrawal] = useState(false);
@@ -108,9 +110,11 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   const handleDecision = async (decision) => {
     if (!selectedRequest) return;
     if (decision === 'Rejected' && !responseNote.trim()) {
-      showToast('A response note is required when rejecting an extra-hours request.', 'error');
+      setResponseNoteError('Write a comment explaining why you are rejecting this request.');
+      responseNoteRef.current?.focus();
       return;
     }
+    setResponseNoteError('');
 
     try {
       setDeciding(true);
@@ -188,7 +192,6 @@ export function ExtraHoursRequests({ onOpenStudent }) {
           SETTLEMENT OPTION
           <select value={settlementOptionFilter} onChange={(e) => setSettlementOptionFilter(e.target.value)}>
             <option value="All">All options</option>
-            <option value="None">None</option>
             <option value="Next Installment">Next Installment</option>
             <option value="Immediate Payment">Immediate Payment</option>
             <option value="Wallet">Wallet</option>
@@ -292,6 +295,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   onClick={() => {
                     setSelectedRequest(item);
                     setResponseNote(item.responseNote || '');
+                    setResponseNoteError('');
                   }}
                 >
                   View details & decision <ArrowRight size={12} />
@@ -405,11 +409,15 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   <label className="extra-hours-response-field">
                     Response note {selectedRequest.coordinatorDecision === 'Pending' && <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(Required for rejection)</span>}
                     <textarea
+                      ref={responseNoteRef}
                       placeholder="Enter optional feedback for approval, or required rationale if rejecting..."
                       value={responseNote}
-                      onChange={(e) => setResponseNote(e.target.value)}
+                      onChange={(e) => { setResponseNote(e.target.value); if (e.target.value.trim()) setResponseNoteError(''); }}
+                      aria-invalid={Boolean(responseNoteError)}
+                      aria-describedby={responseNoteError ? 'extra-hours-response-note-error' : undefined}
                     />
                   </label>
+                  {responseNoteError && <p id="extra-hours-response-note-error" className="extra-hours-response-error" role="alert">{responseNoteError}</p>}
 
                   <div className="extra-hours-actions">
                     <button

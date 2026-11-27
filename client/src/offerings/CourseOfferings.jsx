@@ -226,9 +226,6 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
     <section className="directory-section course-offerings-page" aria-labelledby="offerings-title">
       <div className="section-heading">
         <div>
-          <div className="eyebrow">
-            COURSE OFFERING MANAGEMENT <span className="eyebrow-dot">·</span> FR-25—27
-          </div>
           <h2 id="offerings-title">
             Course Offerings<span className="title-period">.</span>
           </h2>

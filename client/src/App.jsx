@@ -245,9 +245,9 @@ function RegistryApp({ user }) {
 
     {section !== 'Overview' && !selected && <nav className={`workspace-breadcrumb${['Staff', 'Scheduling', 'Academic', 'Advisors'].includes(section) ? ' staff-directory-navigation' : ''}`} aria-label="Page navigation">
       <button className="back-button subtle-button dashboard-back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      {!['Staff', 'Scheduling', 'Academic', 'Advisors'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
+      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
     </nav>}
-    {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : section === 'Academic' ? 'academic-configuration-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
+    {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : section === 'Academic' ? 'academic-configuration-page' : section === 'Offerings' ? 'offerings-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
     </CampusBanner>}
 

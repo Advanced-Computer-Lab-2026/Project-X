@@ -14,6 +14,7 @@ const request = (path, { params = {}, signal, method = 'GET', body } = {}) => {
 
 // filters: { q, advisor, major, advisingReason, workflowStatus, pendingRequestType }
 export const getAdvisingStudents = (filters, signal) => request('', { params: filters, signal });
+export const getExtraHoursCourseOptions = (studentId, termId, signal) => request(`/extra-hours-course-options/${encodeURIComponent(studentId)}`, { params: { termId }, signal });
 export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
 // For the next two, pass 'me' as the id to load the signed-in advising student's own record.
 export const getAdvisingStudent = (id, signal, termId) => request(`/${encodeURIComponent(id)}`, { signal, params: { termId } });

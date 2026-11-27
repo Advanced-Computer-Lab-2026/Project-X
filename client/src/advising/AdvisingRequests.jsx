@@ -98,7 +98,6 @@ export function StudentAdvisingRequests({ termId }) {
     <div className="directory-panel schedule-block advising-requests-card print-hide" aria-label="Extra credit hours requests">
       <div className="section-heading" style={{ marginBottom: '14px' }}>
         <div>
-          <div className="eyebrow">ACADEMIC ADVISING · EXTRA HOURS</div>
           <h3>Extra credit hours requests</h3>
           <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
             Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
