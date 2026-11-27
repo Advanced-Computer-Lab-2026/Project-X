@@ -60,7 +60,12 @@ test('Advisor discovers, creates and follows removal requests; Coordinator alone
       }
       await nav.getByRole('button', { name: 'Students', exact: true }).click();
       assert.equal(await nav.getByRole('button', { name: 'Course removal requests', exact: true }).count(), 0);
-      await nav.getByRole('button', { name: 'Advising students', exact: true }).click();
+      if (role === 'COORDINATOR') await page.getByRole('button', { name: 'Advising workflows', exact: true }).click();
+      else {
+        await page.getByRole('button', { name: 'Toggle navigation menu', exact: true }).click();
+        if (await page.getByRole('button', { name: 'Toggle student options', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: 'Toggle student options', exact: true }).click();
+        await nav.getByRole('button', { name: 'Advising students', exact: true }).click();
+      }
       await page.getByRole('tab', { name: 'Course removal requests', exact: true }).click();
       await page.getByRole('heading', { name: 'Mandatory course removal requests', exact: true }).waitFor();
       if (role === 'ADVISOR') {

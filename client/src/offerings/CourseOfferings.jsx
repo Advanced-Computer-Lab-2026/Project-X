@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import PrepareGermanCourses from './PrepareGermanCourses.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
@@ -296,76 +297,17 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
         )}
 
         {/* Toolbar & Search */}
-        <div className="directory-toolbar">
-          <label className="search-input">
-            <Search size={16} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search course code, name, or coordinator..."
-              aria-label="Search course offerings"
-            />
-          </label>
-          <div className="toolbar-side">
-            <span className="results-count">
-              {filteredOfferings.length} <span>offerings</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Filters (FR-26) & Term Actions (FR-27) */}
-        <div className="filterbar" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <label className="filter-select-wrap">
-            <span className="sr-only">Filter by Academic Term</span>
-            <select
-              className="filter-select"
-              value={termFilter}
-              onChange={(e) => {
-                setTermFilter(e.target.value);
-                setBanner(null);
-              }}
-            >
-              <option value="All">All Terms</option>
-              {meta.terms.map((t) => (
-                <option key={t._id} value={t._id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={12} />
-          </label>
-
-          <label className="filter-select-wrap">
-            <span className="sr-only">Filter by Status</span>
-            <select
-              className="filter-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="All">All Statuses</option>
-              <option value="Open">Published (Open)</option>
-              <option value="Draft">Draft (Unpublished)</option>
-              <option value="Closed">Closed</option>
-              <option value="Cancelled">Cancelled</option>
-            </select>
-            <ChevronDown size={12} />
-          </label>
-
-          <label className="filter-select-wrap">
-            <span className="sr-only">Filter by Department</span>
-            <select
-              className="filter-select"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-            >
-              <option value="All">All Departments</option>
-              <option value="MET">MET</option>
-              <option value="DMET">DMET</option>
-              <option value="IET">IET</option>
-            </select>
-            <ChevronDown size={12} />
-          </label>
-
+        <FilterToolbar label="Search and filter course offerings"
+          search={{ value: query, onChange: setQuery, label: 'Search course offerings', placeholder: 'Search course code, name, or coordinator' }}
+          definitions={[
+            { key: 'term', label: 'Academic term', emptyValue: 'All', emptyLabel: 'All Terms', options: meta.terms.map(term => ({ value: term._id, label: term.name })) },
+            { key: 'status', label: 'Status', emptyValue: 'All', emptyLabel: 'All Statuses', options: [{ value: 'Open', label: 'Published (Open)' }, { value: 'Draft', label: 'Draft (Unpublished)' }, { value: 'Closed', label: 'Closed' }, { value: 'Cancelled', label: 'Cancelled' }] },
+            { key: 'department', label: 'Department', emptyValue: 'All', emptyLabel: 'All Departments', options: ['MET', 'DMET', 'IET'] },
+          ]} filters={{ term: termFilter, status: statusFilter, department: deptFilter }}
+          onChange={(key, value) => { if (key === 'term') { setTermFilter(value); setBanner(null); } else if (key === 'status') setStatusFilter(value); else setDeptFilter(value); }}
+          onClear={() => { setQuery(''); setTermFilter('All'); setStatusFilter('All'); setDeptFilter('All'); setBanner(null); }}
+          count={loading ? '…' : filteredOfferings.length} countLabel="offerings"/>
+        <div className="offering-term-actions">
           {/* FR-27: Term Publish / Unpublish Actions */}
           {termFilter !== 'All' && selectedTerm && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
@@ -423,9 +365,9 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
                   <th>COURSE</th>
                   <th>TERM</th>
                   <th>CAPACITY</th>
-                  <th>SCHEDULE SLOTS (FR-25)</th>
+                  <th>SCHEDULE SLOTS</th>
                   <th>COORDINATOR</th>
-                  <th>STATUS (FR-27)</th>
+                  <th>STATUS</th>
                   <th>ACTIONS</th>
                 </tr>
               </thead>
@@ -588,7 +530,7 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
             <div className="modal-icon">
               {confirmAction.type === 'publish' ? <Globe size={18} /> : <Archive size={18} />}
             </div>
-            <div className="eyebrow">COURSE OFFERINGS · FR-27</div>
+            <div className="eyebrow">COURSE OFFERINGS</div>
             <h2>{confirmAction.type === 'publish' ? 'Publish Term Offerings' : 'Unpublish Term Offerings'}</h2>
             <p style={{ marginTop: '0.5rem', marginBottom: '1.25rem' }}>
               {confirmAction.type === 'publish' ? (

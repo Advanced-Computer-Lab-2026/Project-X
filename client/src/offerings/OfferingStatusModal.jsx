@@ -80,7 +80,7 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
         <div className="modal-icon">
           <Sliders size={18} />
         </div>
-        <div className="eyebrow">COURSE OFFERING MANAGEMENT · FR-27</div>
+        <div className="eyebrow">COURSE OFFERING MANAGEMENT</div>
         <h2>Edit Offering &amp; Status</h2>
         <p style={{ marginBottom: '1.25rem' }}>
           Update status, overall seat capacity, assigned coordinator, and notes for <b>{offering.course?.code}</b>.
@@ -100,8 +100,8 @@ export default function OfferingStatusModal({ offering, staffList = [], onClose,
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.5rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div>
-                <label className="field-label">Offering Status (FR-27)</label>
-                <select aria-label="Offering Status (FR-27)"
+                <label className="field-label">Offering Status</label>
+                <select aria-label="Offering Status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}

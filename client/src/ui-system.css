@@ -63,9 +63,9 @@ body { font-size:14px;line-height:1.5; }
 .staff-student-row .account-label { white-space:nowrap;font-size:12px; }
 .dashboard-directory-link { margin-top:16px; }
 .workspace-breadcrumb { display:flex;align-items:center;flex-wrap:wrap;gap:20px;max-width:var(--workspace-width);width:100%;margin:0 auto;padding:20px var(--workspace-gutter) 24px; }
-.workspace-breadcrumb .dashboard-back-button { min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:600; }
-.workspace-breadcrumb .dashboard-back-button:hover { border-color:var(--teal);background:var(--soft); }
-.workspace-breadcrumb .dashboard-back-button:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button { min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;font-weight:600;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:is(:hover,:focus-visible) { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
 .workspace-breadcrumb>span { border-left:1px solid var(--line);padding-left:20px;color:var(--muted); }
 body.workspace-page-open .workspace-breadcrumb { display:none; }
 .dashboard-content { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:64px;align-items:start; }
@@ -119,7 +119,8 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 .account-popover { position:absolute;right:0;top:48px;z-index:100;width:240px;max-width:85vw;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow);padding:16px;display:grid;gap:12px; }
 .account-popover small { color:var(--muted); }
 .account-popover .text-button { text-align:left; }
-.account-popover .account-wallet-link { display:flex;align-items:center;justify-content:flex-start;gap:8px; }
+.app .account-popover :is(.account-action,.identity-logout>.subtle-button) { display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:left; }
+.app .account-popover :is(.account-action,.identity-logout>.subtle-button):hover { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
 .app .nav-drawer { width:256px; }
 .app .side-nav { padding:8px; }
 .app .side-nav-item { font-size:14px;min-height:42px; }
@@ -151,11 +152,15 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 /* Shortcut hover stays inside a rounded button, without the shared raised-button shadow. */
 .app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut { border-radius:10px;padding-inline:16px;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease; }
 .app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--teal) 5%,var(--surface));border-bottom-color:transparent;color:var(--teal);box-shadow:inset 0 -3px 0 var(--gold);filter:none;transform:none; }
-/* Composite searches own their focus indicator; their borderless input must not draw a second one. */
-:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within { border-color:var(--teal);outline:2px solid var(--teal);outline-offset:2px;box-shadow:none; }
-:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within input:is(:focus,:focus-visible) { outline:none;border:0;box-shadow:none;background:transparent; }
+/* One continuous focus border for fields, with no detached second outline. */
+:is(.app,.workspace-page) :is(input,select,textarea):not(:is([type=checkbox],[type=radio],[type=range],[type=file],[type=color])):is(:focus,:focus-visible) { outline:none;border-color:var(--teal);box-shadow:0 0 0 1px var(--teal); }
+/* Composite fields own the indicator; their borderless controls do not draw another one. */
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within { border-color:var(--teal);outline:none;box-shadow:0 0 0 1px var(--teal); }
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within :is(input,select):is(:focus,:focus-visible) { outline:none;border:0;box-shadow:none;background:transparent; }
 @media (forced-colors:active) {
-  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within { outline-color:Highlight; }
+  :is(.app,.workspace-page) :is(input,select,textarea):not(:is([type=checkbox],[type=radio],[type=range],[type=file],[type=color])):is(:focus,:focus-visible),
+  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within { outline:2px solid Highlight;outline-offset:0;box-shadow:none; }
+  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within :is(input,select):is(:focus,:focus-visible) { outline:none;box-shadow:none; }
 }
 .workspace-welcome .subtle-button { background:#fff;color:#174e48;border-color:#fff;min-height:44px;gap:8px; }
 .dashboard-facts { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:16px 0;padding:20px 0;border-block:1px solid var(--line);gap:16px; }
