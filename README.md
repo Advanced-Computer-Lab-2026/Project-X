@@ -520,7 +520,14 @@ We welcome contributions to Project-X! As this is an ongoing university project,
 
 ## License
 
-This project is developed for academic purposes as part of the CSEN 704 curriculum at the German University in Cairo.
+This project is developed for academic evaluation purposes as part of the CSEN 704 (Advanced Computer Lab) course at the German University in Cairo.
 
-- **Source Code License:** [MIT License](LICENSE)
-- **Third-Party Dependencies:** All third-party libraries and dependencies used in this project are governed by their respective open-source licenses (MIT, Apache-2.0, BSD-3-Clause).
+### Project License
+This project is licensed under the **MIT License**.
+
+### Third-Party & Service Licenses
+All external packages and third-party integrations used in this project are governed by their respective open-source licenses:
+- **MERN Core (React, Express, Node.js, Mongoose):** [MIT License](https://opensource.org/licenses/MIT)
+- **Google Calendar API & OAuth Client Libraries:** [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+- **Lucide Icons:** [ISC License](https://lucide.dev/license)
+- **Bcrypt.js, JsonWebToken & Dotenv:** [MIT License](https://opensource.org/licenses/MIT)
