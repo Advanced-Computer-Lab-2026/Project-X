@@ -44,24 +44,11 @@ function AuthenticatedWorkspace() {
   return <RegistryApp key={user.id + ':' + user.role} user={user} />;
 }
 
-function allowedSectionsForRole(role) {
-  if (role === 'COORDINATOR') return ['Overview', 'Academic', 'Students', 'Advising', 'Advisors', 'Staff', 'Scheduling'];
-  if (role === 'ADMINISTRATOR') return ['Overview', 'Academic', 'Students', 'Advising', 'Offerings', 'Staff', 'Scheduling'];
-  if (role === 'ADVISOR') return ['Overview', 'Students', 'Advising', 'Scheduling'];
-  if (role === 'NORMAL_STUDENT') return ['Overview', 'history', 'transcript', 'Scheduling', 'wallet'];
-  if (role === 'ADVISING_STUDENT') return ['Overview', 'history', 'transcript', 'Scheduling', 'preferences', 'my-exit-exams', 'wallet', 'My advisor'];
-  return ['Overview'];
-}
-
 function RegistryApp({ user }) {
-  const sectionStorageKey = `projectx-section:${user.id}:${user.role}`;
   const advisingTabStorageKey = `projectx-advising-tab:${user.id}:${user.role}`;
   const [academicTerms, setAcademicTerms] = useState([]), [targetTermId, setTargetTermId] = useState(''), [summaryTermChoice, setSummaryTermChoice] = useState(''), [drawerLive, setDrawerLive] = useState(null), [termsLoading, setTermsLoading] = useState(false), [termsError, setTermsError] = useState('');
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [section, setActiveSection] = useState(() => {
-    const saved = localStorage.getItem(sectionStorageKey);
-    return allowedSectionsForRole(user.role).includes(saved) ? saved : 'Overview';
-  }), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
+  const [section, setActiveSection] = useState('Overview'), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
   const [navigationVersion, setNavigationVersion] = useState(0);
   const setSection = useCallback((destination) => {
     setActiveSection(destination);
@@ -84,7 +71,6 @@ function RegistryApp({ user }) {
     const saved = localStorage.getItem(advisingTabStorageKey);
     return saved || 'students';
   });
-  useEffect(() => { localStorage.setItem(sectionStorageKey, section); }, [sectionStorageKey, section]);
   useEffect(() => { localStorage.setItem(advisingTabStorageKey, advisingTab); }, [advisingTabStorageKey, advisingTab]);
   const [recordFromDashboard, setRecordFromDashboard] = useState(false);
   const [wideNavigation, setWideNavigation] = useState(() => window.matchMedia('(min-width:1100px)').matches);
@@ -246,7 +232,7 @@ function RegistryApp({ user }) {
 
     {section !== 'Overview' && !selected && <nav className={`workspace-breadcrumb${['Staff', 'Scheduling', 'Academic', 'Advisors'].includes(section) ? ' staff-directory-navigation' : ''}`} aria-label="Page navigation">
       <button className="back-button subtle-button dashboard-back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
+      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings', 'wallet'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
     </nav>}
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : section === 'Academic' ? 'academic-configuration-page' : section === 'Offerings' ? 'offerings-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
