@@ -77,6 +77,8 @@ export function panelReducer(state, action) {
       const saved = savedSnapshot(action.view);
       return { view: action.view, saved, edited: editedFrom(saved), error: null, notice: action.notice || 'Bachelor Project saved.', check: null };
     }
+    case 'checkStarted':
+      return { ...state, check: null, notice: '' };
     case 'checked':
       return { ...state, check: { ok: true, result: action.result }, error: null, notice: '' };
     case 'checkFailed':
