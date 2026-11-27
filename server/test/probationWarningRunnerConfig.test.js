@@ -3,7 +3,31 @@ import test from 'node:test';
 import StudentSemesterStanding from '../models/StudentSemesterStanding.js';
 import ProbationWarning from '../models/ProbationWarning.js';
 import { ActivityEvent } from '../src/models/ActivityEvent.js';
-import { connectProbationRunner, verifyProbationWarningIndexes } from '../scripts/runProbationWarnings.js';
+import { connectProbationRunner, runOneShot, verifyProbationWarningIndexes } from '../scripts/runProbationWarnings.js';
+
+const validEnvironment = Object.freeze({
+  MONGO_URI: 'mongodb://offline.test/projectx',
+  SMTP_HOST: 'smtp.offline.test',
+  SMTP_PORT: '587',
+  SMTP_FROM: 'notices@guc.edu.eg',
+  SMTP_SECURE: 'false',
+  SMTP_REQUIRE_TLS: 'true',
+  SMTP_USER: 'offline-user',
+  SMTP_PASSWORD: 'offline-password-sentinel',
+});
+
+function runnerDependencies() {
+  const calls = { connect: 0, disconnect: 0, indexes: 0, dispatch: 0 };
+  return {
+    calls,
+    mongooseClient: {
+      async connect() { calls.connect += 1; },
+      async disconnect() { calls.disconnect += 1; },
+    },
+    async verifyIndexes() { calls.indexes += 1; },
+    async dispatch() { calls.dispatch += 1; return { sent: 0, permanent: 0, unknown: 0, retryable: 0, expiredClaims: 0 }; },
+  };
+}
 
 test('FR-118 runner connection disables implicit index and collection creation', async () => {
   let observed;
@@ -57,4 +81,29 @@ test('FR-118 runner refuses to start when any required index is absent', async (
   collections.forEach((collection) => { collection.indexes = async () => []; });
   try { await assert.rejects(verifyProbationWarningIndexes(), (error) => error.code === 'FR118_INDEXES_MISSING'); }
   finally { collections.forEach((collection, index) => { collection.indexes = originals[index]; }); }
+});
+
+test('FR-118 runner preflight propagates valid environment and only then connects and dispatches', async () => {
+  const deps = runnerDependencies();
+  const result = await runOneShot({ env: validEnvironment, ...deps });
+
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(deps.calls, { connect: 1, disconnect: 1, indexes: 1, dispatch: 1 });
+});
+
+test('FR-118 runner rejects missing MongoDB configuration before database or email work', async () => {
+  const deps = runnerDependencies();
+  await assert.rejects(runOneShot({ env: {}, ...deps }), (error) => error.code === 'MONGO_URI_REQUIRED');
+  assert.deepEqual(deps.calls, { connect: 0, disconnect: 0, indexes: 0, dispatch: 0 });
+});
+
+test('FR-118 runner rejects invalid SMTP configuration without connecting or exposing credentials', async () => {
+  const deps = runnerDependencies();
+  const env = { ...validEnvironment, SMTP_HOST: '', SMTP_PASSWORD: 'fr118-secret-sentinel' };
+  await assert.rejects(runOneShot({ env, ...deps }), (error) => {
+    assert.equal(error.code, 'SMTP_NOT_CONFIGURED');
+    assert.equal(error.message.includes(env.SMTP_PASSWORD), false);
+    return true;
+  });
+  assert.deepEqual(deps.calls, { connect: 0, disconnect: 0, indexes: 0, dispatch: 0 });
 });

@@ -51,16 +51,35 @@ export async function connectProbationRunner({ mongoUri = process.env.MONGO_URI,
   await mongooseClient.connect(mongoUri, { serverSelectionTimeoutMS: 10000, autoIndex: false, autoCreate: false });
 }
 
-export async function runOneShot() {
-  getProbationWarningSmtpConfiguration();
-  await connectProbationRunner();
+export function validateProbationRunnerConfiguration(env = process.env) {
+  if (!env?.MONGO_URI) {
+    const error = new Error('MongoDB configuration is missing.');
+    error.code = 'MONGO_URI_REQUIRED';
+    throw error;
+  }
+  getProbationWarningSmtpConfiguration(env);
+  return { mongoUri: env.MONGO_URI };
+}
+
+export async function runOneShot({
+  env = process.env,
+  mongooseClient = mongoose,
+  verifyIndexes = verifyProbationWarningIndexes,
+  dispatch,
+} = {}) {
+  const { mongoUri } = validateProbationRunnerConfiguration(env);
+  await connectProbationRunner({ mongoUri, mongooseClient });
   try {
-    await verifyProbationWarningIndexes();
-    const { createProbationWarningRunner } = await import('../services/probationWarningDispatcher.js');
-    const stats = await createProbationWarningRunner()();
+    await verifyIndexes();
+    let stats;
+    if (dispatch) stats = await dispatch();
+    else {
+      const { createProbationWarningRunner } = await import('../services/probationWarningDispatcher.js');
+      stats = await createProbationWarningRunner()();
+    }
     return { exitCode: stats.permanent || stats.unknown || stats.retryable || stats.expiredClaims ? 2 : 0, stats };
   } finally {
-    await mongoose.disconnect();
+    await mongooseClient.disconnect();
   }
 }
 

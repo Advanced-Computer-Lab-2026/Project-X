@@ -43,11 +43,21 @@ export async function connectReminderRunner({ mongoUri = process.env.MONGO_URI, 
   });
 }
 
-export async function runOneShot() {
-  getAdvisorDeadlineReminderConfig();
-  getAdvisorDeadlineSmtpSettings();
-  await connectReminderRunner();
-  try {
+export function validateReminderRunnerConfiguration(env = process.env) {
+  if (!env?.MONGO_URI) {
+    const error = new Error('MONGO_URI is required');
+    error.code = 'MONGO_URI_REQUIRED';
+    throw error;
+  }
+  const reminderConfig = getAdvisorDeadlineReminderConfig(env);
+  getAdvisorDeadlineSmtpSettings(env);
+  return { mongoUri: env.MONGO_URI, reminderConfig };
+}
+
+export async function runOneShot({
+  env = process.env,
+  mongooseClient = mongoose,
+  verifyIndexes = async () => {
     const indexes = await AdvisorDeadlineReminder.collection.indexes().catch((error) => {
       if (error.codeName === 'NamespaceNotFound' || error.code === 26) return [];
       throw error;
@@ -58,11 +68,22 @@ export async function runOneShot() {
       throw error;
     });
     assertNotificationSourceIndex(notificationIndexes);
-    const { createAdvisorDeadlineReminderRunner } = await import('../services/advisorDeadlineReminderService.js');
-    const stats = await createAdvisorDeadlineReminderRunner()();
+  },
+  dispatch,
+} = {}) {
+  const { mongoUri } = validateReminderRunnerConfiguration(env);
+  await connectReminderRunner({ mongoUri, mongooseClient });
+  try {
+    await verifyIndexes();
+    let stats;
+    if (dispatch) stats = await dispatch();
+    else {
+      const { createAdvisorDeadlineReminderRunner } = await import('../services/advisorDeadlineReminderService.js');
+      stats = await createAdvisorDeadlineReminderRunner()();
+    }
     return { exitCode: stats.failed || stats.unknown || stats.expiredClaims ? 2 : 0, stats };
   } finally {
-    await mongoose.disconnect();
+    await mongooseClient.disconnect();
   }
 }
 
