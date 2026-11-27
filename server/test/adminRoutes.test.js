@@ -272,41 +272,47 @@ function setAdvisorLookup() {
   User.findById = (id) => ({ select: async () => ({ _id: id, fullName: 'Advisor', email: 'advisor@guc.edu.eg', role: 'ADVISOR', accountStatus: 'ACTIVE' }) });
 }
 
-test('Advisor directory enforces normal students even when advising type is requested, and scopes facets', async () => {
+test('Advisor directory includes both student types by default and respects explicit type filters', async () => {
   setAdvisorLookup();
   const normalStudent = { ...student, type: 'Normal', advisor: null };
+  let expectedType;
   Student.find = (filter) => {
-    assert.equal(filter.type, 'Normal');
+    assert.equal(filter.type, expectedType);
     assert.ok(filter.$or[0].studentId.test('64-12345'));
-    return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [normalStudent] };
+    return { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => expectedType === 'Normal' ? [normalStudent] : expectedType === 'Advising' ? [student] : [normalStudent, student] };
   };
-  Student.countDocuments = async (filter) => { assert.equal(filter.type, 'Normal'); return 1; };
+  Student.countDocuments = async (filter) => { assert.equal(filter.type, expectedType); return expectedType ? 1 : 2; };
   Student.distinct = async (field, scope) => {
-    assert.deepEqual(scope, { type: 'Normal' });
-    return field === 'type' ? ['Normal'] : [];
+    assert.deepEqual(scope, {});
+    return field === 'type' ? ['Normal', 'Advising'] : [];
   };
   User.find = () => ({ select() { return this; }, lean: async () => [] });
   await serve(async (base) => {
-    const response = await fetch(`${base}/students?type=Advising&q=64-12345`, { headers: headers('ADVISOR') });
-    assert.equal(response.status, 200);
-    const payload = await response.json();
-    assert.equal(payload.data.students[0].type, 'Normal');
-    assert.deepEqual(payload.data.facets.types, ['Normal']);
+    for (const type of [undefined, 'Normal', 'Advising']) {
+      expectedType = type;
+      const response = await fetch(`${base}/students?q=64-12345${type ? `&type=${type}` : ''}`, { headers: headers('ADVISOR') });
+      assert.equal(response.status, 200);
+      const payload = await response.json();
+      assert.deepEqual(payload.data.students.map(row => row.type), type ? [type] : ['Normal', 'Advising']);
+      assert.deepEqual(payload.data.facets.types, ['Advising', 'Normal']);
+      assert.equal(payload.data.total, type ? 1 : 2);
+    }
   });
 });
 
-test('Advisor can read normal student details but cannot open advising records or mutate accounts', async () => {
+test('Advisor can read both directory student types but cannot mutate accounts or manage staff', async () => {
   setAdvisorLookup();
   const hiddenId = '64b000000000000000000099';
-  Student.findOne = (filter) => {
-    assert.equal(filter.type, 'Normal');
-    return { populate() { return this; }, lean: async () => filter._id === studentId ? { ...student, type: 'Normal', advisor: null } : null };
-  };
+  let expectedType = 'Normal';
+  Student.findById = (id) => ({ populate() { return this; }, lean: async () => id === studentId ? { ...student, type: expectedType } : null });
   ActivityEvent.find = () => ({ sort() { return this; }, limit() { return this; }, lean: async () => [] });
   await serve(async (base) => {
-    const response = await fetch(`${base}/students/${studentId}`, { headers: headers('ADVISOR') });
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).data.student.type, 'Normal');
+    for (const type of ['Normal', 'Advising']) {
+      expectedType = type;
+      const response = await fetch(`${base}/students/${studentId}`, { headers: headers('ADVISOR') });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).data.student.type, type);
+    }
     const hidden = await fetch(`${base}/students/${hiddenId}`, { headers: headers('ADVISOR') });
     assert.equal(hidden.status, 404);
     const mutation = await fetch(`${base}/students/${studentId}/account-status`, { method: 'PATCH', headers: { ...headers('ADVISOR'), 'Content-Type': 'application/json' }, body: JSON.stringify({ accountStatus: 'INACTIVE' }) });
