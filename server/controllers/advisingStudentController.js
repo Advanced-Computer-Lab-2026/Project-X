@@ -11,6 +11,8 @@ import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import { mandatoryCourseRecords } from '../services/mandatoryRemoval.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import ScheduleTemplateOffering from '../models/ScheduleTemplateOffering.js';
@@ -181,7 +183,7 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
         .filter(Boolean)
         .map((v) => new RegExp(`^${escapeRegex(v.trim())}$`, 'i'));
 
-    const [completedCourses, currentCourses, catalogCourses, offerings] = await Promise.all([
+    const [completedCourses, currentCourses, catalogCourses, offerings, approvedRemovals] = await Promise.all([
         CourseRecord.find({
             student: student._id,
             status: 'passed',
@@ -194,6 +196,8 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
             { 'curriculumPlacements.scope': { $in: ['Common', student.major].filter(Boolean) } },
         ] }).lean(),
         CourseOffering.find({ status: 'Open' }).select('scheduleSlots eligibleMajors').lean(),
+        AdvisingRequest.find({ student: student._id, requestType: 'Mandatory Course Removal', status: 'Approved' })
+            .select('courseCode reasonCategory responseNote respondedAt academicTerm').populate('academicTerm', 'name').sort({ respondedAt: -1 }).lean(),
     ]);
 
     const completedHours = completedCourses.reduce((sum, course) => sum + course.creditHours, 0);
@@ -211,6 +215,7 @@ const attachAcademicHistory = async (student, studentView = false, termId = '') 
             creditHours: curriculumCreditHours(course),
             prerequisites: course.prerequisites,
             offeringSeason: course.offeringSeason || placementSeason(course, student.major),
+            mandatoryRemoval: approvedRemovals.find(item => normalizeCode(item.courseCode) === normalizeCode(course.code)) || null,
         }))
         .sort((a, b) => a.courseCode.localeCompare(b.courseCode));
 
@@ -359,14 +364,8 @@ export const getMandatoryCandidates = async (req, res) => {
         const { student, status, code, message, hint } = await findAdvisingStudent(req.params.id, req.user?.role === 'NORMAL_STUDENT');
         if (!student) return fail(res, status, code, message, hint);
 
-        const candidates = await CourseRecord.find({
-            student: student._id,
-            status: { $in: ['failed', 'unattended'] },
-            removalApproved: { $ne: true },
-        })
-            .select('courseCode courseName creditHours semester academicYear term status grade')
-            .sort({ semester: 1, courseCode: 1 })
-            .lean();
+        const records = await CourseRecord.find({ student: student._id }).lean();
+        const candidates = mandatoryCourseRecords(records).sort((a, b) => (a.semester || 0) - (b.semester || 0) || a.courseCode.localeCompare(b.courseCode));
 
         res.json({
             student: { _id: student._id, studentId: student.studentId, fullName: student.fullName },
