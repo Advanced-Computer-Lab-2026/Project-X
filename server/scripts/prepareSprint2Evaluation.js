@@ -186,7 +186,16 @@ for (const [t, code, status] of [[winter,'CSEN903','Draft'],[spring,'CSEN601','P
 const layla = student('Layla Naeem');
 must(!c.scheduleswaprequests.some(r => equalId(r.requester || r.student, layla._id)), 'Layla has swap history; do not change her group');
 const normalSchedule = c.studentschedules.find(r => equalId(r.student, layla._id) && equalId(r.academicTerm, winter._id));
-const subset = normalSchedule.courses.slice(0, 3);
+const subset = normalSchedule.courses.slice(0, 3).map(row => {
+  const offering = c.courseofferings.find(o => equalId(o._id, row.offeringId));
+  const slots = row.slots.map(slot => {
+    const source = offering.scheduleSlots.find(s => equalId(s._id, slot.slotId));
+    return { ...source, _id: id(`nonmatching-slot:${row.courseCode}:${slot.slotId}`), group: '4', enrolledCount: 0 };
+  });
+  update(CourseOffering, offering, { scheduleSlots: [...offering.scheduleSlots, ...slots] }, 'nonmatching-group-slots');
+  const cr = c.courses.find(cr => equalId(cr._id, offering.course));
+  return selectCourseSlots({ ...offering, course: cr }, slots.map(s => s._id), layla.major, layla.semester, '4');
+});
 const template = add(ScheduleTemplate, { name: 'Evaluation - nonmatching subjects (Group 4)', major: 'CS', semester: 1,
   academicTerm: winter._id, groupNumber: '4', published: true }, 'nonmatching-template');
 for (const row of subset) add(ScheduleTemplateOffering, { template: template._id, courseOffering: row.offeringId, slotIds: row.slots.map(s => s.slotId) }, `subset:${row.courseCode}`);
