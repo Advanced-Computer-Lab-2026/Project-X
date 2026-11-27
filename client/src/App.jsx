@@ -74,7 +74,17 @@ function RegistryApp({ user }) {
   const [filters, setFilters] = useState({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' });
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), pageSize = 25;
   const [loading, setLoading] = useState(false), [detailLoading, setDetailLoading] = useState(false), [advisorLoading, setAdvisorLoading] = useState(false), [error, setError] = useState('');
-  const [selected, setSelected] = useState(null), [history, setHistory] = useState([]), [advisorDialog, setAdvisorDialog] = useState(false), [advisorEmail, setAdvisorEmail] = useState(''), [matchedAdvisor, setMatchedAdvisor] = useState(null), [lookupError, setLookupError] = useState(''), [lookupLoading, setLookupLoading] = useState(false), [removeDialog, setRemoveDialog] = useState(false), [removeEmail, setRemoveEmail] = useState(''), [removeError, setRemoveError] = useState(''), [toast, setToast] = useState('');
+  const [selected, setSelectedRecord] = useState(null), [history, setHistory] = useState([]), [advisorDialog, setAdvisorDialog] = useState(false), [advisorEmail, setAdvisorEmail] = useState(''), [matchedAdvisor, setMatchedAdvisor] = useState(null), [lookupError, setLookupError] = useState(''), [lookupLoading, setLookupLoading] = useState(false), [removeDialog, setRemoveDialog] = useState(false), [removeEmail, setRemoveEmail] = useState(''), [removeError, setRemoveError] = useState(''), [toast, setToast] = useState('');
+  const studentDetailsRequest = useRef(null);
+  const setSelected = useCallback(value => {
+    if (value === null) {
+      studentDetailsRequest.current?.abort();
+      studentDetailsRequest.current = null;
+      setDetailLoading(false);
+    }
+    setSelectedRecord(value);
+  }, []);
+  useEffect(() => () => studentDetailsRequest.current?.abort(), []);
   const [scrolled, setScrolled] = useState(0), [pulseOpen, setPulseOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [studentMenuOpen, setStudentMenuOpen] = useState(false);
@@ -159,7 +169,22 @@ function RegistryApp({ user }) {
     window.scrollTo(0, 0);
   };
   const clearFilters = () => { setQuery(''); setPage(1); setFilters({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' }); };
-  const selectStudent = async (student, fromDashboard = false) => { setRecordFromDashboard(fromDashboard); setSelected(student); setHistory([]); setDetailLoading(true); if (user.role === 'COORDINATOR') void loadAdvisors(); try { const queryString = targetTermId ? `?academicTermId=${encodeURIComponent(targetTermId)}` : ''; const data = await request(`/admin/students/${encodeURIComponent(student.id)}${queryString}`); setSelected(data.student); setHistory(data.history); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } finally { setDetailLoading(false); } };
+  const selectStudent = async (student, fromDashboard = false) => {
+    studentDetailsRequest.current?.abort();
+    const controller = new AbortController();
+    studentDetailsRequest.current = controller;
+    setRecordFromDashboard(fromDashboard); setSelected(student); setHistory([]); setDetailLoading(true);
+    if (user.role === 'COORDINATOR') void loadAdvisors();
+    try {
+      const queryString = targetTermId ? `?academicTermId=${encodeURIComponent(targetTermId)}` : '';
+      const data = await request(`/admin/students/${encodeURIComponent(student.id)}${queryString}`, { signal: controller.signal });
+      if (!controller.signal.aborted && studentDetailsRequest.current === controller) { setSelected(data.student); setHistory(data.history); }
+    } catch (e) {
+      if (e.name !== 'AbortError' && studentDetailsRequest.current === controller) setToast(`${e.message} ${e.hint}`.trim());
+    } finally {
+      if (studentDetailsRequest.current === controller) { studentDetailsRequest.current = null; setDetailLoading(false); }
+    }
+  };
   const changeAccount = async () => { if (!selected) return; const accountStatus = selected.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; try { await request(`/admin/students/${encodeURIComponent(selected.id)}/account-status`, { method: 'PATCH', body: { accountStatus } }); setToast(`Account ${accountStatus === 'ACTIVE' ? 'activated' : 'deactivated'}. Academic and scheduling history was retained.`); await loadStudents(); await selectStudent({ ...selected, accountStatus, active: accountStatus === 'ACTIVE' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
 
   const setAssignment = async (advisorId) => { if (!selected) return; try { const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, { method: 'PATCH', body: { advisorId: advisorId || null } }); setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.'); await Promise.all([loadStudents(), loadAdvisors()]); await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
