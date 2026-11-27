@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Search, X, FileText, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { request } from '../api.js';
@@ -16,7 +17,7 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
   const [listError, setListError] = useState(null), [detailError, setDetailError] = useState(null);
   const [loading, setLoading] = useState(true), [detailLoading, setDetailLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [filters, setFilters] = useState(emptyFilters), [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState(emptyFilters);
   const [options, setOptions] = useState(null), [optionsError, setOptionsError] = useState(null);
   const [query, setQuery] = useState(''), [search, setSearch] = useState('');
   const [decision, setDecision] = useState(''), [decisionMessage, setDecisionMessage] = useState('');
@@ -71,21 +72,14 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
       </div>
       {decisionMessage && <p className="graduation-success" role="status">{decisionMessage}</p>}
       {coordinator && !selectedId && <>
-        <div className="directory-toolbar">
-          <label className="search-input"><Search size={15}/><input aria-label="Search submitted plans by student ID, Advisor name or GUC email" placeholder="Search student ID, Advisor name or GUC email" maxLength={120} value={query} onChange={event => setQuery(event.target.value)}/>{query && <button type="button" className="text-button" aria-label="Clear submitted-plan search" onClick={() => { setQuery(''); setSearch(''); setPage(1); }}><X size={13}/></button>}</label>
-          <div className="toolbar-side">
-          <span className="results-count" role="status">{loading ? 'Loading plans...' : result ? `${result.total} matching ${result.total === 1 ? 'plan' : 'plans'}` : 'Submitted plans'}</span>
-          <button type="button" className="filter-toggle" aria-expanded={filtersOpen} aria-controls="submitted-plan-filters" onClick={() => setFiltersOpen(value => !value)}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button></div>
-        </div>
-        <div id="submitted-plan-filters" className={`filterbar ${filtersOpen ? 'expanded' : ''}`}>
-          <div className="filterbar-label">REFINE BY <span>{activeFilters || ''}</span></div>
-          <label className="filter-select-wrap"><span className="sr-only">Filter by status</span><select className="filter-select" value={filters.status} onChange={event => changeFilter('status', event.target.value)}><option value="">All submitted statuses</option>{(options?.statuses || ['Submitted']).map(status => <option key={status} value={status}>{status}</option>)}</select><ChevronDown size={12}/></label>
-          <label className="filter-select-wrap"><span className="sr-only">Filter by submitting Advisor</span><select className="filter-select" disabled={!options} value={filters.advisorId} onChange={event => changeFilter('advisorId', event.target.value)}><option value="">{options ? 'All Advisors' : optionsError ? 'Advisors unavailable' : 'Loading Advisors...'}</option>{options?.advisors.map(advisor => <option key={advisor._id} value={advisor._id}>{advisor.fullName || 'Advisor unavailable'}{advisor.email ? ` | ${advisor.email}` : ` | ${advisor._id}`}</option>)}</select><ChevronDown size={12}/></label>
-          <label className="filter-select-wrap submitted-date-filter"><span>From</span><input aria-label="Submitted from (Cairo date)" className="filter-select" type="date" value={filters.submittedFrom} max={filters.submittedTo || undefined} onChange={event => changeFilter('submittedFrom', event.target.value)}/></label>
-          <label className="filter-select-wrap submitted-date-filter"><span>To</span><input aria-label="Submitted through (Cairo date, inclusive)" className="filter-select" type="date" value={filters.submittedTo} min={filters.submittedFrom || undefined} onChange={event => changeFilter('submittedTo', event.target.value)}/></label>
-          <button type="button" className="clear-filters" disabled={!activeFilters && !query} onClick={clearFilters}>Clear all</button>
-        </div>
-        {filtersOpen && <p className="graduation-feedback">Submission dates use Cairo time and include both selected days.</p>}
+        <FilterToolbar label="Search and filter submitted plans"
+          search={{ value: query, onChange: setQuery, onClear: () => { setQuery(''); setSearch(''); setPage(1); }, maxLength: 120, label: 'Search submitted plans by student ID, Advisor name or GUC email', placeholder: 'Search student ID, Advisor name or GUC email' }}
+          definitions={[
+            { key: 'status', label: 'Status', emptyLabel: 'All submitted statuses', options: options?.statuses || ['Submitted'] },
+            { key: 'advisorId', label: 'Submitting Advisor', emptyLabel: 'All Advisors', disabled: !options, options: (options?.advisors || []).map(advisor => ({ value: advisor._id, label: (advisor.fullName || 'Advisor unavailable') + (advisor.email ? ' | ' + advisor.email : '') })) },
+            { key: 'submittedFrom', label: 'Submitted from', type: 'date', max: filters.submittedTo || undefined, hint: 'Cairo date; includes this day.' },
+            { key: 'submittedTo', label: 'Submitted to', type: 'date', min: filters.submittedFrom || undefined, hint: 'Cairo date; includes this day.' },
+          ]} filters={filters} onChange={changeFilter} onClear={clearFilters} count={loading ? '…' : result?.total ?? '—'} countLabel="plans"/>
         {optionsError && <div className="form-error" role="alert"><b>{optionsError.message}</b><span>{optionsError.hint}</span><button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry Advisor choices</button></div>}
       </>}
       {error && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span><button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Try again</button></div>}

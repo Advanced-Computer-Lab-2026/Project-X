@@ -101,7 +101,7 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
           <X size={17} />
         </button>
         <div className="modal-icon"><Copy size={18} /></div>
-        <div className="eyebrow">COURSE OFFERING MANAGEMENT · FR-24</div>
+        <div className="eyebrow">COURSE OFFERING MANAGEMENT</div>
         <h2 id="duplicate-offerings-title">Duplicate Term Offerings</h2>
         <p style={{ marginBottom: '1rem' }}>
           Copy the courses, teaching staff, eligible groups and lecture, tutorial and lab slots of a previous term into another term.

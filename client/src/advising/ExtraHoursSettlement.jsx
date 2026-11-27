@@ -1,4 +1,5 @@
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
+import './extra-hours-student-pages.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -216,7 +217,7 @@ export function ExtraHoursSettlementModal({ request, onClose, onChanged, onViewR
   const nextDisabled = Boolean(busy) || (step === 1 && savedChoice !== choice) || (step === 2 && (choice === 'PAY_NOW' ? !method : !next));
 
   return (
-    <WorkspacePage title="Academic services" onBack={close}>
+    <WorkspacePage title="Settle extra hours" pageClassName="extra-hours-student-page extra-hours-settlement-page" onBack={close}>
       <div className="extra-hours-modal" role="region"  aria-labelledby="eh-settle-title" onClick={(e) => e.stopPropagation()}>
         <div className="extra-hours-modal-head">
           <div>

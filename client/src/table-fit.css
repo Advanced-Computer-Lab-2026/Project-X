@@ -1,0 +1,11 @@
+/* Tables fit the page on desktop, with long values wrapping within their cells. */
+:is(.app,.workspace-page) :is(.student-table-wrap,.schedule-timetable-wrap,.offering-slots-scroll),
+:is(.app,.workspace-page) :is(div,section):has(> table) { max-width:100%;overflow:visible!important; }
+:is(.app,.workspace-page) table { width:100%!important;min-width:0!important;table-layout:fixed!important; }
+:is(.app,.workspace-page) table :is(th,td) { min-width:0;white-space:normal!important;overflow-wrap:anywhere;word-break:normal;vertical-align:top; }
+:is(.app,.workspace-page) table :is(th,td) :is(b,small,span,a,button) { max-width:100%;overflow-wrap:anywhere;white-space:normal; }
+:is(.app,.workspace-page) table :is(.course-identity,.person-cell,.person-cell > span:last-child) { min-width:0!important; }
+:is(.app,.workspace-page) table :is(.workflow-label,.account-label,.date-label) { white-space:normal; }
+:is(.app,.workspace-page) table .row-open { min-width:36px;min-height:36px; }
+:is(.app,.workspace-page) .course-catalogue-page .course-identity { min-width:0; }
+:is(.app,.workspace-page) .extra-hours-detail-section { overflow-x:visible; }

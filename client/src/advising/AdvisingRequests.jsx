@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import MandatoryRemovalRequest from './MandatoryRemovalRequest.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
@@ -98,7 +99,6 @@ export function StudentAdvisingRequests({ termId }) {
     <div className="directory-panel schedule-block advising-requests-card print-hide" aria-label="Extra credit hours requests">
       <div className="section-heading" style={{ marginBottom: '14px' }}>
         <div>
-          <div className="eyebrow">ACADEMIC ADVISING · EXTRA HOURS</div>
           <h3>Extra credit hours requests</h3>
           <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
             Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
@@ -485,99 +485,16 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       </p>
 
       {/* Search (FR 66) & Filter Toolbar (FR 67) */}
-      <div className="slot-request-filter-panel" aria-label="Search and filter mandatory course removal requests">
-        <div className="removal-request-search">
-          <Search size={15} />
-          <input
-            type="text"
-            placeholder="Search student ID, course code, or Advisor name/email"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search by student ID, course code, or Advisor name or GUC email"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={(event) => {
-                setSearchInput('');
-                setSearch('');
-                event.currentTarget.parentElement.querySelector('input')?.focus();
-              }}
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        <label>
-          <span>Request status</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter by request status"
-          >
-            <option value="">All statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-        </label>
-
-        {isCoordinator ? (
-          <label>
-            <span>Submitting Advisor</span>
-            <select
-              value={advisorFilter}
-              onChange={(e) => setAdvisorFilter(e.target.value)}
-              aria-label="Filter by Advisor"
-            >
-              <option value="">All Advisors</option>
-              {advisorOptions.map((adv) => (
-                <option key={adv._id} value={adv._id}>
-                  {adv.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <div className="slot-request-own-scope">
-            <span>Advisor scope</span>
-            <b>Assigned students</b>
-          </div>
-        )}
-
-        <label>
-          <span>Submitted from</span>
-          <input
-            type="date"
-            value={submittedFrom}
-            max={submittedTo || undefined}
-            onChange={(e) => setSubmittedFrom(e.target.value)}
-            aria-label="Filter from submission date"
-          />
-        </label>
-
-        <label>
-          <span>Submitted to</span>
-          <input
-            type="date"
-            value={submittedTo}
-            min={submittedFrom || undefined}
-            onChange={(e) => setSubmittedTo(e.target.value)}
-            aria-label="Filter through submission date"
-          />
-        </label>
-
-        <button
-          type="button"
-          className="slot-request-clear-filters"
-          onClick={clearFilters}
-          disabled={!activeFilterCount}
-        >
-          Clear filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}
-        </button>
-      </div>
+      <FilterToolbar label="Search and filter mandatory course removal requests"
+        search={{ value: searchInput, onChange: setSearchInput, onClear: () => { setSearchInput(''); setSearch(''); }, label: 'Search by student ID, course code, or Advisor name or GUC email', placeholder: 'Search student ID, course code, or Advisor' }}
+        definitions={[
+          { key: 'status', label: 'Request status', emptyLabel: 'All statuses', options: ['Pending', 'Approved', 'Rejected'] },
+          ...(isCoordinator ? [{ key: 'advisor', label: 'Submitting Advisor', emptyLabel: 'All Advisors', options: advisorOptions.map(advisor => ({ value: advisor._id, label: advisor.fullName })) }] : []),
+          { key: 'from', label: 'Submitted from', type: 'date', max: submittedTo || undefined },
+          { key: 'to', label: 'Submitted to', type: 'date', min: submittedFrom || undefined },
+        ]} filters={{ status: statusFilter, advisor: advisorFilter, from: submittedFrom, to: submittedTo }}
+        onChange={(key, value) => ({ status: setStatusFilter, advisor: setAdvisorFilter, from: setSubmittedFrom, to: setSubmittedTo })[key](value)}
+        onClear={clearFilters} count={loading ? '…' : requests.length} countLabel="requests"/>
 
       {error && (
         <div className="slot-change-error" role="alert" style={{ margin: '14px 18px' }}>

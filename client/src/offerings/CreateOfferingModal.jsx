@@ -70,7 +70,7 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
         <div className="modal-icon">
           <BookPlus size={18} />
         </div>
-        <div className="eyebrow">COURSE OFFERING SETUP · FR-22</div>
+        <div className="eyebrow">COURSE OFFERING SETUP</div>
         <h2>Create Course Offering</h2>
         <p style={{ marginBottom: '1.25rem' }}>
           Open a catalog course for registration in an academic term.

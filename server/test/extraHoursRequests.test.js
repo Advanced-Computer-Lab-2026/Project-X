@@ -7,6 +7,9 @@ import mongoose from 'mongoose';
 import router from '../routes/advisingStudentRoutes.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';
+import CourseOffering from '../models/CourseOffering.js';
+import StudentSchedule from '../models/StudentSchedule.js';
 import Student from '../models/Student.js';
 import User from '../models/User.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
@@ -102,6 +105,15 @@ afterEach(() => {
 });
 
 async function withApi(userObj, path, { method = 'GET', body, setup = () => {} } = {}) {
+  const catalogue = ['CSEN301','CSEN701','CSEN901','CSEN902','A'].map((code, index) => ({
+    _id: id(200 + index), code, name: `${code} course`, creditHours: 4, type: 'core',
+    curriculumPlacements: [{ scope: 'Common', semester: 1 }], prerequisites: [], offeringSeason: 'Winter',
+  }));
+  mock.method(Course, 'find', () => query(catalogue));
+  mock.method(CourseOffering, 'find', () => query(catalogue.map(c => ({
+    _id: id(300 + catalogue.indexOf(c)), course: c._id, academicTerm: TERM, status: 'Open', capacity: 60, enrolledCount: 0,
+  }))));
+  mock.method(StudentSchedule, 'find', () => query([]));
   const oldSecret = process.env.JWT_SECRET;
   const oldExpiry = process.env.JWT_EXPIRES_IN;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
@@ -510,6 +522,7 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
       mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (_filter, update) => { Object.assign(mockReq, update.$set); return mockReq; });
       mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(CourseRecord, 'find', () => query([]));
       mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
@@ -530,6 +543,28 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
 
   const activeHours = await getApprovedExtraHours(STUDENT_1, TERM);
   assert.equal(activeHours, 0); // Approval alone has NOT activated the extra hours!
+});
+
+test('Req 87: approval refuses a course whose offering closed after the request was submitted', async () => {
+  const request = {
+    _id: REQUEST_1, student: STUDENT_1, academicTerm: TERM,
+    coordinatorDecision: 'Pending', courses: [{ courseCode: 'CSEN301', creditHours: 3 }],
+    graduatingWithinOneYear: false,
+  };
+  let approved = false;
+  const result = await withApi({ _id: COORDINATOR, role: 'COORDINATOR' }, `/extra-hours-requests/${REQUEST_1}/decision`, {
+    method: 'POST', body: { decision: 'Approved' }, setup: () => {
+      mock.method(ExtraHoursRequest, 'findById', () => query(request));
+      mock.method(ExtraHoursRequest, 'findOneAndUpdate', async () => { approved = true; return request; });
+      mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(AcademicTerm, 'findById', () => query(termDoc));
+      mock.method(CourseRecord, 'find', () => query([]));
+      mock.method(CourseOffering, 'find', () => query([]));
+    },
+  });
+  assert.equal(result.status, 422);
+  assert.match(result.body.error.message, /offering/i);
+  assert.equal(approved, false);
 });
 
 // ---------------------------------------------------------------- Req 88: Advising Student views approved request
@@ -630,10 +665,10 @@ test('FR96 HTTP withdraws atomically, allows identical retries, and returns safe
 
 test('FR96 Coordinator decision cannot overwrite a withdrawal that wins during review', async () => {
   let studentWrites = 0;
-  const row = { _id: REQUEST_1, student: STUDENT_1, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', courses: [{ courseCode: 'A', creditHours: 3 }] };
+  const row = { _id: REQUEST_1, student: STUDENT_1, academicTerm: TERM, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', courses: [{ courseCode: 'A', creditHours: 3 }] };
   const result = await withApi({ _id: COORDINATOR, role: 'COORDINATOR' }, `/extra-hours-requests/${REQUEST_1}/decision`, { method: 'POST', body: { decision: 'Approved' }, setup: () => {
     mock.method(ExtraHoursRequest, 'findById', () => query(structuredClone(row)));
-    mock.method(Student, 'findById', () => query(student1Doc)); mock.method(CourseRecord, 'find', () => query([]));
+    mock.method(Student, 'findById', () => query(student1Doc)); mock.method(AcademicTerm, 'findById', () => query(termDoc)); mock.method(CourseRecord, 'find', () => query([]));
     mock.method(ExtraHoursRequest, 'findOneAndUpdate', async filter => {
       row.withdrawnAt = new Date(); assert.equal(filter.withdrawnAt, null); assert.equal(filter.coordinatorDecision, 'Pending'); return null;
     });
@@ -667,4 +702,36 @@ test('FR96 withdrawn requests do not block creating a new extra-hours request fo
     mock.method(Student, 'findByIdAndUpdate', async () => ({})); mock.method(ExtraHoursRequest, 'findById', () => query({ _id: REQUEST_1 }));
   } });
   assert.equal(result.status, 201);
+});
+
+test('FR83 course-options API returns student-specific remaining courses and enforces assigned-Advisor access', async () => {
+  const setup = () => {
+    mock.method(Student,'findById',()=>query(student1Doc));
+    mock.method(AcademicTerm,'findById',()=>query(termDoc));
+    mock.method(CourseRecord,'find',()=>query([{courseCode:'CSEN301',status:'passed'},{courseCode:'CSEN701',status:'failed'}]));
+  };
+  const response=await withApi({_id:ADVISOR_1,role:'ADVISOR'},`/extra-hours-course-options/${STUDENT_1}?termId=${TERM}`,{setup});
+  assert.equal(response.status,200);
+  assert.ok(!response.body.data.courses.some(c=>c.code==='CSEN301'));
+  assert.equal(response.body.data.courses.find(c=>c.code==='CSEN701').isRepeated,true);
+  const denied=await withApi({_id:ADVISOR_2,role:'ADVISOR'},`/extra-hours-course-options/${STUDENT_1}?termId=${TERM}`,{setup});
+  assert.equal(denied.status,403);
+  const invalid=await withApi({_id:ADVISOR_1,role:'ADVISOR'},`/extra-hours-course-options/${STUDENT_1}?termId=invalid`,{setup});
+  assert.equal(invalid.status,400);
+});
+
+test('FR83 rejects forged, passed and duplicate course selections before writing a request', async () => {
+  for(const [courses,records,status] of [
+    [[{courseCode:'FAKE',creditHours:1}],[],422],
+    [[{courseCode:'CSEN301',creditHours:1}],[{courseCode:'CSEN301',status:'passed'}],422],
+    [[{courseCode:'CSEN 301',creditHours:1},{courseCode:'csen301',creditHours:1}],[],400],
+    [[null],[],400],
+  ]) {
+    const response=await withApi({_id:ADVISOR_1,role:'ADVISOR'},'/extra-hours-requests',{method:'POST',body:{studentId:STUDENT_1,academicTermId:TERM,courses},setup:()=>{
+      mock.method(Student,'findById',()=>query(student1Doc));mock.method(AcademicTerm,'findById',()=>query(termDoc));
+      mock.method(CourseRecord,'find',()=>query(records));mock.method(ExtraHoursRequest,'findOne',()=>query(null));
+      mock.method(ExtraHoursRequest,'create',()=>assert.fail('Invalid selection must not be saved'));
+    }});
+    assert.equal(response.status,status);assert.ok(response.body.error.hint);
+  }
 });

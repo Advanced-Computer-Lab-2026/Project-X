@@ -119,8 +119,8 @@ export default function ProcessedSchedule() {
       .finally(() => { if (current) setStudentSearchLoading(false); });
     return () => { current = false; controller.abort(); };
   }, [staff, termId, studentInput]);
-  return <div className="portal-content scheduling-workspace">
-    <div className="section-heading print-hide"><div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
+  return <div className={`portal-content scheduling-workspace${user.role === 'ADVISING_STUDENT' ? ' advising-student-schedule' : ''}`}>
+    <div className="section-heading print-hide"><div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2>{user.role === 'ADVISING_STUDENT' && termId && <button className="subtle-button advising-schedule-refresh" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}</div>
       <label className="academic-record-term schedule-term-picker"><span className="academic-record-term-label">Academic term</span><span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
         <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span></label></div>
     {user.role === 'NORMAL_STUDENT' && <div className="academic-tabs schedule-view-tabs print-hide" aria-label="Schedule views">
@@ -148,7 +148,7 @@ export default function ProcessedSchedule() {
         {!studentSearchLoading && !studentSearchError && studentInput.trim() && studentMatches.length === 0 && <p className="schedule-help">No student ID matches this search.</p>}
       </div>}
     {termId && <>
-      {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+      {!staff && user.role !== 'ADVISING_STUDENT' && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
       {user.role === 'NORMAL_STUDENT' && view === 'destinations'
         ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId}/>
         : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/>}

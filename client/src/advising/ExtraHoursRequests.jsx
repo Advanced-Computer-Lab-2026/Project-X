@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -39,6 +40,8 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   // Modal and Decision state
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseNote, setResponseNote] = useState('');
+  const [responseNoteError, setResponseNoteError] = useState('');
+  const responseNoteRef = useRef(null);
   const [deciding, setDeciding] = useState(false);
   const [toast, setToast] = useState(null);
   const [confirmWithdrawal, setConfirmWithdrawal] = useState(false);
@@ -108,9 +111,11 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   const handleDecision = async (decision) => {
     if (!selectedRequest) return;
     if (decision === 'Rejected' && !responseNote.trim()) {
-      showToast('A response note is required when rejecting an extra-hours request.', 'error');
+      setResponseNoteError('Write a comment explaining why you are rejecting this request.');
+      responseNoteRef.current?.focus();
       return;
     }
+    setResponseNoteError('');
 
     try {
       setDeciding(true);
@@ -140,80 +145,16 @@ export function ExtraHoursRequests({ onOpenStudent }) {
       </div>
 
       {/* Toolbar / Filters (Req 85 & 86) */}
-      <div className="extra-hours-toolbar">
-        <label>
-          SEARCH BY STUDENT ID OR NAME
-          <div className="slot-request-search">
-            <Search size={14} />
-            <input
-              type="text"
-              placeholder="e.g. 64-12345 or student name"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-            {searchInput && (
-              <button type="button" onClick={() => setSearchInput('')}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        </label>
-
-        {isCoordinator && (
-          <label>
-            REQUESTING ADVISOR
-            <select value={advisorFilter} onChange={(e) => setAdvisorFilter(e.target.value)}>
-              <option value="">All advisors</option>
-              {advisorOptions.map((adv) => (
-                <option key={adv._id} value={adv._id}>
-                  {adv.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <label>
-          REVIEW STATUS
-          <select value={decisionFilter} onChange={(e) => setDecisionFilter(e.target.value)}>
-            <option value="All">All decisions</option>
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-            <option value="Withdrawn">Withdrawn</option>
-          </select>
-        </label>
-
-        <label>
-          SETTLEMENT OPTION
-          <select value={settlementOptionFilter} onChange={(e) => setSettlementOptionFilter(e.target.value)}>
-            <option value="All">All options</option>
-            <option value="None">None</option>
-            <option value="Next Installment">Next Installment</option>
-            <option value="Immediate Payment">Immediate Payment</option>
-            <option value="Wallet">Wallet</option>
-          </select>
-        </label>
-
-        <label>
-          SETTLEMENT STATUS
-          <select value={settlementStatusFilter} onChange={(e) => setSettlementStatusFilter(e.target.value)}>
-            <option value="All">All statuses</option>
-            <option value="Unsettled">Unsettled</option>
-            <option value="Settled">Settled</option>
-            <option value="Deferred">Deferred</option>
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className="slot-request-clear-filters"
-          onClick={clearFilters}
-          disabled={!searchInput && !advisorFilter && decisionFilter === 'All' && settlementOptionFilter === 'All' && settlementStatusFilter === 'All'}
-        >
-          Reset
-        </button>
-      </div>
+      <FilterToolbar label="Search and filter extra-hours requests"
+        search={{ value: searchInput, onChange: setSearchInput, onClear: () => { setSearchInput(''); setSearch(''); }, label: 'Search extra-hours requests by student ID or name', placeholder: 'Search student ID or name' }}
+        definitions={[
+          ...(isCoordinator ? [{ key: 'advisor', label: 'Requesting Advisor', emptyLabel: 'All advisors', options: advisorOptions.map(advisor => ({ value: advisor._id, label: advisor.fullName })) }] : []),
+          { key: 'decision', label: 'Review status', emptyValue: 'All', emptyLabel: 'All decisions', options: ['Pending', 'Approved', 'Rejected', 'Withdrawn'] },
+          { key: 'option', label: 'Settlement option', emptyValue: 'All', emptyLabel: 'All options', options: ['Next Installment', 'Immediate Payment', 'Wallet'] },
+          { key: 'settlement', label: 'Settlement status', emptyValue: 'All', emptyLabel: 'All statuses', options: ['Unsettled', 'Settled', 'Deferred'] },
+        ]} filters={{ advisor: advisorFilter, decision: decisionFilter, option: settlementOptionFilter, settlement: settlementStatusFilter }}
+        onChange={(key, value) => ({ advisor: setAdvisorFilter, decision: setDecisionFilter, option: setSettlementOptionFilter, settlement: setSettlementStatusFilter })[key](value)}
+        onClear={clearFilters} count={loading ? '…' : requests.length} countLabel="requests"/>
 
       {/* Cards List (Req 84) */}
       {loading ? (
@@ -292,6 +233,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   onClick={() => {
                     setSelectedRequest(item);
                     setResponseNote(item.responseNote || '');
+                    setResponseNoteError('');
                   }}
                 >
                   View details & decision <ArrowRight size={12} />
@@ -405,11 +347,15 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   <label className="extra-hours-response-field">
                     Response note {selectedRequest.coordinatorDecision === 'Pending' && <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(Required for rejection)</span>}
                     <textarea
+                      ref={responseNoteRef}
                       placeholder="Enter optional feedback for approval, or required rationale if rejecting..."
                       value={responseNote}
-                      onChange={(e) => setResponseNote(e.target.value)}
+                      onChange={(e) => { setResponseNote(e.target.value); if (e.target.value.trim()) setResponseNoteError(''); }}
+                      aria-invalid={Boolean(responseNoteError)}
+                      aria-describedby={responseNoteError ? 'extra-hours-response-note-error' : undefined}
                     />
                   </label>
+                  {responseNoteError && <p id="extra-hours-response-note-error" className="extra-hours-response-error" role="alert">{responseNoteError}</p>}
 
                   <div className="extra-hours-actions">
                     <button
