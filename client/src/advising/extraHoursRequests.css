@@ -140,3 +140,16 @@
   html.receipt-print-root .receipt-printable .extra-hours-modal-body { overflow: visible; }
   html.receipt-print-root .receipt-printable * { color: #000 !important; background: transparent !important; }
 }
+
+/* Req 73: the credit-hours strip has a label plus four figures (selected, allowed, extra, remaining); the shared strip only has room for three, so the fourth wrapped onto a second row. */
+@media (min-width: 641px) {
+  .app .overview-strip.credit-hours-strip { grid-template-columns: 1.1fr repeat(4, minmax(0, 1fr)); }
+}
+
+/* Draft schedule header: the term picker and the status / Save draft buttons (scoped to this page only). */
+.app .draft-schedule-heading { align-items: flex-end; }
+.app .draft-schedule-heading .assignment-select { height: auto; flex-direction: column; align-items: stretch; gap: 6px; min-width: 240px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 13px; }
+.app .draft-schedule-heading .assignment-select select { width: 100%; height: 40px; appearance: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.app .draft-schedule-heading .heading-actions { align-items: center; gap: 12px; }
+.app .draft-schedule-heading .heading-actions .workflow-label { font-size: 13px; }
+.app .draft-schedule-heading .heading-actions button { min-height: 40px; }

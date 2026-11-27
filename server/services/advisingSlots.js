@@ -4,13 +4,32 @@
 import mongoose from 'mongoose';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { requireRule, assertNoClashes } from './schedulingRules.js';
+import { requireRule, assertNoClashes, DAYS } from './schedulingRules.js';
 
 const normalizeCode = (code = '') => String(code).replace(/\s+/g, '').toUpperCase();
 
 // One component is one weekly meeting of a type, for example the second lecture of the week.
 export const componentKey = (slot) => `${slot.type}:${slot.meetingNumber ?? 1}`;
 export const componentLabel = (slot) => `${slot.type} ${slot.meetingNumber ?? 1}`;
+
+// Meetings of the same kind follow each other in the week: Lecture 1 comes before Lecture 2, Tutorial 1 before
+// Tutorial 2, Lab 1 before Lab 2, and so on.
+const weekPosition = (slot) => `${String(DAYS.indexOf(slot.day) + 1).padStart(2, '0')} ${slot.startTime || String(slot.period ?? '').padStart(2, '0')}`;
+export function assertMeetingOrder(slots) {
+    const byType = new Map();
+    for (const slot of slots) {
+        if (!DAYS.includes(slot.day)) continue;
+        byType.set(slot.type, [...(byType.get(slot.type) || []), slot]);
+    }
+    for (const meetings of byType.values()) {
+        meetings.sort((a, b) => (a.meetingNumber ?? 1) - (b.meetingNumber ?? 1));
+        for (let i = 1; i < meetings.length; i += 1) {
+            requireRule(weekPosition(meetings[i - 1]) < weekPosition(meetings[i]),
+                `${componentLabel(meetings[i])} must be after ${componentLabel(meetings[i - 1])} in the week.`, 409,
+                `Choose a ${componentLabel(meetings[i])} slot that starts later in the week.`);
+        }
+    }
+}
 
 // Every seat change runs in a transaction: two people saving at the same moment conflict,
 // MongoDB retries the later one, and it then sees the updated seat count.
@@ -118,6 +137,7 @@ export async function assignSlots(scheduleId, courseCode, slotIds) {
             period: slot.period, startTime: slot.startTime, endTime: slot.endTime, location: slot.location,
         }));
         assertNoClashes([...otherAssignedSlots(schedule, null), ...added.map((slot) => ({ ...slot, courseCode: course.courseCode }))]);
+        assertMeetingOrder([...course.slots.map((slot) => (slot.toObject ? slot.toObject() : slot)), ...added]);
 
         for (const slot of chosen) slot.enrolledCount = (slot.enrolledCount || 0) + 1;
         await offering.save({ session });
@@ -169,6 +189,8 @@ export async function changeSlot(scheduleId, courseCode, slotId, newSlotId) {
         };
         assertNoClashes([...otherAssignedSlots(schedule, null).filter((item) => String(item.slotId) !== String(slotId)),
             { ...replacement, courseCode: course.courseCode }]);
+
+        assertMeetingOrder([...course.slots.filter((item) => String(item.slotId) !== String(slotId)).map((item) => (item.toObject ? item.toObject() : item)), replacement]);
 
         const old = offering.scheduleSlots.id(slotId);
         if (old) old.enrolledCount = Math.max(0, (old.enrolledCount || 0) - 1);
