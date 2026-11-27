@@ -30,6 +30,12 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       <div><small>TERM / GROUP</small><b>{data.academicTerm.name} · {data.group.name}</b></div>
       <div><small>STATUS</small><b>{data.status}</b></div>
     </div></div>
+    {data.bachelorProject && <section className="directory-panel schedule-block" aria-label="Bachelor Project">
+      <h3>Bachelor Project · {data.bachelorProject.academicTermName}</h3>
+      <p className="schedule-help">Planned for {data.bachelorProject.season}. {data.bachelorProject.additionalCourses.length
+        ? `Courses planned with the project: ${data.bachelorProject.additionalCourses.map(course => course.courseCode).join(', ')}. Their extra-hours approval and settlement determine when they become usable.`
+        : 'No additional courses are planned with the project.'}</p>
+    </section>}
     {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
     {staffNotice && data.status !== 'Processed' && <p className="schedule-help" role="status">{!data.complete || data.validationIssues?.length
       ? 'This draft is not complete, so the student cannot see it yet. Resolve the issues above, then mark it Ready for Student Review.'

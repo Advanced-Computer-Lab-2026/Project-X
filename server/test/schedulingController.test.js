@@ -94,6 +94,21 @@ test('processed advising schedule can be read, selected and printed',async()=>{
   assert.equal((await call(controller.getCourseDetails,{...req,params:{courseCode:'CSEN301'}})).body.data.slots.length,1);
   assert.equal((await call(controller.getCourseDetails,{...req,params:{courseCode:'OTHER'}})).status,404);
 });
+test('FR60 project planned on an earlier draft appears in the chosen term schedule', async () => {
+  const advisingStudent = { ...student(), type: 'Advising' };
+  const winterSchedule = { ...record(), bachelorProject: null };
+  const draftWithProject = { ...record(), academicTerm: id(50), status: 'Draft', bachelorProject: {
+    season: 'Winter', academicTerm: TERM, academicTermName: 'Winter',
+    additionalCourses: [{ courseCode: 'CSEN701', courseName: 'Project Management' }],
+  } };
+  mock.method(AcademicTerm, 'findById', () => query(term));
+  mock.method(Student, 'findById', () => query(advisingStudent));
+  mock.method(StudentSchedule, 'findOne', filter => query(filter['bachelorProject.academicTerm'] ? draftWithProject : winterSchedule));
+  const response = await call(controller.getMySchedule, { user: { id: SID, role: 'ADVISING_STUDENT' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data.bachelorProject.academicTermName, 'Winter');
+  assert.equal(response.body.data.bachelorProject.additionalCourses[0].courseCode, 'CSEN701');
+});
 test('incomplete advising drafts stay hidden from students, visible to staff',async()=>{
   reads({...student(),type:'Advising'},{...record(),status:'Draft',complete:false});
   assert.equal((await call(controller.getMySchedule,{user:{id:SID,role:'ADVISING_STUDENT'}})).status,403);

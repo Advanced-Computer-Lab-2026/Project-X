@@ -6,12 +6,14 @@ import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import ScheduleSlots from './ScheduleSlots.jsx';
 import ScheduleWorkflow from './ScheduleWorkflow.jsx';
 import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
+import BachelorProjectPanel from './BachelorProjectPanel.jsx';
 import {
   addDraftCourse, addMandatoryCourses, createDraft, createCourseOfferingRequest, getAdvisingRequestsStaff, getAdvisingSummary,
   getDraft, getDraftValidation, getEligibleCourses, getMyCourseOfferingRequests, removeDraftCourse, saveDraft,
 } from './api.js';
 import { dateLabel, timeLabel } from './format.js';
 import './extraHoursRequests.css';
+import './DraftScheduleBuilder.css';
 
 // Reqs 62, 63, 70-74, 79: plan the courses of an advising student's draft schedule.
 // Slots of the planned courses (Reqs 75-78) are handled by <ScheduleSlots/>, rendered once a draft exists.
@@ -53,8 +55,8 @@ function RemoveDialog({ course, busy, onConfirm, onCancel }) {
   }, [onCancel]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="remove-course-title" ref={ref} style={{ maxWidth: 480, width: '92%', minHeight: 0 }}>
+    <div className="modal-backdrop remove-course-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel()}>
+      <div className="modal remove-course-dialog" role="dialog" aria-modal="true" aria-labelledby="remove-course-title" ref={ref}>
         <button type="button" className="modal-close" onClick={onCancel} aria-label="Close" disabled={busy}><X size={15}/></button>
         <div className="modal-icon warning"><Trash2 size={17}/></div>
         <h2 id="remove-course-title">Remove {course.courseCode}?</h2>
@@ -631,6 +633,7 @@ function DraftScheduleBuilder({ student }) {
                 pendingRemovalCodes={pendingRemovalCodes}
                 onRequestRemoval={setRequestingRemoval}
               />
+              <BachelorProjectPanel studentId={studentId} termId={termId} reloadKey={reloadKey} onChanged={() => loadSide()}/>
               <div style={{ marginTop: 19 }}>
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
               </div>

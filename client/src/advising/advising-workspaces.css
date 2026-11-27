@@ -1,4 +1,6 @@
 .advising-workspaces > .section-heading { flex-wrap:wrap; }
+.advising-workspaces .search-input input::-webkit-search-cancel-button { display:none; }
+.advising-workspaces .search-input input::-ms-clear { display:none; }
 .advising-workspaces > .section-heading > .heading-actions { max-width:100%;min-width:0; }
 .app .admin-advising-workspace > .section-heading { display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-items:start;margin-bottom:20px; }
 .app .admin-advising-workspace > .section-heading > .heading-actions { width:100%;justify-content:flex-start; }
