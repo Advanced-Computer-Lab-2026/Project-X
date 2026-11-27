@@ -137,7 +137,8 @@
 .schedule-destinations .swap-request-card .section-heading { align-items:flex-start;gap:14px; }
 .schedule-destinations .swap-request-actions { display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px; }
 .schedule-destinations .swap-submit-row { align-items:center;margin:14px 0 0; }
-.schedule-destinations .schedule-success { margin:12px 0 0;padding:10px 12px;border-left:2px solid var(--teal);background:var(--paper);color:var(--teal);font-size:11px; }
+.schedule-destinations .schedule-success { display:flex;align-items:center;gap:8px;margin:12px 0 0;padding:10px 14px;border:1px solid color-mix(in srgb,#10b981 38%,var(--line));border-left:4px solid #10b981;border-radius:6px;background:color-mix(in srgb,#10b981 12%,var(--surface));color:#15803d;font-size:12px;font-weight:600; }
+:root[data-theme='dark'] .schedule-destinations .schedule-success { color:#6ee7b7;background:color-mix(in srgb,#10b981 16%,var(--surface)); }
 .schedule-destinations .workflow-label { padding:4px 7px;border:1px solid var(--line);border-radius:4px; }
 .schedule-destinations .workflow-label.gold i { background:#c3a15f; }
 .schedule-destinations input[type=checkbox] { width:16px;height:16px;accent-color:var(--teal); }

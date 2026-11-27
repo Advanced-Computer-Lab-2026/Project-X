@@ -1,7 +1,7 @@
 import StaffDashboard from './components/StaffDashboard.jsx';
 import CampusBanner from './components/CampusBanner.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Pin, PinOff, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, Clock3, Command, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Pin, PinOff, Sun, UserRound, Users, Wallet, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import WorkspacePage from './components/ui/WorkspacePage.jsx';
@@ -202,8 +202,8 @@ function RegistryApp({ user }) {
         {isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Staff'); setNavOpen(false); }}><Users size={17}/><span>Staff</span></button>}
         {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
         {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && <>
-          {[['Overview','Dashboard'], ['history','Academic history'], ['transcript','Transcript'], ['Scheduling','My schedule'], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences'], ['my-exit-exams','Exit-exam requests']] : []), ['wallet','Wallet']].map(([id,label]) =>
-            <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><BookOpen size={17}/><span>{label}</span></button>)}
+          {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : []), ['wallet','Wallet', Wallet]].map(([id, label, Icon]) =>
+            <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><Icon size={17}/><span>{label}</span></button>)}
         </>}
       </nav>
       <div className="nav-drawer-foot">
