@@ -141,7 +141,7 @@ function RegistryApp({ user }) {
     if (closeMenu) setNavOpen(false);
   };
   const openAdvisingStudents = () => {
-    if (user.role === 'ADVISOR') {
+    if (['ADVISOR', 'ADMINISTRATOR'].includes(user.role)) {
       setAdvisingTab('students'); setSection('Advising'); setSelected(null); setNavOpen(false);
     } else openStudentDirectory('Advising');
   };
