@@ -215,7 +215,7 @@ function MandatoryCandidates({ student, termId }) {
         ) : !data ? (
           <StatePanel icon={<LoaderCircle size={22}/>} title="Loading mandatory course candidates" text="Checking failed and unattended courses."/>
         ) : data.count === 0 ? (
-          <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="This student has no failed or unattended courses."/>
+          <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="No mandatory candidates remain. Completed courses and approved scheduling removals are excluded."/>
         ) : (
           <DataTable className="student-table">
             <thead>
@@ -247,7 +247,7 @@ function MandatoryCandidates({ student, termId }) {
                           <button
                             type="button"
                             className="subtle-button"
-                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            style={{ padding: '8px 12px', fontSize: 14, whiteSpace: 'nowrap' }}
                             onClick={() => setRequestingCourse(course)}
                           >
                             Request removal
@@ -405,7 +405,13 @@ function AcademicHistory({ student }) {
                 {remaining.map((course, idx) => (
                   <tr key={course._id || idx} style={{ cursor: 'default' }}>
                     <td><span className="date-label">{course.courseCode}</span></td>
-                    <td><b>{course.courseName}</b></td>
+                    <td><b>{course.courseName}</b>{course.mandatoryRemoval && <details className="removal-approval-context">
+                      <summary>Mandatory removal approved</summary>
+                      <p>{course.mandatoryRemoval.reasonCategory || 'Approved scheduling exception'}{course.mandatoryRemoval.respondedAt ? ` · ${dateLabel(course.mandatoryRemoval.respondedAt)}` : ''}</p>
+                      {course.mandatoryRemoval.academicTerm?.name && <p>Request term: {course.mandatoryRemoval.academicTerm.name}</p>}
+                      <p>Coordinator response: {course.mandatoryRemoval.responseNote || 'Not recorded'}</p>
+                      <p>The course remains a graduation requirement until completed.</p>
+                    </details>}</td>
                     <td>{course.creditHours ?? <span className="table-muted">Not provided</span>}</td>
                     <td>{course.prerequisites?.length ? course.prerequisites.join(', ') : <span className="table-muted">None</span>}</td>
                     <td>{course.offeringSeason ? <span className="workflow-label"><i/>{course.offeringSeason}</span> : <span className="table-muted">Not provided</span>}</td>

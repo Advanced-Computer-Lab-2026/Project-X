@@ -112,6 +112,7 @@ export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedul
 
 // Mandatory-course removal requests (Advisor submits; Coordinator reviews and decides).
 export const createMandatoryRemovalRequest = (payload) => request('/advising-requests', { method: 'POST', body: payload });
+export const getMandatoryRemovalContext = (studentId, signal) => request(`/advising-requests/student/${encodeURIComponent(studentId)}/context`, { signal });
 export const getAdvisingRequestsStaff = (filters = {}, signal) => request('/advising-requests', { params: filters, signal });
 export const getAdvisingRequestByIdStaff = (requestId, signal) => request(`/advising-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideAdvisingRequestStaff = (requestId, decisionData) => request(`/advising-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });

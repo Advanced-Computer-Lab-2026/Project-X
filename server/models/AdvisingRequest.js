@@ -98,6 +98,12 @@ const advisingRequestSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    removalEvidence: {
+      completedHours: Number,
+      failedCourseCount: Number,
+      latestAttempt: { status: String, term: String, academicYear: String, grade: String },
+      makeupAttempts: [{ term: String, academicYear: String, status: String, grade: String, _id: false }],
+    },
     reason: {
       type: String,
       required: true,
