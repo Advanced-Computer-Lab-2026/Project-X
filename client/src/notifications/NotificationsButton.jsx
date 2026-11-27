@@ -2,33 +2,26 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import { ArrowLeft, ArrowRight, Bell, ChevronLeft, ChevronRight, Inbox, LoaderCircle, Mail, MailOpen, RefreshCw, Search, Star, X } from 'lucide-react';
 import { request } from '../api.js';
+import { activateNotificationTarget } from './notificationDestinations.js';
+import { notificationDateTime, notificationDateTimeValue, notificationShortDate } from './notificationDates.js';
 import './notifications.css';
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo' });
 const describeError = (error) => `${error.message} ${error.hint || ''}`.trim();
 const NOTIFICATION_REFRESH_MS = 5000;
 
-function shortDate(value) {
-  const date = new Date(value);
-  const day = item => item.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
-  return new Intl.DateTimeFormat('en-GB', day(date) === day(new Date())
-    ? { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }
-    : { day: 'numeric', month: 'short', timeZone: 'Africa/Cairo' }).format(date);
-}
-
-function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, onViewAll, onRead, id }) {
+function NotificationsFeed({ onClose, onOpenOfferingRequest, onNavigate, role, initialSelected = null, initialActionError = '', preview = false, onViewAll, onRead, id }) {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [readStatus, setReadStatus] = useState('all');
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(initialSelected);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(null);
   const [readError, setReadError] = useState('');
   const [openingRequest, setOpeningRequest] = useState('');
-  const [actionError, setActionError] = useState('');
+  const [actionError, setActionError] = useState(initialActionError);
   const [attempt, setAttempt] = useState(0);
   const resultRef = useRef(null);
   const selectedRef = useRef(null);
@@ -91,7 +84,7 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
   useEffect(() => { if (selected) readerHeading.current?.focus(); }, [selected?._id]);
 
   async function updateNotification(item, action, value) {
-    if (markController.current) return;
+    if (markController.current) return false;
     const controller = new AbortController();
     markController.current = controller;
     setSaving(item._id); setReadError('');
@@ -113,9 +106,11 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
         setSelected(current => current?._id === notification._id ? notification : current);
         onRead?.();
         setAttempt(value => value + 1);
+        return notification;
       }
     } catch (failure) {
       if (!controller.signal.aborted) setReadError(describeError(failure));
+      return false;
     } finally {
       markController.current = null;
       if (!controller.signal.aborted) setSaving(null);
@@ -144,6 +139,23 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
     if (!item.readAt) void markRead(item);
   }
 
+  async function activate(item) {
+    if (openingRequest || saving !== null) return;
+    setOpeningRequest(item._id); setActionError(''); setReadError('');
+    try {
+      const navigated = await activateNotificationTarget(item, role, {
+        markRead,
+        navigate: (destination, current) => onNavigate ? onNavigate(destination, current) : Promise.reject(new Error('This page is unavailable. Open your inbox to read the notification.')),
+        readMessage: current => preview ? onViewAll(current) : openMessage(current),
+      });
+      if (navigated) onClose();
+    } catch (failure) {
+      const message = describeError(failure);
+      if (preview) onViewAll(item, message);
+      else { setSelected(item); setActionError(message); }
+    } finally { setOpeningRequest(''); }
+  }
+
   async function openOfferingRequest(notification) {
     if (!notification.relatedEntityId || openingRequest) return;
     setOpeningRequest(notification._id); setActionError('');
@@ -165,7 +177,7 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
     {loading ? <p className="notification-feedback" role="status">Loading notifications…</p> : error ? retry : items.length === 0 ? empty :
       <ul className="notification-preview-list">{items.slice(0, 3).map(item => <li key={item._id} className={item.readAt ? 'is-read' : 'is-unread'}>
         <span className="notification-unread-dot" aria-hidden="true"/>
-        <div className="notification-preview-copy"><h3 title={item.title}>{item.title}</h3><p>{item.message}</p><time dateTime={item.createdAt} title={dateFormat.format(new Date(item.createdAt))}>{shortDate(item.createdAt)}</time></div>
+        <button className="notification-preview-copy notification-open" type="button" disabled={Boolean(openingRequest)} aria-label={`Open notification: ${item.title}`} onClick={() => activate(item)}><h3 title={item.title}>{item.title}</h3><p>{item.message}</p><time dateTime={notificationDateTimeValue(item.createdAt)} title={notificationDateTime(item.createdAt)}>{notificationShortDate(item.createdAt)}</time></button>
         <div className="notification-preview-actions">{readAction(item, true)}</div>
       </li>)}</ul>}
     {readError && <p className="notification-feedback" role="alert">{readError} Retry using the notification actions.</p>}
@@ -195,7 +207,7 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
         </div>
         {readError && <p className="notification-feedback" role="alert">{readError} Retry using the notification actions.</p>}
         {selected ? <article className="notification-reader" aria-labelledby={`${id}-message-title`}>
-          <header><h2 id={`${id}-message-title`} ref={readerHeading} tabIndex={-1}>{selected.title}</h2><time dateTime={selected.createdAt}>{dateFormat.format(new Date(selected.createdAt))}</time></header>
+          <header><h2 id={`${id}-message-title`} ref={readerHeading} tabIndex={-1}>{selected.title}</h2><time dateTime={notificationDateTimeValue(selected.createdAt)}>{notificationDateTime(selected.createdAt)}</time></header>
           <p className="notification-message-body">{selected.message}</p>
           {actionError && <p className="notification-feedback" role="alert">{actionError}</p>}
           <div className="notification-reader-actions">
@@ -206,11 +218,11 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
         </article> : loading ? <p className="notification-feedback" role="status">Loading notifications…</p> : error ? retry : items.length === 0 ? empty :
           <ul className="notification-mail-list" aria-label="Notification messages">{items.map(item => <li key={item._id} className={item.readAt ? 'is-read' : 'is-unread'}>
             {starAction(item)}
-            <button className="notification-mail-row" type="button" aria-label={`Open notification: ${item.title}`} onClick={() => openMessage(item)}>
+            <button className="notification-mail-row" type="button" aria-label={`Open notification: ${item.title}`} onClick={() => activate(item)}>
               <span className="notification-unread-dot" aria-hidden="true"/>
               <span className="notification-mail-subject">{item.title}</span>
               <span className="notification-mail-snippet">{item.message}</span>
-              <time dateTime={item.createdAt} title={dateFormat.format(new Date(item.createdAt))}>{shortDate(item.createdAt)}</time>
+              <time dateTime={notificationDateTimeValue(item.createdAt)} title={notificationDateTime(item.createdAt)}>{notificationShortDate(item.createdAt)}</time>
             </button>
             {readAction(item)}
           </li>)}</ul>}
@@ -219,16 +231,22 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
   </WorkspacePage>;
 }
 
-export default function NotificationsButton({ onOpenOfferingRequest }) {
+export default function NotificationsButton({ onOpenOfferingRequest, navigationKey, onNavigate, role }) {
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [refresh, setRefresh] = useState(0);
+  const [inboxSelected, setInboxSelected] = useState(null);
+  const [inboxError, setInboxError] = useState('');
   const anchor = useRef(null);
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
   const closePreview = useCallback(() => setPreviewOpen(false), []);
   const refreshUnread = useCallback(() => setRefresh(value => value + 1), []);
+  useEffect(() => {
+    setOpen(false);
+    setPreviewOpen(false);
+  }, [navigationKey]);
   useEffect(() => {
     if (!previewOpen) return undefined;
     const closeOutside = event => { if (!anchor.current?.contains(event.target)) setPreviewOpen(false); };
@@ -258,7 +276,7 @@ export default function NotificationsButton({ onOpenOfferingRequest }) {
   return <div className="notifications-menu" ref={anchor}>
     <button type="button" className="icon-button notification-trigger" aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'} title={unreadCount ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}` : 'Notifications'}
       aria-expanded={previewOpen} aria-haspopup="dialog" aria-controls={previewOpen ? `${id}-preview` : undefined} onClick={() => setPreviewOpen(value => !value)}><Bell size={17}/>{unreadCount > 0 && <span className="notification-count-badge" aria-hidden="true">{unreadCount > 99 ? '99+' : unreadCount}</span>}</button>
-    {previewOpen && <NotificationsFeed id={`${id}-preview`} preview onClose={closePreview} onRead={refreshUnread} onOpenOfferingRequest={onOpenOfferingRequest} onViewAll={() => { setPreviewOpen(false); setOpen(true); }}/>}
-    {open && <NotificationsFeed id={`${id}-page`} onClose={close} onRead={refreshUnread} onOpenOfferingRequest={onOpenOfferingRequest}/>}
+    {previewOpen && <NotificationsFeed id={`${id}-preview`} preview role={role} onNavigate={onNavigate} onClose={closePreview} onRead={refreshUnread} onOpenOfferingRequest={onOpenOfferingRequest} onViewAll={(item = null, message = '') => { setInboxSelected(item); setInboxError(message); setPreviewOpen(false); setOpen(true); }}/>}
+    {open && <NotificationsFeed id={`${id}-page`} role={role} initialSelected={inboxSelected} initialActionError={inboxError} onNavigate={onNavigate} onClose={() => { setInboxSelected(null); setInboxError(''); close(); }} onRead={refreshUnread} onOpenOfferingRequest={onOpenOfferingRequest}/>}
   </div>;
 }

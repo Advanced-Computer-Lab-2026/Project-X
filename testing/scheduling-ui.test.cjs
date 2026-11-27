@@ -87,6 +87,7 @@ test('Coordinator lookup is visible with one student ID field before selecting a
           export const createMyAdvisingRequest = request;
           export const withdrawMyAdvisingRequest = request;
           export const createMandatoryRemovalRequest = request;
+          export const getMandatoryRemovalContext = request;
           export const getAdvisingRequestsStaff = request;
           export const getAdvisingRequestByIdStaff = request;
           export const decideAdvisingRequestStaff = request;

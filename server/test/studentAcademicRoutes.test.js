@@ -8,6 +8,7 @@ import router from '../routes/advisingStudentRoutes.js';
 import Student from '../models/Student.js';
 import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
@@ -23,6 +24,7 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
   mock.method(Student, 'findById', () => query(student));
   const find = mock.method(Student, 'findOne', () => query(student));
   const update = mock.method(Student, 'findByIdAndUpdate', () => query(student));
+  mock.method(AdvisingRequest, 'find', () => query([{ courseCode: 'DMET502', reasonCategory: 'Deferral (Completed > 157 Credit Hours)', responseNote: 'Verified academic deferral.', respondedAt: '2026-11-27' }]));
   mock.method(CourseRecord, 'find', () => query([{ courseCode: 'CSEN102', courseName: 'Computer Science', creditHours: 6, academicYear: '2025-2026', term: 'Winter', status: 'passed' }]));
   mock.method(Course, 'find', () => query([
     { code: 'CSEN 102', name: 'Computer Science', creditHours: null, contactHours: { total: 6 } },
@@ -43,6 +45,7 @@ for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) test(`${role} has pri
     assert.deepEqual(data.student.courseRecord.remaining.map(({ courseCode, creditHours }) => [courseCode, creditHours]), [
       ['DMET 502', 6], ['MATH 203', 4],
     ]);
+    assert.equal(data.student.courseRecord.remaining[0].mandatoryRemoval.responseNote, 'Verified academic deferral.');
     assert.equal(find.mock.calls[0].arguments[0]._id, ID); assert.equal(find.mock.calls[0].arguments[0].type, student.type);
     assert.equal(schedule.mock.calls[0].arguments[0].academicTerm, TERM);
     const transcript = await send('/me/transcript'); assert.equal(transcript.status, 200); assert.equal((await transcript.json()).records.length, 1);

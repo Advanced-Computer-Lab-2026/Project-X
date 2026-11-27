@@ -584,7 +584,7 @@ tr:hover .student-avatar { transform:scale(1.04); }
 /* Full-page student record: clearer hierarchy and more readable academic details. */
 .student-record-page { padding:clamp(20px,3.2vw,48px) clamp(16px,4vw,56px); }
 .student-record { width:min(1280px,100%);margin:0 auto;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 12px 34px rgba(21,45,40,.06); }
-.student-record-toolbar { min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 28px;border-bottom:1px solid var(--line); }
+.student-record-toolbar { min-height:76px;display:flex;align-items:center;justify-content:flex-start;gap:20px;padding:16px 28px;border-bottom:1px solid var(--line); }
 .student-record-toolbar .eyebrow { margin:0;font-size:10px; }
 .student-record-toolbar p { margin:6px 0 0;color:var(--muted);font-size:13px; }
 .student-record-toolbar .back-button { min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:550;transition:background .16s ease,border-color .16s ease,transform .16s ease; }
@@ -744,4 +744,156 @@ tr:hover .student-avatar { transform:scale(1.04); }
   .academic-record-page .workflow-card-head { align-items:flex-start;flex-direction:column; }
   .academic-record-page .workflow-detail { flex-direction:column;gap:5px; }
   .academic-record-page .workflow-detail b { max-width:none;text-align:left; }
+}
+
+/* Student-record tabs: one simple, consistent EtchStyle surface across every section. */
+.app .academic-record-page .academic-record-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 0 18px;
+  padding: 0 2px 11px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+}
+.app .academic-record-page .academic-record-tabs [role="tab"] {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.app .academic-record-page .academic-record-tabs [role="tab"]:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--teal) 44%, var(--line));
+  background: color-mix(in srgb, var(--teal) 5%, var(--surface));
+  box-shadow: 0 3px 9px rgba(21, 45, 40, .07);
+}
+.app .academic-record-page .academic-record-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--teal);
+  border-bottom: 3px solid var(--gold);
+  background: var(--teal);
+  color: #fffdf8;
+  box-shadow: 0 4px 12px rgba(21, 63, 57, .13);
+}
+.app .academic-record-page .academic-record-panel { display: block; width: 100%; min-width: 0; outline: none; }
+.app .academic-record-page :is(.directory-panel, .advisor-panel) {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 7px 22px rgba(21, 45, 40, .045);
+}
+.app .academic-record-page .advisor-panel-head {
+  min-width: 0;
+  gap: 14px;
+  padding: 17px 20px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+}
+.app .academic-record-page .advisor-panel-head h3 { color: var(--ink); font: 600 17px/1.4 'DM Sans', sans-serif; }
+.app .academic-record-page .advisor-panel-head p { max-width: 780px; color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.app .academic-record-page .advisor-panel-head .member-count { flex: none; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--teal); font-size: 11px; white-space: nowrap; }
+.app .academic-record-page .directory-panel { overflow: hidden; border-color: var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 7px 22px rgba(21, 45, 40, .045); }
+.app .academic-record-page .drawer-body { padding: clamp(18px, 2.4vw, 28px); }
+.app .academic-record-page .drawer-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--teal);
+  font: 600 15px/1.4 'DM Sans', sans-serif;
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.app .academic-record-page .drawer-section-title span { color: #a87835; font: 600 11px 'DM Mono', monospace; }
+.app .academic-record-page .drawer-section-title.spaced { margin-top: 22px; }
+.app .academic-record-page .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
+.app .academic-record-page .detail-grid > div { min-width: 0; }
+.app .academic-record-page .assignment-control { border: 1px solid color-mix(in srgb, var(--teal) 20%, var(--line)); border-left: 3px solid var(--gold); border-radius: 8px; background: color-mix(in srgb, var(--teal) 4%, var(--surface)); }
+.app .academic-record-page .workflow-card { border: 1px solid color-mix(in srgb, var(--teal) 18%, var(--line)); border-left: 3px solid var(--gold); border-radius: 8px; background: var(--surface); }
+.app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip {
+  min-width: 0;
+  grid-template-columns: minmax(150px, 1.1fr) repeat(4, minmax(100px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--gold);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--teal) 3%, var(--surface));
+}
+.app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip .stat { min-width: 0; }
+.app .academic-record-page .academic-record-panel > .detail-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin: 18px 0;
+}
+.app .academic-record-page .academic-record-panel > .detail-grid > div { min-width: 0; padding: 0; border: 0; }
+.app .academic-record-page .academic-record-panel > .detail-grid > div > .advisor-panel {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 5px 16px rgba(21, 45, 40, .04);
+}
+.app .academic-record-page .student-table-wrap { max-width: 100%; overflow-x: auto; border-radius: 7px; }
+.app .academic-record-page .student-table { min-width: 0; width: 100%; table-layout: fixed; }
+.app .academic-record-page .student-table :is(th, td) { overflow-wrap: anywhere; }
+.app .academic-record-page .content-tabs { flex-wrap: wrap; gap: 7px; padding: 0 0 10px; }
+.app .academic-record-page .content-tabs button { min-height: 40px; padding: 8px 12px; border-radius: 7px; }
+.app .academic-record-page .schedule-page { min-width: 0; }
+.app .academic-record-page .schedule-page > .section-heading {
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+}
+.app .academic-record-page .schedule-page > .section-heading .eyebrow { color: var(--teal); font-weight: 600; }
+.app .academic-record-page .schedule-page > .section-heading h3 { margin: 0; color: var(--ink); font: 600 20px/1.35 'DM Sans', sans-serif; }
+.app .academic-record-page .schedule-page > .section-heading label { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.app .academic-record-page .schedule-page > .section-heading select { min-width: 190px; min-height: 42px; border-radius: 7px; }
+.app .academic-record-page .schedule-page .schedule-summary,
+.app .academic-record-page .schedule-page .schedule-block { min-width: 0; margin: 14px 0; padding: 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: 0 5px 16px rgba(21, 45, 40, .04); }
+.app .academic-record-page .schedule-page .schedule-block h3 { margin: 0 0 12px; color: var(--ink); font: 600 17px/1.4 'DM Sans', sans-serif; }
+.app .academic-record-page .schedule-page .schedule-summary .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0; border: 0; }
+.app .academic-record-page .schedule-page .schedule-summary .detail-grid > div { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-top: 2px solid var(--gold); border-radius: 7px; background: color-mix(in srgb, var(--teal) 3%, var(--surface)); }
+.app .academic-record-page .schedule-page .schedule-timetable-wrap { max-width: 100%; overflow-x: auto; }
+.app .academic-record-page .schedule-page .schedule-timetable { min-width: 920px; }
+.app .academic-record-page :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  .app .academic-record-page .academic-record-tabs { margin-bottom: 14px; }
+  .app .academic-record-page .academic-record-tabs [role="tab"] { min-height: 42px; padding-inline: 13px; }
+  .app .academic-record-page .academic-record-panel > .detail-grid,
+  .app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip .overview-label { grid-column: 1 / -1; }
+  .app .academic-record-page .schedule-page > .section-heading { align-items: flex-start; flex-direction: column; }
+  .app .academic-record-page .schedule-page > .section-heading label { align-items: flex-start; flex-direction: column; width: 100%; }
+  .app .academic-record-page .schedule-page > .section-heading select { width: 100%; }
+}
+@media (max-width: 520px) {
+  .app .academic-record-page .academic-record-panel > .detail-grid,
+  .app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip,
+  .app .academic-record-page .schedule-page .schedule-summary .detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .app .academic-record-page .academic-record-panel > .overview-strip.credit-hours-strip .overview-label { grid-column: auto; }
 }

@@ -1,5 +1,6 @@
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
 
@@ -45,7 +46,7 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
   };
 
   return <>
-    {actionMessage && <p className="schedule-success" role="status">{actionMessage}</p>}
+    {actionMessage && <p className="schedule-success" role="status"><CheckCircle2 size={16} aria-hidden="true"/><span>{actionMessage}</span></p>}
     {actionError && <p className="api-error" role="alert">{actionError}</p>}
     {view === 'eligible' && <section className="directory-panel schedule-block" aria-labelledby="incoming-swaps-title">
       <div className="section-heading"><div><h3 id="incoming-swaps-title">Requests you can complete</h3>
@@ -88,8 +89,8 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
   </>;
 }
 
-export default function SwapDestinationGroups({ termId }) {
-  const [view, setView] = useState('destinations');
+export default function SwapDestinationGroups({ termId, initialView = 'destinations' }) {
+  const [view, setView] = useState(['destinations', 'eligible', 'mine'].includes(initialView) ? initialView : 'destinations');
   const [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [selectedId, setSelectedId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]), [submitting, setSubmitting] = useState(false);
@@ -160,7 +161,7 @@ export default function SwapDestinationGroups({ termId }) {
           <div className="section-heading swap-submit-row"><p className="schedule-help">{selectedIds.length} desired group{selectedIds.length === 1 ? '' : 's'} selected</p>
             <button type="button" className="btn-primary" disabled={!selectedIds.length || submitting} onClick={submitRequest}>
               {submitting ? 'Submitting request…' : 'Submit whole-schedule swap request'}</button></div>
-          {requestMessage && <p role="status" className="schedule-success">{requestMessage}</p>}
+          {requestMessage && <p role="status" className="schedule-success"><CheckCircle2 size={16} aria-hidden="true"/><span>{requestMessage}</span></p>}
           {requestError && <p role="alert" className="api-error">{requestError}</p>}
         </div>
         {selected && <section aria-label={`Group ${selected.groupNumber} complete weekly schedule`}>

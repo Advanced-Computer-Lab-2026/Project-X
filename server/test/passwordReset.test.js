@@ -50,7 +50,13 @@ function apply(record, update) {
   for (const [key, value] of Object.entries(update.$set || {})) put(record, key, structuredClone(value));
   for (const [key, value] of Object.entries(update.$inc || {})) put(record, key, (get(record, key) ?? 0) + value);
 }
-function query(value) { return { select: async () => structuredClone(value) }; }
+function query(value) {
+  return { select: () => {
+    const result = Promise.resolve(structuredClone(value));
+    result.lean = async () => structuredClone(value);
+    return result;
+  } };
+}
 function response() {
   return { statusCode: 200, headers: {}, set(key, value) { this.headers[key] = value; return this; },
     status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
@@ -151,19 +157,30 @@ test('personal Gmail identities cannot login, authenticate or request and confir
   assert.equal(sent.length, 0);
 });
 
-test('request normalizes emails, hides account eligibility and stores only a keyed challenge', async () => {
+test('request normalizes emails, rejects unknown addresses and stores only a keyed challenge', async () => {
   const account = await addAccount();
   const eligible = await invoke(handlers.request, { email: ' OWNER@GUC.EDU.EG ' });
   const unknown = await invoke(handlers.request, { email: 'unknown@guc.edu.eg' });
   await addAccount('COORDINATOR', { email: 'inactive@guc.edu.eg', accountStatus: 'INACTIVE' });
   const inactive = await invoke(handlers.request, { email: 'inactive@guc.edu.eg' });
-  assert.deepEqual(eligible.body, unknown.body); assert.deepEqual(eligible.body, inactive.body);
+  assert.equal(unknown.statusCode, 400);
+  assert.match(unknown.body.message, /^Invalid email\./);
+  assert.deepEqual(eligible.body, inactive.body);
   assert.equal(sent.length, 1); assert.match(sent[0].otp, /^\d{6}$/);
   assert.equal(account.passwordReset.delivered, true);
   assert.equal(account.passwordReset.expiresAt - time, 600000);
   assert.notEqual(account.passwordReset.digest, sent[0].otp);
   assert.ok(!JSON.stringify(eligible.body).includes(sent[0].otp));
   assert.ok(!Object.hasOwn(account.passwordReset, 'otp'));
+});
+
+test('unknown student email is rejected without sending mail or creating an account', async () => {
+  const result = await invoke(handlers.request, { email: 'omar.mahmmoudahmed@student.guc.edu.eg' });
+  assert.equal(result.statusCode, 400);
+  assert.match(result.body.message, /^Invalid email\./);
+  assert.equal(sent.length, 0);
+  assert.equal(records.Student.length, 0);
+  assert.equal(records.User.length, 0);
 });
 
 test('all five roles reset; old password and old JWTs fail, new JWT version works', async () => {
@@ -260,23 +277,24 @@ test('resending during confirmation cannot consume the replacement challenge', a
 });
 
 test('rate limits persist by account and IP and recover at the next window', async () => {
-  for (let i = 0; i < 5; i++) assert.equal((await invoke(handlers.request, { email: 'unknown@guc.edu.eg' }, `ip${i}`)).statusCode, 200);
+  for (let i = 0; i < 5; i++) assert.equal((await invoke(handlers.request, { email: 'unknown@guc.edu.eg' }, `ip${i}`)).statusCode, 400);
   assert.equal((await invoke(handlers.request, { email: 'unknown@guc.edu.eg' }, 'new-ip')).statusCode, 429);
   counters.clear();
-  for (let i = 0; i < 20; i++) assert.equal((await invoke(handlers.request, { email: `unknown${i}@guc.edu.eg` })).statusCode, 200);
+  for (let i = 0; i < 20; i++) assert.equal((await invoke(handlers.request, { email: `unknown${i}@guc.edu.eg` })).statusCode, 400);
   const limited = await invoke(handlers.request, { email: 'another@guc.edu.eg' });
   assert.equal(limited.statusCode, 429); assert.ok(limited.headers['Retry-After']);
   time = new Date(time.getTime() + 3600000);
-  assert.equal((await invoke(handlers.request, { email: 'another@guc.edu.eg' })).statusCode, 200);
+  assert.equal((await invoke(handlers.request, { email: 'another@guc.edu.eg' })).statusCode, 400);
   for (let i = 0; i < 100; i++) await invoke(handlers.confirm, { email: 'unknown@guc.edu.eg', otp: '123456', newPassword });
   assert.equal((await invoke(handlers.confirm, { email: 'unknown@guc.edu.eg', otp: '123456', newPassword })).statusCode, 429);
 });
 
-test('delivery failure hides eligibility, cannot confirm, and can retry after cooldown', async () => {
+test('delivery failure cannot confirm and can retry after cooldown', async () => {
   const account = await addAccount(); failMail = true;
   const failed = await invoke(handlers.request, { email: account.email });
   const unknown = await invoke(handlers.request, { email: 'unknown@guc.edu.eg' });
-  assert.deepEqual(failed.body, unknown.body);
+  assert.equal(failed.statusCode, 200);
+  assert.equal(unknown.statusCode, 400);
   assert.equal(account.passwordReset.delivered, false);
   assert.equal((await invoke(handlers.confirm, { email: account.email, otp: '123456', newPassword })).statusCode, 400);
   failMail = false; time = new Date(time.getTime() + 60000);
@@ -306,6 +324,10 @@ test('HTTP routes allow unauthenticated reset and return safe JSON', async () =>
   const base = `http://127.0.0.1:${server.address().port}/api/auth/password-reset`;
   const post = (path, body) => fetch(`${base}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
+    const unknown = await post('request', { email: 'unknown@student.guc.edu.eg' });
+    assert.equal(unknown.status, 400);
+    assert.match((await unknown.json()).message, /^Invalid email\./);
+    assert.equal(sent.length, 0);
     assert.equal((await post('request', { email: account.email })).status, 200);
     assert.equal((await post('confirm', { email: account.email, otp: sent[0].otp, newPassword })).status, 200);
     failWrite = true;

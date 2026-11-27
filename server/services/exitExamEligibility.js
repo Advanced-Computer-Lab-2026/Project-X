@@ -11,7 +11,7 @@ export function exitExamCandidate(remaining, records) {
   const latest = latestAttemptsByCode(records);
   const failed = remaining.filter(course => {
     const record = latest.get(normalizeCode(course.courseCode));
-    return record?.status === 'failed' && !record.removalApproved;
+    return record?.status === 'failed';
   });
   return { eligible: failed.length === 1, course: failed.length === 1 ? failed[0] : null,
     message: failed.length === 1 ? '' : 'An exit-exam request requires exactly one remaining failed course.' };

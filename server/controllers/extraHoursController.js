@@ -13,6 +13,7 @@ import { notifyExtraHoursDecision } from '../services/extraHoursNotifications.js
 import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 import { canWithdrawExtraHours, pendingExtraHoursFilter, withdrawExtraHours } from '../services/extraHoursWithdrawal.js';
 import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from '../services/coordinatorWorkflowNotifications.js';
+import { loadExtraHoursCourseOptions, validateExtraHoursCourseSelection } from '../services/extraHoursCourseSelection.js';
 
 export const REPEATED_COURSE_HOURLY_RATE = 1000;
 export const NEW_COURSE_HOURLY_RATE = 800;
@@ -136,6 +137,21 @@ export function calculateExtraHoursCostAndEligibility(student, requestedCourses,
 }
 
 // ---------------------------------------------------------------- Req 83: Advisor requests extra credit hours
+export async function getExtraHoursCourseOptions(req, res, next) {
+  try {
+    const { studentId } = req.params;
+    const { termId } = req.query;
+    if (!objectId(studentId) || !objectId(termId)) return fail(res, 400, 'INVALID_SELECTION_CONTEXT', 'Select a valid advising student and academic term.', 'Return to the student overview and select an academic term.');
+    const [student, term] = await Promise.all([Student.findById(studentId), AcademicTerm.findById(termId)]);
+    if (!student || student.type !== 'Advising') return fail(res, 404, 'ADVISING_STUDENT_NOT_FOUND', 'Advising student not found.', 'Choose an existing advising student.');
+    if (!term) return fail(res, 404, 'TERM_NOT_FOUND', 'Academic term not found.', 'Refresh the term list and select a current term.');
+    if (req.user?.role === 'ADVISOR' && String(student.advisor) !== String(req.user.id)) return fail(res, 403, 'FORBIDDEN', 'This student is not assigned to you.', 'Choose one of your assigned advising students.');
+    const courses = await loadExtraHoursCourseOptions(student, term);
+    res.set('Cache-Control', 'no-store');
+    return res.json({ success: true, data: { courses } });
+  } catch (error) { next(error); }
+}
+
 export async function createExtraHoursRequest(req, res, next) {
   try {
     const { studentId, academicTermId, courses, graduatingWithinOneYear, reason } = req.body || {};
@@ -145,6 +161,9 @@ export async function createExtraHoursRequest(req, res, next) {
     }
     if (!objectId(academicTermId)) {
       return fail(res, 400, 'INVALID_TERM_ID', 'A valid academicTermId is required.', 'Choose an academic term.');
+    }
+    if (!Array.isArray(courses) || !courses.length || courses.some(c => !c || typeof c.courseCode !== 'string')) {
+      return fail(res, 400, 'INVALID_COURSES', 'Select at least one valid course.', 'Choose courses from the student’s remaining-course list and enter their requested hours.');
     }
 
     const [student, term] = await Promise.all([
@@ -174,12 +193,15 @@ export async function createExtraHoursRequest(req, res, next) {
     const records = await CourseRecord.find({ student: student._id }).lean();
 
     // Run rules calculation
-    const breakdown = calculateExtraHoursCostAndEligibility(
+    let breakdown = calculateExtraHoursCostAndEligibility(
       student,
       courses,
       Boolean(graduatingWithinOneYear),
       records
     );
+    const options = await loadExtraHoursCourseOptions(student, term, records);
+    const selectedCourses = validateExtraHoursCourseSelection(courses, options);
+    breakdown = calculateExtraHoursCostAndEligibility(student, selectedCourses, Boolean(graduatingWithinOneYear), records);
 
     const submitted = await inTransaction(async (session) => {
       const existingPending = await ExtraHoursRequest.findOne({
@@ -382,11 +404,17 @@ export async function decideExtraHoursRequest(req, res, next) {
 
       if (decision === 'Approved') {
         // Re-confirm eligibility rules and itemized cost inside the same transaction as the decision.
-        const student = await Student.findById(request.student).session(session);
+        const [student, term] = await Promise.all([
+          Student.findById(request.student).session(session),
+          AcademicTerm.findById(request.academicTerm).session(session),
+        ]);
+        if (!student || !term) return { failure: 'REQUEST_CONTEXT_CHANGED' };
         const records = await CourseRecord.find({ student: request.student }).session(session).lean();
+        const options = await loadExtraHoursCourseOptions(student, term, records, session);
+        const selectedCourses = validateExtraHoursCourseSelection(request.courses, options);
         const rechecked = calculateExtraHoursCostAndEligibility(
           student,
-          request.courses,
+          selectedCourses,
           request.graduatingWithinOneYear,
           records
         );
@@ -419,6 +447,9 @@ export async function decideExtraHoursRequest(req, res, next) {
         'This request has already been withdrawn, decided, or opened for settlement.',
         'Decisions can only be made on Pending requests.'
       );
+    }
+    if (result.failure === 'REQUEST_CONTEXT_CHANGED') {
+      return fail(res, 409, 'REQUEST_CONTEXT_CHANGED', 'The student or academic term is no longer available.', 'Refresh the request and verify its student and term before approving.');
     }
 
     const populated = await ExtraHoursRequest.findById(result.requestId)

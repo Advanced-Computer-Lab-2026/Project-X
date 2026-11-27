@@ -5,9 +5,9 @@ import DataTable from '../components/ui/DataTable.jsx';
 import { getMyExtraHoursFinancialHistory } from './api.js';
 import { ApiErrorPanel, DisplayStatusPill, ExtraHoursHistoryModal, fullDate, fullDateTime, money } from './ExtraHoursHistory.jsx';
 
-export default function ExtraHoursFinancialHistory({ onBack }) {
+export default function ExtraHoursFinancialHistory({ onBack, initialRequestId = null }) {
   const [data, setData] = useState(null), [error, setError] = useState(null), [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1), [attempt, setAttempt] = useState(0), [requestId, setRequestId] = useState(null);
+  const [page, setPage] = useState(1), [attempt, setAttempt] = useState(0), [requestId, setRequestId] = useState(initialRequestId);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(null);

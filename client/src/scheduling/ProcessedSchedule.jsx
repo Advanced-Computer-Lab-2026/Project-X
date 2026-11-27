@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { getAcademicTerms, request } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
@@ -8,6 +9,7 @@ import { StudentSlotChangeRequests } from '../advising/SlotChangeRequests.jsx';
 import { StudentAdvisingRequests } from '../advising/AdvisingRequests.jsx';
 import CalendarSyncCard from './CalendarSyncCard.jsx';
 import './schedule.css';
+import '../advising/academic-record-term.css';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 // Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
 // Term dates arrive as YYYY-MM-DD strings, which compare correctly as text.
@@ -51,7 +53,7 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
   </>;
 }
-export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
+export function ScheduleReader({ termId, studentId, role, attempt, onRetry, initialRecordId }) {
   const self = role.endsWith('_STUDENT');
   const [data, setData] = useState(null), [error, setError] = useState(''), [missing, setMissing] = useState(''), [loading, setLoading] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
@@ -89,20 +91,20 @@ export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
       {self && <CalendarSyncCard termId={termId} scheduleStatus={data.status} />}
     </>}
     {role === 'ADVISING_STUDENT' && <>
-      <StudentSlotChangeRequests termId={termId} schedule={data}/>
-      <StudentAdvisingRequests termId={termId} schedule={data}/>
+      <StudentSlotChangeRequests termId={termId} schedule={data} initialRecordId={initialRecordId}/>
+      <StudentAdvisingRequests termId={termId} schedule={data} initialRecordId={initialRecordId}/>
     </>}
   </section>;
 }
-export default function ProcessedSchedule() {
+export default function ProcessedSchedule({ initialView = 'schedule', initialTermId = '', initialRecordId = null }) {
   const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
-  const [view, setView] = useState('schedule');
+  const [view, setView] = useState(initialView === 'eligible' || initialView === 'mine' ? 'destinations' : 'schedule');
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
   const [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {
     let current = true; setLoading(true); setError('');
-    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(''); } })
+    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(list.some(term => term.id === initialTermId) ? initialTermId : ''); } })
       .catch(e => { if (current) setError(failureText(e)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [termAttempt]);
@@ -117,10 +119,10 @@ export default function ProcessedSchedule() {
       .finally(() => { if (current) setStudentSearchLoading(false); });
     return () => { current = false; controller.abort(); };
   }, [staff, termId, studentInput]);
-  return <div className="portal-content scheduling-workspace">
-    <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
-      <label>Academic term <select aria-label="Academic term" className="filter-select" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
-        <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
+  return <div className={`portal-content scheduling-workspace${user.role === 'ADVISING_STUDENT' ? ' advising-student-schedule' : ''}`}>
+    <div className="section-heading print-hide"><div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2>{user.role === 'ADVISING_STUDENT' && termId && <button className="subtle-button advising-schedule-refresh" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}</div>
+      <label className="academic-record-term schedule-term-picker"><span className="academic-record-term-label">Academic term</span><span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
+        <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span></label></div>
     {user.role === 'NORMAL_STUDENT' && <div className="academic-tabs schedule-view-tabs print-hide" aria-label="Schedule views">
       <button className={`subtle-button${view === 'schedule' ? ' current' : ''}`} aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>My schedule</button>
       <button className={`subtle-button${view === 'destinations' ? ' current' : ''}`} aria-pressed={view === 'destinations'} onClick={() => setView('destinations')}>Swap destination groups</button>
@@ -146,10 +148,10 @@ export default function ProcessedSchedule() {
         {!studentSearchLoading && !studentSearchError && studentInput.trim() && studentMatches.length === 0 && <p className="schedule-help">No student ID matches this search.</p>}
       </div>}
     {termId && <>
-      {!staff && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
+      {!staff && user.role !== 'ADVISING_STUDENT' && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
       {user.role === 'NORMAL_STUDENT' && view === 'destinations'
-        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId}/>
-        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/>}
+        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId} initialView={initialView}/>
+        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt} initialRecordId={initialRecordId}/>}
     </>}
     {termId && user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
   </div>;

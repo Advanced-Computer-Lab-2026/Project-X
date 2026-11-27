@@ -38,12 +38,12 @@ const input = overrides => ({ student: { semester: 8, gpa: 2, standing: 'Good Ac
   remaining: [course('A', 4, 'Winter', ['B']), course('B', 4, 'Spring')], completed: [], records: [failed('A')],
   plan: { status: 'Draft', academicYear: '2026-2027', assignments: [{ courseCode: 'A', term: null }, { courseCode: 'B', term: 'Spring' }] }, calendar: calendar(), now: NOW, ...overrides });
 
-test('only one latest failed remaining course qualifies; retakes, removals and unattended do not', () => {
+test('only one latest failed remaining course qualifies; passed retakes and unattended do not; mandatory removals retain failed results', () => {
   const remaining = [course('A'), course('B')];
   assert.equal(exitExamCandidate(remaining, []).eligible, false);
   assert.equal(exitExamCandidate(remaining, [failed('A'), failed('B')]).eligible, false);
   assert.equal(exitExamCandidate(remaining, [{ ...failed('A'), status: 'unattended' }]).eligible, false);
-  assert.equal(exitExamCandidate(remaining, [{ ...failed('A'), removalApproved: true }]).eligible, false);
+  assert.equal(exitExamCandidate(remaining, [{ ...failed('A'), removalApproved: true }]).eligible, true);
   assert.equal(exitExamCandidate(remaining, [failed('A'), { ...failed('A'), status: 'passed', term: 'Spring' }]).eligible, false);
   assert.equal(exitExamCandidate(remaining, [failed('A')]).course.courseCode, 'A');
 });

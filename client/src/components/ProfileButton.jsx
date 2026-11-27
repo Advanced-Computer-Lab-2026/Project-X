@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import WorkspacePage from './ui/WorkspacePage.jsx';
 import LogoutButton from './LogoutButton.jsx';
-import { Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { Mail, ShieldCheck, UserRound, Wallet } from 'lucide-react';
 import { api } from '../api.js';
 import { readTargetAcademicTermId, saveTargetAcademicTermId } from '../academicTermSelection.js';
 
@@ -107,7 +107,7 @@ function ProfileDialog({ onClose }) {
   </section></WorkspacePage>;
 }
 
-export default function ProfileButton({ user }) {
+export default function ProfileButton({ user, onOpenWallet }) {
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const anchor = useRef(null);
@@ -123,7 +123,8 @@ export default function ProfileButton({ user }) {
     <button className="user-avatar account-avatar" type="button" aria-label="Account menu" title="Account menu" aria-expanded={menu} onClick={() => setMenu(value => !value)}>{initials}</button>
     {menu && <div className="account-popover">
       <b>{user?.fullName}</b><small>{roleLabels[user?.role]}</small>
-      <button className="text-button" type="button" onClick={() => { setMenu(false); setOpen(true); }}>My profile</button>
+      <button className="subtle-button account-action" type="button" onClick={() => { setMenu(false); setOpen(true); }}><UserRound size={16} aria-hidden="true"/>My profile</button>
+      {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user?.role) && onOpenWallet && <button className="subtle-button account-action" type="button" onClick={() => { setMenu(false); setOpen(false); onOpenWallet(); }}><Wallet size={16} aria-hidden="true"/>Wallet</button>}
       <LogoutButton/>
     </div>}
     {open && <ProfileDialog onClose={() => setOpen(false)}/>}

@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -24,6 +25,7 @@ import {
 } from './api.js';
 import { ExtraHoursHistory, fullDateTime, money } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
+import './financial-records.css';
 
 const STATUS_META = {
   SUCCEEDED: { label: 'Paid', tone: 'green' },
@@ -50,7 +52,7 @@ function MethodIcon({ method }) {
   return <CalendarClock size={13} color="#c39a58" />;
 }
 
-export function ExtraHoursFinancialRecords({ onOpenStudent }) {
+export function ExtraHoursFinancialRecords({ onOpenStudent, initialRecordId = null }) {
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -148,11 +150,15 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
       const full = await getExtraHoursFinancialRecordById(rec.id);
       if (full?.record) setSelected(full);
     } catch (err) {
+      setSelected(null);
       showToast(err.message || 'Could not refresh record details.', 'error');
     } finally {
       setDetailLoading(false);
     }
   };
+  useEffect(() => {
+    if (initialRecordId) void openDetails({ id: initialRecordId });
+  }, [initialRecordId]);
 
   const handleReverse = async () => {
     if (!selected?.record) return;
@@ -240,85 +246,17 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
       <div className="directory-panel">
         <div className="eh-fin-export-actions"><span className="table-muted">Export includes all matching records across table pages.</span><button type="button" className="subtle-button" disabled={!exportReady} onClick={downloadCsv}><Download size={15}/>{exporting ? 'Exporting…' : 'Export CSV'}</button></div>
         {/* Search & Filter Toolbar (Reqs 99 & 100) */}
-        <div className="eh-fin-toolbar">
-          <label>
-            SEARCH STUDENT ID, REQUEST ID, OR REFERENCE
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="e.g. 60-55555, WAL-..., GW-..., DEF-..."
-                aria-label="Search extra-hours financial records"
-                style={{ paddingLeft: 28, paddingRight: searchInput ? 26 : 9 }}
-              />
-              <Search size={13} style={{ position: 'absolute', left: 9, color: 'var(--muted)', pointerEvents: 'none' }} />
-              {searchInput && (
-                <button
-                  type="button"
-                  onClick={() => { setSearchInput(''); setSearch(''); }}
-                  aria-label="Clear search"
-                  style={{ position: 'absolute', right: 6, background: 'none', border: 0, color: 'var(--muted)', cursor: 'pointer', display: 'flex' }}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          </label>
-
-          <label>
-            FROM DATE
-            <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-          </label>
-
-          <label>
-            TO DATE
-            <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
-          </label>
-
-          <label>
-            SETTLEMENT OPTION
-            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} aria-label="Settlement option">
-              <option value="All">All options</option>
-              <option value="WALLET">Wallet</option>
-              <option value="GATEWAY">Card Gateway</option>
-              <option value="NEXT_INSTALLMENT">Next Installment</option>
-            </select>
-          </label>
-
-          <label>
-            STATUS
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Financial status">
-              <option value="All">All statuses</option>
-              <option value="SUCCEEDED">Paid</option>
-              <option value="OUTSTANDING">Deferred (Outstanding)</option>
-              <option value="REFUNDED">Refunded</option>
-              <option value="CANCELLED">Cancelled</option>
-              <option value="PENDING">Pending</option>
-              <option value="FAILED">Failed</option>
-            </select>
-          </label>
-
-          <label>
-            REVERSAL REQUESTS
-            <select value={reversalStatusFilter} onChange={(e) => setReversalStatusFilter(e.target.value)} aria-label="Reversal request status">
-              <option value="All">All records</option>
-              <option value="PENDING">Pending review{summary?.pendingReversalCount ? ` (${summary.pendingReversalCount})` : ''}</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="subtle-button"
-            onClick={clearFilters}
-            disabled={!hasFilters}
-            style={{ height: 34, fontSize: 10 }}
-          >
-            Clear
-          </button>
-        </div>
+        <FilterToolbar label="Search and filter financial records"
+          search={{ value: searchInput, onChange: setSearchInput, onClear: () => { setSearchInput(''); setSearch(''); }, label: 'Search extra-hours financial records', placeholder: 'Search student ID, request ID, or reference' }}
+          definitions={[
+            { key: 'from', label: 'From date', type: 'date', max: dateTo || undefined },
+            { key: 'to', label: 'To date', type: 'date', min: dateFrom || undefined },
+            { key: 'method', label: 'Settlement option', emptyValue: 'All', emptyLabel: 'All options', options: [{ value: 'WALLET', label: 'Wallet' }, { value: 'GATEWAY', label: 'Card Gateway' }, { value: 'NEXT_INSTALLMENT', label: 'Next Installment' }] },
+            { key: 'status', label: 'Financial status', emptyValue: 'All', emptyLabel: 'All statuses', options: [{ value: 'SUCCEEDED', label: 'Paid' }, { value: 'OUTSTANDING', label: 'Deferred (Outstanding)' }, { value: 'REFUNDED', label: 'Refunded' }, { value: 'CANCELLED', label: 'Cancelled' }, { value: 'PENDING', label: 'Pending' }, { value: 'FAILED', label: 'Failed' }] },
+            { key: 'reversal', label: 'Reversal request status', emptyValue: 'All', emptyLabel: 'All records', options: [{ value: 'PENDING', label: 'Pending review' }, { value: 'APPROVED', label: 'Approved' }, { value: 'REJECTED', label: 'Rejected' }] },
+          ]} filters={{ from: dateFrom, to: dateTo, method: methodFilter, status: statusFilter, reversal: reversalStatusFilter }}
+          onChange={(key, value) => ({ from: setDateFrom, to: setDateTo, method: setMethodFilter, status: setStatusFilter, reversal: setReversalStatusFilter })[key](value)}
+          onClear={clearFilters} count={loading ? '…' : summary?.totalCount ?? records.length} countLabel="records"/>
 
         {error && (
           <div className="api-error" role="alert" style={{ margin: 16 }}>
@@ -347,11 +285,11 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
           </div>
         ) : (
           <div className="student-table-wrap">
-            <DataTable className="student-table" pageSize={10}>
+            <DataTable className="student-table financial-records-table" aria-label="Extra credit hours financial records" pageSize={10}>
               <thead>
                 <tr>
                   <th>STUDENT</th>
-                  <th>REQUEST</th>
+                  <th>REQUEST ID</th>
                   <th>SETTLEMENT OPTION</th>
                   <th>REFERENCE</th>
                   <th>AMOUNT</th>

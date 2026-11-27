@@ -738,6 +738,7 @@ test('FR 69: Approving marks CourseRecord.removalApproved, removes course from u
           respondedBy: coordinatorUser,
         });
       });
+      mock.method(CourseRecord, 'find', () => query([{ courseCode: 'CSEN 301', status: 'failed', creditHours: 4, academicYear: '2025-2026', term: 'Winter' }]));
       mock.method(CourseRecord, 'updateMany', async (filter, update) => {
         courseUpdateArgs = { filter, update };
         return { modifiedCount: 1 };
@@ -779,7 +780,7 @@ test('FR 69 helper: Removing course from Ready-for-Student-Review draft closes s
     complete: true,
     validationIssues: [],
     courses: [
-      { courseCode: 'CSEN301', offeringId: null, slots: [] },
+      { courseCode: 'CSEN301', offeringId: null, slots: [], extraHoursRequest: id(50) },
       { courseCode: 'CSEN401', offeringId: null, slots: [] },
     ],
     async save() {
@@ -812,4 +813,94 @@ test('FR 69 helper: Removing course from Ready-for-Student-Review draft closes s
     readySchedule.courses.map((c) => c.courseCode),
     ['CSEN401']
   );
+});
+
+test('request form context is Advisor-only and limited to assigned students', async () => {
+  assert.equal((await withApi(coordinatorUser, '/advising-requests/student/64-12345/context')).status, 403);
+  assert.equal((await withApi(student1Doc, '/advising-requests/student/64-12345/context')).status, 403);
+  const denied = await withApi(advisor1User, '/advising-requests/student/64-99999/context', {
+    setup: () => mock.method(Student, 'findOne', () => query(student2Doc)),
+  });
+  assert.equal(denied.status, 403);
+  assert.match(denied.body.error.hint, /assigned/);
+  const context = await withApi(advisor1User, '/advising-requests/student/64-12345/context', {
+    setup: () => {
+      mock.method(Student, 'findOne', () => query(student1Doc));
+      mock.method(CourseRecord, 'find', () => query([
+        { courseCode: 'CSEN 301', courseName: 'Data Structures', status: 'failed', academicYear: '2025-2026', term: 'Winter' },
+        { courseCode: 'MATH301', status: 'failed', removalApproved: true },
+        { courseCode: 'CSEN 101', status: 'passed', creditHours: 157 },
+        { courseCode: 'csen101', status: 'passed', creditHours: 157 },
+      ]));
+      mock.method(AdvisingRequest, 'find', () => query([{ courseCode: 'csen301' }]));
+    },
+  });
+  assert.equal(context.status, 200);
+  assert.equal(context.body.data.student.studentId, '64-12345');
+  assert.equal(context.body.data.student.email, undefined);
+  assert.equal(context.body.data.candidates.length, 1);
+  assert.equal(context.body.data.candidates[0].pending, true);
+  assert.equal(context.body.data.evidence.completedHours, 157);
+  assert.equal(context.body.data.evidence.failedCourseCount, 2);
+  assert.equal(context.body.data.candidates[0].reasons.find(item => item.category.includes('> 157')).issue.code, 'DEFERRAL_HOURS_INELIGIBLE');
+});
+
+test('submission rejects 157-hour deferral before any writes; 158 hours stores server evidence', async () => {
+  for (const hours of [157, 158]) {
+    mock.restoreAll();
+    let created = null, eventPayload = null, noticePayload = null;
+    const result = await withApi(advisor1User, '/advising-requests', {
+      method: 'POST',
+      body: { studentId: STUDENT_1, academicTermId: TERM, courseCode: 'CSEN301', reasonCategory: 'Deferral (Completed > 157 Credit Hours)', reason: 'Academic deferral.', removalEvidence: { completedHours: 999 } },
+      setup: () => {
+        mock.method(Student, 'findById', () => query(student1Doc));
+        mock.method(User, 'find', () => query([{ _id: COORDINATOR }]));
+        mock.method(ActivityEvent, 'findOne', () => query(null));
+        mock.method(ActivityEvent, 'create', async ([event], options) => {
+          assert.ok(options.session); eventPayload = event; return [{ _id: id(12), ...event }];
+        });
+        mock.method(ActivityEvent, 'updateOne', async (_filter, _update, options) => {
+          assert.ok(options.session); return { matchedCount: 1 };
+        });
+        mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => {
+          assert.ok(options.session); noticePayload = update.$setOnInsert; return noticePayload;
+        });
+        mock.method(AcademicTerm, 'findById', () => query(termDoc));
+        mock.method(CourseRecord, 'find', () => query([
+          { courseCode: 'CSEN301', status: 'failed', creditHours: 4, term: 'Winter', academicYear: '2025-2026' },
+          { courseCode: 'PASSED', status: 'passed', creditHours: hours },
+        ]));
+        mock.method(AdvisingRequest, 'findOne', () => query(null));
+        mock.method(AdvisingRequest, 'create', async docs => { created = docs[0]; return [{ _id: REQUEST_1, ...created }]; });
+        mock.method(AdvisingRequest, 'findById', () => query({ _id: REQUEST_1, ...created }));
+        mock.method(Student, 'findByIdAndUpdate', async () => student1Doc);
+      },
+    });
+    assert.equal(result.status, hours === 157 ? 422 : 201);
+    if (hours === 157) { assert.equal(created, null); assert.equal(result.body.error.code, 'DEFERRAL_HOURS_INELIGIBLE'); }
+    else {
+      assert.equal(created.removalEvidence.completedHours, 158);
+      assert.equal(created.removalEvidence.failedCourseCount, 1);
+      assert.equal(eventPayload.action, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+      assert.equal(noticePayload.type, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+      assert.equal(String(noticePayload.relatedEntityId), String(REQUEST_1));
+      assert.ok(noticePayload.sourceEventId);
+    }
+  }
+});
+
+test('Coordinator approval revalidates a changed course before mutating request or academic records', async () => {
+  const requestDoc = { _id: REQUEST_1, student: STUDENT_1, courseCode: 'CSEN301', requestType: 'Mandatory Course Removal', status: 'Pending' };
+  const result = await withApi(coordinatorUser, `/advising-requests/${REQUEST_1}/decision`, {
+    method: 'POST', body: { decision: 'Approved', responseNote: 'Reviewed.' },
+    setup: () => {
+      mock.method(AdvisingRequest, 'findById', () => query(requestDoc));
+      mock.method(CourseRecord, 'find', () => query([{ courseCode: 'CSEN301', status: 'passed' }]));
+      mock.method(CourseRecord, 'updateMany', () => { throw new Error('Must not modify a passed course'); });
+      mock.method(StudentSchedule, 'find', () => { throw new Error('Must not modify schedules'); });
+    },
+  });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error.code, 'MANDATORY_COURSE_CHANGED');
+  assert.equal(requestDoc.status, 'Pending');
 });

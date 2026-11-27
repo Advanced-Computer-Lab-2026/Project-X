@@ -1,0 +1,30 @@
+.app .staff-directory-navigation .back-button {
+  min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:7px;
+  background:var(--surface);color:var(--ink);font-weight:550;
+  box-shadow:0 2px 5px rgba(21,45,40,.05);
+}
+.app .staff-directory-navigation .back-button:hover { border-color:var(--teal);background:var(--soft); }
+.app .staff-directory-navigation .back-button:focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
+.app .staff-directory-page .portal-content { padding-top:18px; }
+.app .academic-staff-directory.directory-section { padding-top:0;padding-bottom:12px; }
+.app .academic-staff-directory .section-heading { margin-bottom:18px; }
+.app .academic-staff-directory .directory-panel {
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);
+  box-shadow:0 10px 28px rgba(21,45,40,.09);overflow:hidden;
+}
+.app .academic-staff-directory .student-table { min-width:760px;table-layout:fixed; }
+.app .academic-staff-directory .student-table td { padding:10px 16px; }
+.app .academic-staff-directory .student-table :is(th,td):last-child { border-right:0; }
+.app .academic-staff-directory .student-table th:nth-child(1) { width:26%; }
+.app .academic-staff-directory .student-table th:nth-child(2) { width:36%; }
+.app .academic-staff-directory .student-table th:nth-child(3) { width:18%; }
+.app .academic-staff-directory .student-table th:nth-child(4) { width:20%; }
+.app .academic-staff-directory .student-table td { height:48px;white-space:normal;overflow-wrap:anywhere; }
+.app .academic-staff-directory .student-table tbody tr { cursor:default; }
+.app .academic-staff-directory .student-table tbody tr:nth-child(even) { background:color-mix(in srgb,var(--paper) 55%,var(--surface)); }
+.app .academic-staff-directory .student-table tbody tr:hover { background:var(--soft); }
+.app .academic-staff-directory .data-pagination { padding:12px 16px;background:var(--surface); }
+@media (max-width:640px) {
+  .app .staff-directory-page .portal-content { padding-top:16px; }
+  .app .academic-staff-directory .student-table { min-width:700px; }
+}

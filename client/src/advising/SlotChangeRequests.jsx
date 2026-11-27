@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Check, ChevronRight, Clock, ExternalLink, LoaderCircle, RefreshCw, Search, Send, ShieldCheck, TriangleAlert, User, X } from 'lucide-react';
@@ -21,12 +22,7 @@ const slotText = (slot) => slot
 
 function RequestCard({ item, student = false, onWithdraw, withdrawing, onSelect }) {
   return (
-    <article
-      className={`slot-request-card${!student && onSelect ? ' slot-request-card-selectable' : ''}`}
-      onClick={!student && onSelect ? () => onSelect(item.id) : undefined}
-      tabIndex={!student && onSelect ? 0 : undefined}
-      onKeyDown={!student && onSelect ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(item.id); } } : undefined}
-    >
+    <article className="slot-request-card">
       <div className="slot-request-card-top">
         <div>
           {!student && item.student && <div className="slot-request-person"><b>{item.student.fullName}</b><span>{item.student.studentId} · {item.student.email}</span></div>}
@@ -183,7 +179,7 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
   };
 
   return (
-    <WorkspacePage title="Academic services" onBack={onClose}>
+    <WorkspacePage title="Academic services" pageClassName="slot-change-request-details-page" onBack={onClose}>
       <div
         className="slot-request-modal-container"
         role="region"
@@ -564,7 +560,7 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
   );
 }
 
-export function StudentSlotChangeRequests({ termId, schedule }) {
+export function StudentSlotChangeRequests({ termId, schedule, initialRecordId = null }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -601,6 +597,10 @@ export function StudentSlotChangeRequests({ termId, schedule }) {
   const selectedSlots = courseSlots.filter((slot) => slot.type === componentType);
   const eligibility = result?.eligibility;
   const requests = result?.requests || [];
+  useEffect(() => {
+    if (initialRecordId && requests.some(item => item.id === initialRecordId))
+      document.querySelector('.slot-change-panel .notification-related-record')?.scrollIntoView({ block: 'center' });
+  }, [result, initialRecordId]);
 
   const submit = async (event) => {
     event.preventDefault(); setSaving(true); setError(null); setMessage('');
@@ -663,13 +663,13 @@ export function StudentSlotChangeRequests({ termId, schedule }) {
     <div className="slot-change-list-heading"><div><h4>Your requests</h4><p>Pending requests do not alter your timetable.</p></div><span className="member-count">{requests.length} {requests.length === 1 ? 'REQUEST' : 'REQUESTS'}</span></div>
     {loading && <div className="empty-state" role="status"><LoaderCircle size={18} className="spin"/><b>Loading your requests</b></div>}
     {!loading && !error && termId && requests.length === 0 && <div className="slot-change-empty"><b>No slot-change requests for this term</b><span>Requests you submit will appear here with their status and any Advisor response.</span></div>}
-    {!loading && !error && requests.length > 0 && <div className="slot-change-cards">{requests.map((item) => <RequestCard key={item.id} item={item} student onWithdraw={withdraw} withdrawing={withdrawingId === item.id}/>)}</div>}
+    {!loading && !error && requests.length > 0 && <div className="slot-change-cards">{requests.map((item) => <div key={item.id} className={item.id === initialRecordId ? 'notification-related-record' : undefined}><RequestCard item={item} student onWithdraw={withdraw} withdrawing={withdrawingId === item.id}/></div>)}</div>}
   </section>;
 }
 
-export default function StaffSlotChangeRequests({ onOpenStudent }) {
+export default function StaffSlotChangeRequests({ onOpenStudent, initialRequestId = null }) {
   const [requests, setRequests] = useState([]);
-  const [selectedRequestId, setSelectedRequestId] = useState(null);
+  const [selectedRequestId, setSelectedRequestId] = useState(initialRequestId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -716,16 +716,15 @@ export default function StaffSlotChangeRequests({ onOpenStudent }) {
       <button type="button" className="subtle-button" onClick={() => setAttempt((value) => value + 1)} disabled={loading}><RefreshCw size={14}/>Refresh</button>
     </div>
     <p className="slot-change-scope"><ShieldCheck size={14}/>Advisors see requests from their assigned students. Coordinators see all advising-student requests.</p>
-    <div className="slot-request-filter-panel" aria-label="Search and filter slot-change requests">
-      <label className="slot-request-search"><Search size={15}/><input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search student ID, name, or course code" aria-label="Search by student ID, student name, or course code"/>{searchInput && <button type="button" aria-label="Clear search" onClick={() => { setSearchInput(''); setSearch(''); }}><X size={13}/></button>}</label>
-      <label><span>Request status</span><select value={filters.status} onChange={(event) => setFilter('status', event.target.value)} aria-label="Filter by request status"><option value="">All statuses</option>{['Pending', 'Approved', 'Rejected', 'Withdrawn'].map((status) => <option key={status}>{status}</option>)}</select></label>
-      {isCoordinator ? <label><span>Advisor</span><select value={filters.advisorId} onChange={(event) => setFilter('advisorId', event.target.value)} aria-label="Filter by Advisor"><option value="">All Advisors</option>{advisorOptions.map((advisor) => <option key={advisor._id} value={advisor._id}>{advisor.fullName}</option>)}</select></label>
-        : <div className="slot-request-own-scope"><span>Advisor scope</span><b>Assigned students</b></div>}
-      <label><span>Course code</span><input value={filters.courseCode} onChange={(event) => setFilter('courseCode', event.target.value)} placeholder="e.g. CSEN 403" aria-label="Filter by course code"/></label>
-      <label><span>Submitted from</span><input type="date" value={filters.submittedFrom} max={filters.submittedTo || undefined} onChange={(event) => setFilter('submittedFrom', event.target.value)} aria-label="Filter from submission date"/></label>
-      <label><span>Submitted to</span><input type="date" value={filters.submittedTo} min={filters.submittedFrom || undefined} onChange={(event) => setFilter('submittedTo', event.target.value)} aria-label="Filter through submission date"/></label>
-      <button type="button" className="slot-request-clear-filters" onClick={clearFilters} disabled={!activeFilterCount}>Clear filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}</button>
-    </div>
+    <FilterToolbar label="Search and filter slot-change requests"
+      search={{ value: searchInput, onChange: setSearchInput, onClear: () => { setSearchInput(''); setSearch(''); }, label: 'Search by student ID, student name, or course code', placeholder: 'Search student ID, name, or course code' }}
+      definitions={[
+        { key: 'status', label: 'Request status', emptyLabel: 'All statuses', options: ['Pending', 'Approved', 'Rejected', 'Withdrawn'] },
+        ...(isCoordinator ? [{ key: 'advisorId', label: 'Advisor', emptyLabel: 'All Advisors', options: advisorOptions.map(advisor => ({ value: advisor._id, label: advisor.fullName })) }] : []),
+        { key: 'courseCode', label: 'Course code', type: 'text', placeholder: 'e.g. CSEN 403' },
+        { key: 'submittedFrom', label: 'Submitted from', type: 'date', max: filters.submittedTo || undefined },
+        { key: 'submittedTo', label: 'Submitted to', type: 'date', min: filters.submittedFrom || undefined },
+      ]} filters={filters} onChange={setFilter} onClear={clearFilters} count={loading ? '…' : requests.length} countLabel="requests"/>
     {optionsError && <div className="slot-change-error" role="alert"><TriangleAlert size={16}/><div><b>Advisor filter options could not be loaded.</b><span>{optionsError.message}</span></div><button type="button" className="text-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
     {error && <div className="slot-change-error" role="alert">
       <TriangleAlert size={16}/>

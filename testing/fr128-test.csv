@@ -1,0 +1,3 @@
+code,name,creditHours,type,major,recommendedSemester,offeringSeason,prerequisites
+TEST128A,FR 128 Test Course A,3,core,CS,1,Winter,
+TEST128B,FR 128 Test Course B,3,core,CS,2,Spring,TEST128A

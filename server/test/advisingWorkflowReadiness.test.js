@@ -118,14 +118,14 @@ test('a pending mandatory-course removal blocks only when it concerns a currentl
   const latestAttempts = new Map([['CSEN101', { courseCode: 'CSEN101', status: 'failed', removalApproved: false }]]);
   const matching = { _id: oid(5), student: student._id, academicTerm: current.academicTerm, requestType: 'Mandatory Course Removal', status: 'Pending', courseCode: 'CSEN101' };
   const result = assessScheduleReadiness({
-    student, schedule: current, context: context({ latestAttempts }), advisingRequests: [matching],
+    student, schedule: current, context: context({ latestAttempts, records: [latestAttempts.get('CSEN101')] }), advisingRequests: [matching],
   });
   assert.equal(result.workflowStatus, 'Pending Approval');
   assert.equal(result.canProcess, false);
   assert.deepEqual(result.requiredApprovalIds, [String(matching._id)]);
 
   const unrelated = assessScheduleReadiness({
-    student, schedule: current, context: context({ latestAttempts }),
+    student, schedule: current, context: context({ latestAttempts, records: [latestAttempts.get('CSEN101')] }),
     advisingRequests: [{ ...matching, _id: oid(6), courseCode: 'CSEN102' }],
   });
   assert.equal(unrelated.requiredApprovalCount, 0);

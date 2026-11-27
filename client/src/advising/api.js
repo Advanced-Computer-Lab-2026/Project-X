@@ -14,6 +14,7 @@ const request = (path, { params = {}, signal, method = 'GET', body } = {}) => {
 
 // filters: { q, advisor, major, advisingReason, workflowStatus, pendingRequestType }
 export const getAdvisingStudents = (filters, signal) => request('', { params: filters, signal });
+export const getExtraHoursCourseOptions = (studentId, termId, signal) => request(`/extra-hours-course-options/${encodeURIComponent(studentId)}`, { params: { termId }, signal });
 export const getAdvisingStudentFilters = (signal) => request('/filters', { signal });
 // For the next two, pass 'me' as the id to load the signed-in advising student's own record.
 export const getAdvisingStudent = (id, signal, termId) => request(`/${encodeURIComponent(id)}`, { signal, params: { termId } });
@@ -123,6 +124,7 @@ export const reopenAdvisingSchedule = (id, termId, reason) => request(`${schedul
 
 // Mandatory-course removal requests (Advisor submits; Coordinator reviews and decides).
 export const createMandatoryRemovalRequest = (payload) => request('/advising-requests', { method: 'POST', body: payload });
+export const getMandatoryRemovalContext = (studentId, signal) => request(`/advising-requests/student/${encodeURIComponent(studentId)}/context`, { signal });
 export const getAdvisingRequestsStaff = (filters = {}, signal) => request('/advising-requests', { params: filters, signal });
 export const getAdvisingRequestByIdStaff = (requestId, signal) => request(`/advising-requests/${encodeURIComponent(requestId)}`, { signal });
 export const decideAdvisingRequestStaff = (requestId, decisionData) => request(`/advising-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: decisionData });

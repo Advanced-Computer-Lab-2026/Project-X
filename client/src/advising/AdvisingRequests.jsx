@@ -1,3 +1,5 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
+import MandatoryRemovalRequest from './MandatoryRemovalRequest.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -13,7 +15,6 @@ import {
   Clock3,
 } from 'lucide-react';
 import {
-  createMandatoryRemovalRequest,
   getAdvisingRequestsStaff,
   getAdvisingRequestByIdStaff,
   decideAdvisingRequestStaff,
@@ -32,7 +33,7 @@ export const MANDATORY_REMOVAL_REASON_CATEGORIES = [
   {
     value: 'Incorrect Mandatory Designation (First Makeup Eligibility)',
     label: 'Incorrect mandatory designation · First makeup eligibility',
-    hint: 'Students always receive a first makeup attempt when eligible.',
+    hint: 'First makeup eligibility is not limited by the number of failed courses. Review the recorded attempts before submitting.',
   },
   {
     value: 'Incorrect Mandatory Designation (Second Makeup Eligibility)',
@@ -58,7 +59,7 @@ export const MANDATORY_REMOVAL_REASON_CATEGORIES = [
 
 // ---------------------------------------------------------------- Student View (Extra Hours Settlement & History)
 
-export function StudentAdvisingRequests({ termId }) {
+export function StudentAdvisingRequests({ termId, initialRecordId = null }) {
   const [extraHoursRequests, setExtraHoursRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -69,6 +70,10 @@ export function StudentAdvisingRequests({ termId }) {
   const [reversalReason, setReversalReason] = useState('');
   const [reversalSubmitting, setReversalSubmitting] = useState(false);
   const [reversalError, setReversalError] = useState('');
+  useEffect(() => {
+    if (initialRecordId && extraHoursRequests.some(item => item.id === initialRecordId))
+      document.querySelector('.advising-requests-card .notification-related-record')?.scrollIntoView({ block: 'center' });
+  }, [extraHoursRequests, initialRecordId]);
 
   const loadRequests = useCallback(async (signal) => {
     if (!termId) return;
@@ -98,7 +103,6 @@ export function StudentAdvisingRequests({ termId }) {
     <div className="directory-panel schedule-block advising-requests-card print-hide" aria-label="Extra credit hours requests">
       <div className="section-heading" style={{ marginBottom: '14px' }}>
         <div>
-          <div className="eyebrow">ACADEMIC ADVISING · EXTRA HOURS</div>
           <h3>Extra credit hours requests</h3>
           <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 10 }}>
             Advisor-submitted extra credit hour requests with itemized course costs and settlement status.
@@ -126,7 +130,7 @@ export function StudentAdvisingRequests({ termId }) {
       {extraHoursRequests.length > 0 && (
         <div className="requests-container">
           {extraHoursRequests.map((req) => (
-            <div className="advising-request-card" key={req.id}>
+            <div className={`advising-request-card${req.id === initialRecordId ? ' notification-related-record' : ''}`} key={req.id}>
               <div className="request-card-header">
                 <div>
                   <span className="request-type-badge">Extra Credit Hours</span>
@@ -318,147 +322,15 @@ export function StudentAdvisingRequests({ termId }) {
 
 // ---------------------------------------------------------------- FR 64: Advisor Request Removal Modal
 
-export function MandatoryCourseRemovalModal({ student, course, termId = '', onClose, onSubmitted }) {
-  const [reasonCategory, setReasonCategory] = useState(MANDATORY_REMOVAL_REASON_CATEGORIES[0].value);
-  const [reason, setReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  const selectedCategoryMeta = MANDATORY_REMOVAL_REASON_CATEGORIES.find(
-    (item) => item.value === reasonCategory
-  );
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!reason.trim()) {
-      setError('Provide a reason explaining why this mandatory course should be removed.');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      setError('');
-      const res = await createMandatoryRemovalRequest({
-        studentId: student._id,
-        academicTermId: termId || undefined,
-        courseCode: course.courseCode,
-        reasonCategory,
-        reason: reason.trim(),
-      });
-      onSubmitted?.(res);
-      onClose();
-    } catch (err) {
-      setError(err?.message || 'Failed to submit mandatory-course removal request.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <WorkspacePage title="Mandatory course removal" onBack={onClose}>
-      <div className="advising-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="advising-modal-header">
-          <div>
-            <div className="eyebrow">MANDATORY COURSE REMOVAL</div>
-            <h4>Request removal for {course.courseCode}</h4>
-          </div>
-          <button
-            type="button"
-            className="close-btn"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div className="advising-modal-body">
-            {error && (
-              <div className="slot-change-error" role="alert" style={{ margin: 0 }}>
-                <AlertCircle size={15} />
-                <div><b>{error}</b></div>
-              </div>
-            )}
-
-            <div className="removal-summary-box">
-              <div>
-                <span>Student</span>
-                <b>{student.fullName} · {student.studentId}</b>
-              </div>
-              <div>
-                <span>Mandatory course</span>
-                <b>{course.courseCode}{course.courseName ? ` — ${course.courseName}` : ''}</b>
-              </div>
-              {course.status && (
-                <div>
-                  <span>Record status</span>
-                  <b style={{ textTransform: 'capitalize' }}>
-                    {course.status}{course.grade ? ` (${course.grade})` : ''}
-                  </b>
-                </div>
-              )}
-            </div>
-
-            <div className="form-group">
-              <label>
-                Reason category
-                <select
-                  value={reasonCategory}
-                  onChange={(e) => setReasonCategory(e.target.value)}
-                >
-                  {MANDATORY_REMOVAL_REASON_CATEGORIES.map((item) => (
-                    <option key={item.value} value={item.value}>{item.label}</option>
-                  ))}
-                </select>
-              </label>
-              {selectedCategoryMeta && (
-                <small className="field-hint">{selectedCategoryMeta.hint}</small>
-              )}
-            </div>
-
-            <div className="form-group">
-              <label>
-                Reason / Academic justification
-                <textarea
-                  rows={3}
-                  placeholder="Explain the makeup eligibility, completed credit hours (> 157), or restricted CS/Math/Physics pair..."
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  required
-                  maxLength={2000}
-                />
-              </label>
-            </div>
-          </div>
-
-          <div className="advising-modal-footer">
-            <button
-              type="button"
-              className="subtle-button"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Submitting…' : 'Submit removal request'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </WorkspacePage>
-  );
+export function MandatoryCourseRemovalModal(props) {
+  return <MandatoryRemovalRequest {...props} reasonCategories={MANDATORY_REMOVAL_REASON_CATEGORIES}/>;
 }
 
 // ---------------------------------------------------------------- FR 65–69: Staff / Coordinator Queue, Search, Filter, Details & Decision
 
-export function StaffAdvisingRequests({ onOpenStudent }) {
+export function StaffAdvisingRequests({ onOpenStudent, initialRequestId = null }) {
+  const [creating, setCreating] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -510,11 +382,11 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       if (submittedTo) filters.submittedTo = submittedTo;
 
       const res = await getAdvisingRequestsStaff(filters, signal);
-      setRequests(res || []);
+      if (!signal?.aborted) setRequests(res || []);
     } catch (err) {
       if (err.name !== 'AbortError') setError(err.message || 'Failed to load requests.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [statusFilter, search, advisorFilter, submittedFrom, submittedTo, isCoordinator]);
 
@@ -522,7 +394,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
     const controller = new AbortController();
     loadStaffRequests(controller.signal);
     return () => controller.abort();
-  }, [loadStaffRequests]);
+  }, [loadStaffRequests, refreshVersion]);
 
   const activeFilterCount =
     Number(Boolean(statusFilter)) +
@@ -555,6 +427,16 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       setDetailLoading(false);
     }
   };
+  useEffect(() => {
+    if (!initialRequestId) return undefined;
+    const controller = new AbortController();
+    setDetailLoading(true);
+    getAdvisingRequestByIdStaff(initialRequestId, controller.signal)
+      .then(item => { if (!controller.signal.aborted) setDetailItem(item); })
+      .catch(failure => { if (!controller.signal.aborted) setDetailError(failure.message || 'This request is no longer available.'); })
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+    return () => controller.abort();
+  }, [initialRequestId]);
 
   const handleCloseDetails = () => {
     setDetailItem(null);
@@ -596,6 +478,8 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
             Review Advisor requests to remove a mandatory course from the mandatory list and any unprocessed draft schedules.
           </p>
         </div>
+        <div className="removal-requests-header-actions">
+        {user?.role === 'ADVISOR' && <button type="button" className="btn-primary" onClick={() => setCreating(true)}>Request course removal</button>}
         <button
           type="button"
           className="subtle-button"
@@ -604,109 +488,27 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
         >
           <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
         </button>
+        </div>
       </div>
 
       <p className="slot-change-scope">
         <ShieldCheck size={14} />
         {isCoordinator
           ? 'Coordinators review all Advisor-submitted removal requests. Approval removes the course from the mandatory list and any unprocessed draft schedule.'
-          : 'Advisors see mandatory-course removal requests submitted for their assigned students. Coordinator approval is required.'}
+          : 'Use Request course removal to submit a request for one of your assigned students. The Coordinator reviews and decides each request.'}
       </p>
 
       {/* Search (FR 66) & Filter Toolbar (FR 67) */}
-      <div className="slot-request-filter-panel" aria-label="Search and filter mandatory course removal requests">
-        <div className="removal-request-search">
-          <Search size={15} />
-          <input
-            type="text"
-            placeholder="Search student ID, course code, or Advisor name/email"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Search by student ID, course code, or Advisor name or GUC email"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={(event) => {
-                setSearchInput('');
-                setSearch('');
-                event.currentTarget.parentElement.querySelector('input')?.focus();
-              }}
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        <label>
-          <span>Request status</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter by request status"
-          >
-            <option value="">All statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-        </label>
-
-        {isCoordinator ? (
-          <label>
-            <span>Submitting Advisor</span>
-            <select
-              value={advisorFilter}
-              onChange={(e) => setAdvisorFilter(e.target.value)}
-              aria-label="Filter by Advisor"
-            >
-              <option value="">All Advisors</option>
-              {advisorOptions.map((adv) => (
-                <option key={adv._id} value={adv._id}>
-                  {adv.fullName}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <div className="slot-request-own-scope">
-            <span>Advisor scope</span>
-            <b>Assigned students</b>
-          </div>
-        )}
-
-        <label>
-          <span>Submitted from</span>
-          <input
-            type="date"
-            value={submittedFrom}
-            max={submittedTo || undefined}
-            onChange={(e) => setSubmittedFrom(e.target.value)}
-            aria-label="Filter from submission date"
-          />
-        </label>
-
-        <label>
-          <span>Submitted to</span>
-          <input
-            type="date"
-            value={submittedTo}
-            min={submittedFrom || undefined}
-            onChange={(e) => setSubmittedTo(e.target.value)}
-            aria-label="Filter through submission date"
-          />
-        </label>
-
-        <button
-          type="button"
-          className="slot-request-clear-filters"
-          onClick={clearFilters}
-          disabled={!activeFilterCount}
-        >
-          Clear filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}
-        </button>
-      </div>
+      <FilterToolbar label="Search and filter mandatory course removal requests"
+        search={{ value: searchInput, onChange: setSearchInput, onClear: () => { setSearchInput(''); setSearch(''); }, label: 'Search by student ID, course code, or Advisor name or GUC email', placeholder: 'Search student ID, course code, or Advisor' }}
+        definitions={[
+          { key: 'status', label: 'Request status', emptyLabel: 'All statuses', options: ['Pending', 'Approved', 'Rejected'] },
+          ...(isCoordinator ? [{ key: 'advisor', label: 'Submitting Advisor', emptyLabel: 'All Advisors', options: advisorOptions.map(advisor => ({ value: advisor._id, label: advisor.fullName })) }] : []),
+          { key: 'from', label: 'Submitted from', type: 'date', max: submittedTo || undefined },
+          { key: 'to', label: 'Submitted to', type: 'date', min: submittedFrom || undefined },
+        ]} filters={{ status: statusFilter, advisor: advisorFilter, from: submittedFrom, to: submittedTo }}
+        onChange={(key, value) => ({ status: setStatusFilter, advisor: setAdvisorFilter, from: setSubmittedFrom, to: setSubmittedTo })[key](value)}
+        onClear={clearFilters} count={loading ? '…' : requests.length} countLabel="requests"/>
 
       {error && (
         <div className="slot-change-error" role="alert" style={{ margin: '14px 18px' }}>
@@ -732,9 +534,14 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
               ? 'Adjust or clear the search and filter fields to see more requests.'
               : 'Requests submitted by Advisors for mandatory course removals will appear here.'}
           </span>
+          {user?.role === 'ADVISOR' && !activeFilterCount && <button type="button" className="btn-primary" onClick={() => setCreating(true)}>Request course removal</button>}
         </div>
       )}
 
+      {creating && <MandatoryCourseRemovalModal onClose={() => setCreating(false)} onSubmitted={() => {
+        clearFilters(); setToast('Removal request submitted for Coordinator review.'); setRefreshVersion(value => value + 1);
+        window.setTimeout(() => setToast(''), 6000);
+      }}/>}
       {/* Search/Filter Results (FR 65 & FR 68) */}
       {requests.length > 0 && (
         <div className="slot-change-cards" style={{ paddingTop: 14 }}>
@@ -743,6 +550,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
             return (
               <article
                 className="slot-request-card slot-request-card-selectable"
+                role="button"
                 key={item._id}
                 tabIndex={0}
                 onClick={() => handleOpenDetails(item)}
@@ -863,6 +671,10 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
                 <dl className="slot-request-grid-2">
                   <div><dt>Submitting Advisor</dt><dd>{detailItem.requestedBy?.fullName || 'Not recorded'}</dd></div>
                   <div><dt>Advisor GUC Email</dt><dd>{detailItem.requestedBy?.email || '—'}</dd></div>
+                  {detailItem.removalEvidence?.completedHours !== undefined && <>
+                    <div><dt>Completed hours at submission</dt><dd>{detailItem.removalEvidence.completedHours}</dd></div>
+                    <div><dt>Failed courses at submission</dt><dd>{detailItem.removalEvidence.failedCourseCount}</dd></div>
+                  </>}
                   {detailItem.reasonCategory && (
                     <div style={{ gridColumn: '1 / -1' }}>
                       <dt>Case / Category</dt>
@@ -872,6 +684,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
                 </dl>
                 <div className="slot-request-note-box">
                   <p>{detailItem.reason}</p>
+                  {detailItem.reasonCategory === 'Deferral (Restricted CS/Math/Physics Course Pair)' && <p className="field-hint">Verify the course pair against the official academic rules before approving.</p>}
                 </div>
               </div>
 

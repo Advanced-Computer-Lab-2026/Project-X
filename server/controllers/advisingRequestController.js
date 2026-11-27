@@ -21,6 +21,8 @@ import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
 import { inTransaction } from '../services/advisingSlots.js';
 import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
 import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from '../services/coordinatorWorkflowNotifications.js';
+import { mandatoryCourseRecords, removalEvidence, removalReasonIssue } from '../services/mandatoryRemoval.js';
+import { findAdvisingStudent } from './advisingStudentController.js';
 
 const MAX_REASON_LENGTH = 2000;
 const MAX_SEARCH_LENGTH = 100;
@@ -135,7 +137,7 @@ export async function removeCourseFromUnprocessedDrafts({
 
   for (const schedule of schedules) {
     const matchingEntries = (schedule.courses || []).filter(
-      (entry) => normalizeCode(entry.courseCode) === targetCode && !entry.extraHoursRequest
+      (entry) => normalizeCode(entry.courseCode) === targetCode
     );
     if (!matchingEntries.length) continue;
 
@@ -144,7 +146,7 @@ export async function removeCourseFromUnprocessedDrafts({
     }
 
     schedule.courses = (schedule.courses || []).filter(
-      (entry) => !(normalizeCode(entry.courseCode) === targetCode && !entry.extraHoursRequest)
+      (entry) => normalizeCode(entry.courseCode) !== targetCode
     );
 
     if (schedule.status === 'Ready for Student Review') {
@@ -222,6 +224,32 @@ const populateRequestQuery = (query) =>
     .populate('requestedBy', 'fullName email role')
     .populate('academicTerm', 'name termStart termEnd')
     .populate('respondedBy', 'fullName email role');
+
+// Exact ID lookup for the dedicated request form; no unsolicited student directory.
+export async function getMandatoryRemovalContext(req, res, next) {
+  try {
+    const found = await findAdvisingStudent(req.params.studentId);
+    if (!found.student) return fail(res, found.status, found.code, found.message, found.hint);
+    const student = found.student;
+    if (String(student.advisor?._id || student.advisor) !== String(req.user.id)) {
+      return fail(res, 403, 'FORBIDDEN', 'This student is not assigned to you.', 'Use the ID of one of your assigned advising students.');
+    }
+    const [records, pending] = await Promise.all([
+      CourseRecord.find({ student: student._id }).lean(),
+      AdvisingRequest.find({ student: student._id, requestType: 'Mandatory Course Removal', status: 'Pending' }).select('courseCode').lean(),
+    ]);
+    const pendingCodes = new Set(pending.map(item => normalizeCode(item.courseCode)));
+    const candidates = mandatoryCourseRecords(records).map(record => {
+      const evidence = removalEvidence(records, record.courseCode);
+      return { _id: record._id, courseCode: record.courseCode, courseName: record.courseName, creditHours: record.creditHours,
+        status: record.status, grade: record.grade, term: record.term, academicYear: record.academicYear,
+        pending: pendingCodes.has(normalizeCode(record.courseCode)), evidence,
+        reasons: MANDATORY_REMOVAL_REASON_CATEGORIES.map(category => ({ category, issue: removalReasonIssue(category, evidence) })) };
+    });
+    return res.json({ success: true, data: { student: { _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major, semester: student.semester },
+      candidates, evidence: removalEvidence(records, '') } });
+  } catch (error) { next(error); }
+}
 
 // ---------------------------------------------------------------- FR 64: Advisor submits removal request
 
@@ -371,28 +399,14 @@ export async function createMandatoryRemovalRequest(req, res, next) {
       );
     }
 
-    // FR 64 rule: "Students always receive a first makeup. A second makeup is available only when the student has one or two failed courses."
-    if (
-      trimmedReasonCategory === 'Incorrect Mandatory Designation (Second Makeup Eligibility)'
-    ) {
-      const unresolvedFailedCount = [...latestMap.entries()].filter(
-        ([code, rec]) => rec.status === 'failed' && !passedSet.has(code) && !rec.removalApproved
-      ).length;
-      if (unresolvedFailedCount < 1 || unresolvedFailedCount > 2) {
-        return fail(
-          res,
-          422,
-          'SECOND_MAKEUP_INELIGIBLE',
-          `Second makeup eligibility applies only when the student has 1 or 2 failed courses (this student currently has ${unresolvedFailedCount}).`,
-          'Only students with 1 or 2 failed courses receive a second makeup.'
-        );
-      }
-    }
+    const evidence = removalEvidence(records, courseCode);
+    const reasonIssue = removalReasonIssue(trimmedReasonCategory, evidence);
+    if (reasonIssue) return fail(res, 422, reasonIssue.code, reasonIssue.message, reasonIssue.hint);
 
     const existingPending = await AdvisingRequest.findOne({
       student: student._id,
       requestType: 'Mandatory Course Removal',
-      courseCode: latestAttempt.courseCode,
+      courseCode: buildCourseCodeRegex(latestAttempt.courseCode, { exact: true }),
       status: 'Pending',
     });
 
@@ -427,6 +441,7 @@ export async function createMandatoryRemovalRequest(req, res, next) {
             courseCode: latestAttempt.courseCode,
             courseName: latestAttempt.courseName || '',
             reasonCategory: trimmedReasonCategory,
+            removalEvidence: evidence,
             reason: trimmedReason,
             status: 'Pending',
           },
@@ -751,6 +766,17 @@ export async function decideAdvisingRequestStaff(req, res, next) {
         };
       }
 
+      if (decision === 'Approved') {
+        let recordsQuery = CourseRecord.find({ student: request.student });
+        if (session && typeof recordsQuery.session === 'function') recordsQuery = recordsQuery.session(session);
+        const currentRecords = await recordsQuery.lean();
+        if (!mandatoryCourseRecords(currentRecords).some(record => normalizeCode(record.courseCode) === normalizeCode(request.courseCode))) {
+          return { errorStatus: 409, errorCode: 'MANDATORY_COURSE_CHANGED', errorHint: 'Refresh the record and reject this outdated request if it no longer applies.', errorMessage: 'This course is no longer a mandatory candidate. Refresh the student’s record before deciding.' };
+        }
+        const issue = removalReasonIssue(request.reasonCategory, removalEvidence(currentRecords, request.courseCode));
+        if (issue) return { errorStatus: 422, errorCode: issue.code, errorMessage: issue.message, errorHint: issue.hint };
+      }
+
       request.status = decision;
       request.responseNote = trimmedNote;
       request.respondedBy = req.user.id;
@@ -781,7 +807,7 @@ export async function decideAdvisingRequestStaff(req, res, next) {
     });
 
     if (result?.errorStatus) {
-      return fail(res, result.errorStatus, result.errorCode, result.errorMessage);
+      return fail(res, result.errorStatus, result.errorCode, result.errorMessage, result.errorHint);
     }
 
     const populated = await populateRequestQuery(

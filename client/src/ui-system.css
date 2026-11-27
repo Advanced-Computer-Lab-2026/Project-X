@@ -1,5 +1,5 @@
 /* Shared product UI: readable type, predictable spacing and one workspace shell. */
-:root { --paper:#f5f6f8;--surface:#fff;--line:#dce1e5;--muted:#586770;--bg-main:var(--surface);--border-color:var(--line);--surface-subtle:var(--paper);--accent-color:var(--teal);--workspace-gutter:clamp(27.2px,5.1vw,74.8px);--workspace-width:1440px; }
+:root { --paper:#f5f6f8;--surface:#fff;--line:#dce1e5;--muted:#586770;--bg-main:var(--surface);--border-color:var(--line);--surface-subtle:var(--paper);--accent-color:var(--teal);--workspace-gutter:clamp(27.2px,5.1vw,74.8px);--workspace-width:1440px;--table-header-bg:var(--soft); }
 :root[data-theme='dark'] { --paper:#161d20;--surface:#202a2e;--line:#405057;--muted:#b4c1c7; }
 body { font-size:14px;line-height:1.5; }
 .app *, .workspace-page * { letter-spacing:0; }
@@ -19,6 +19,26 @@ body { font-size:14px;line-height:1.5; }
 .app .student-table :is(th,small),.workspace-page .student-table :is(th,small) { font-size:12px!important;line-height:1.5; }
 .app .student-table td,.workspace-page .student-table td { height:auto;padding:8px 16px; }
 .app .student-table th,.workspace-page .student-table th { padding:12px 16px; }
+/* One column-header treatment for directory, academic, finance, and schedule tables.
+   Keep print layouts and timetable row headings under their existing rules. */
+@media screen {
+  :is(.app,.workspace-page) table[class] > thead > tr > th {
+    height:48px;padding:12px 16px;background:var(--table-header-bg);color:var(--ink);
+    font-family:'DM Mono',monospace;font-size:12px;font-weight:600;line-height:1.5;
+    letter-spacing:.06em;text-transform:uppercase;text-align:left;vertical-align:middle;
+    white-space:normal;border-bottom:2px solid color-mix(in srgb,var(--teal) 35%,var(--line));
+    border-right:1px solid var(--line);
+  }
+  :is(.app,.workspace-page) table[class] > :is(tbody,tfoot) > tr > :is(td,th) {
+    border-right:1px solid var(--line);
+  }
+  :is(.app,.workspace-page) table[class] > :is(thead,tbody,tfoot) > tr > :is(th,td):last-child {
+    border-right:0;
+  }
+  :is(.app,.workspace-page) table[class] > thead > tr > th button {
+    font-family:inherit;font-size:inherit;font-weight:inherit;letter-spacing:inherit;text-transform:inherit;
+  }
+}
 .app :is(.detail-grid small,.identity-profile-grid dt),.workspace-page :is(.detail-grid small,.identity-profile-grid dt) { font-size:12px; }
 .app .detail-grid b,.workspace-page .detail-grid b { font-size:14px; }
 .app :is(.directory-panel,.advisor-panel),.workspace-page :is(.directory-panel,.advisor-panel) { border:0;border-radius:0;box-shadow:none;background:transparent; }
@@ -42,7 +62,10 @@ body { font-size:14px;line-height:1.5; }
 .staff-student-row .text-button>span { color:var(--muted);font-size:13px; }
 .staff-student-row .account-label { white-space:nowrap;font-size:12px; }
 .dashboard-directory-link { margin-top:16px; }
-.workspace-breadcrumb { display:flex;align-items:center;flex-wrap:wrap;gap:20px;max-width:var(--workspace-width);width:100%;margin:0 auto;padding:20px var(--workspace-gutter) 0; }
+.workspace-breadcrumb { display:flex;align-items:center;flex-wrap:wrap;gap:20px;max-width:var(--workspace-width);width:100%;margin:0 auto;padding:20px var(--workspace-gutter) 24px; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button { min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;font-weight:600;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:is(:hover,:focus-visible) { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
 .workspace-breadcrumb>span { border-left:1px solid var(--line);padding-left:20px;color:var(--muted); }
 body.workspace-page-open .workspace-breadcrumb { display:none; }
 .dashboard-content { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:64px;align-items:start; }
@@ -96,6 +119,8 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 .account-popover { position:absolute;right:0;top:48px;z-index:100;width:240px;max-width:85vw;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow);padding:16px;display:grid;gap:12px; }
 .account-popover small { color:var(--muted); }
 .account-popover .text-button { text-align:left; }
+.app .account-popover :is(.account-action,.identity-logout>.subtle-button) { display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:left; }
+.app .account-popover :is(.account-action,.identity-logout>.subtle-button):hover { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
 .app .nav-drawer { width:256px; }
 .app .side-nav { padding:8px; }
 .app .side-nav-item { font-size:14px;min-height:42px; }
@@ -124,6 +149,19 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 .app .student-shortcuts+ .dashboard-content { padding-top:32px;padding-bottom:40px; }
 .app .overview-strip { grid-template-columns:1.1fr repeat(3,minmax(0,1fr)); }
 .dashboard-shortcuts { display:flex;flex-wrap:wrap;gap:12px;margin-top:24px; }
+/* Shortcut hover stays inside a rounded button, without the shared raised-button shadow. */
+.app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut { border-radius:10px;padding-inline:16px;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease; }
+.app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--teal) 5%,var(--surface));border-bottom-color:transparent;color:var(--teal);box-shadow:inset 0 -3px 0 var(--gold);filter:none;transform:none; }
+/* One continuous focus border for fields, with no detached second outline. */
+:is(.app,.workspace-page) :is(input,select,textarea):not(:is([type=checkbox],[type=radio],[type=range],[type=file],[type=color])):is(:focus,:focus-visible) { outline:none;border-color:var(--teal);box-shadow:0 0 0 1px var(--teal); }
+/* Composite fields own the indicator; their borderless controls do not draw another one. */
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within { border-color:var(--teal);outline:none;box-shadow:0 0 0 1px var(--teal); }
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within :is(input,select):is(:focus,:focus-visible) { outline:none;border:0;box-shadow:none;background:transparent; }
+@media (forced-colors:active) {
+  :is(.app,.workspace-page) :is(input,select,textarea):not(:is([type=checkbox],[type=radio],[type=range],[type=file],[type=color])):is(:focus,:focus-visible),
+  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within { outline:2px solid Highlight;outline-offset:0;box-shadow:none; }
+  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search,.filter-select-wrap,.email-input):focus-within :is(input,select):is(:focus,:focus-visible) { outline:none;box-shadow:none; }
+}
 .workspace-welcome .subtle-button { background:#fff;color:#174e48;border-color:#fff;min-height:44px;gap:8px; }
 .dashboard-facts { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:16px 0;padding:20px 0;border-block:1px solid var(--line);gap:16px; }
 .dashboard-facts dt { color:var(--muted); }
@@ -256,7 +294,7 @@ body.workspace-page-open #root .app { min-height:72px; }
   .staff-dashboard-metrics { grid-template-columns:1fr 1fr;gap:24px; }
   .staff-dashboard-metrics dt { min-height:60px; }
   .app .portal-content,.workspace-page,.workspace-welcome { padding:20px 24px; }
-  .workspace-breadcrumb { padding:16px 24px 0;gap:12px; }
+  .workspace-breadcrumb { padding:16px 24px 20px;gap:12px; }
   .workspace-breadcrumb>span { padding-left:12px;font-size:12px; }
   .dashboard-content { grid-template-columns:1fr;gap:24px; }
   .dashboard-academic { border-left:0;border-top:1px solid var(--line);padding:24px 0 0; }

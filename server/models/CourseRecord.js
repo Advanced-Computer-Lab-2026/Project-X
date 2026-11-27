@@ -17,7 +17,7 @@ const courseRecordSchema = new mongoose.Schema(
         term: { type: String, enum: TERMS, required: true },
         status: { type: String, enum: COURSE_STATUSES, required: true },
         grade: { type: String, default: null, trim: true },
-        // Failed and unattended courses are mandatory unless an approved removal applies.
+        // Exception to mandatory scheduling only; does not award credit or waive graduation requirements.
         removalApproved: { type: Boolean, default: false },
     },
     { timestamps: true }

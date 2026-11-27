@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, Clock3, History, LoaderCircle, X } from 'lucide-react';
 import { getExtraHoursHistoryStaff, getMyExtraHoursHistory } from './api.js';
 import './extraHoursRequests.css';
+import './extra-hours-student-pages.css';
 
 // Shared helpers for the Req 90-95 screens.
 export const fullDate = (value) => {
@@ -146,7 +147,7 @@ export function ExtraHoursHistoryModal({ requestId, onClose }) {
   }, [onClose]);
 
   return (
-    <WorkspacePage title="Academic services" onBack={onClose}>
+    <WorkspacePage title="Request history" pageClassName="extra-hours-student-page extra-hours-history-page" onBack={onClose}>
       <div className="extra-hours-modal" role="region"  aria-labelledby="eh-history-title" onClick={(e) => e.stopPropagation()}>
         <div className="extra-hours-modal-head">
           <div>

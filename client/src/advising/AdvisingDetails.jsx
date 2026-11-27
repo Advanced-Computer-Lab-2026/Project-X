@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import GraduationDrafts from './GraduationDrafts.jsx';
@@ -100,21 +101,13 @@ function Transcript({ studentId }) {
 
   return (
     <>
-      <div className="directory-panel print-hide-panel" style={{ marginBottom: 19, padding: '15px 20px' }}>
-         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)' }}>ATTENDED ACADEMIC YEAR</span>
-                <label className="assignment-select" style={{ marginTop: 0, width: 220 }}>
-                    <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
-                        {data.years.map(year => <option key={year} value={year}>{year} Academic Year</option>)}
-                    </select>
-                    <ChevronDown size={13}/>
-                </label>
-             </div>
-             <button className="subtle-button print-hide" onClick={() => window.print()}>
-                <Download size={14}/> Download PDF
-             </button>
-         </div>
+      <div className="directory-panel print-hide-panel" style={{ marginBottom: 19 }}>
+        <FilterToolbar label="Filter transcript"
+          definitions={[{ key: 'year', label: 'Academic year', emptyValue: String(data.years[0]), emptyLabel: data.years[0] + ' Academic Year', options: data.years.slice(1).map(year => ({ value: year, label: year + ' Academic Year' })) }]}
+          filters={{ year: selectedYear }} onChange={(key, value) => setSelectedYear(value)} onClear={() => setSelectedYear(String(data.years[0]))}
+          count={currentRecords.length} countLabel="courses"
+          context={<span className="table-muted">Academic year: {selectedYear}</span>}
+          actions={<button className="subtle-button print-hide" onClick={() => window.print()}><Download size={14}/>Download PDF</button>}/>
       </div>
       <div className="transcript-heading" style={{ marginBottom: 15 }}>
         <div className="eyebrow">OFFICIAL TRANSCRIPT <span className="eyebrow-dot">·</span> {selectedYear}</div>
@@ -216,7 +209,7 @@ function MandatoryCandidates({ student, termId }) {
         ) : !data ? (
           <StatePanel icon={<LoaderCircle size={22}/>} title="Loading mandatory course candidates" text="Checking failed and unattended courses."/>
         ) : data.count === 0 ? (
-          <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="This student has no failed or unattended courses."/>
+          <StatePanel icon={<BookOpen size={22}/>} title="No mandatory course candidates" text="No mandatory candidates remain. Completed courses and approved scheduling removals are excluded."/>
         ) : (
           <DataTable className="student-table">
             <thead>
@@ -248,7 +241,7 @@ function MandatoryCandidates({ student, termId }) {
                           <button
                             type="button"
                             className="subtle-button"
-                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            style={{ padding: '8px 12px', fontSize: 14, whiteSpace: 'nowrap' }}
                             onClick={() => setRequestingCourse(course)}
                           >
                             Request removal
@@ -292,7 +285,7 @@ function Overview({ student, termId }) {
     <>
       <div className="directory-panel">
         <div className="drawer-body">
-          <div className="drawer-section-title">STUDENT PROFILE <span>01</span></div>
+          <div className="drawer-section-title">Student profile <span>01</span></div>
           <div className="detail-grid">
             <div><small>STUDENT ID</small><b>{student.studentId}</b></div>
             <div><small>GUC EMAIL</small><b>{student.email}</b></div>
@@ -302,7 +295,7 @@ function Overview({ student, termId }) {
             <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
           </div>
 
-          <div className="drawer-section-title spaced">ADVISING <span>02</span></div>
+          <div className="drawer-section-title spaced">Advising <span>02</span></div>
           <div className="detail-grid">
             <div><small>ADVISING REASON</small><b>{student.advisingReason || '—'}</b></div>
             <div><small>PENDING REQUEST</small><b>{student.pendingRequestType === 'None' ? 'No pending request' : student.pendingRequestType}</b></div>
@@ -318,7 +311,7 @@ function Overview({ student, termId }) {
             </div>
           </div>
 
-          <div className="drawer-section-title spaced">SCHEDULING WORKFLOW <span>03</span></div>
+          <div className="drawer-section-title spaced">Schedule workflow <span>03</span></div>
           <div className="workflow-card">
             <div className="workflow-card-head">
               {checking
@@ -406,7 +399,13 @@ function AcademicHistory({ student }) {
                 {remaining.map((course, idx) => (
                   <tr key={course._id || idx} style={{ cursor: 'default' }}>
                     <td><span className="date-label">{course.courseCode}</span></td>
-                    <td><b>{course.courseName}</b></td>
+                    <td><b>{course.courseName}</b>{course.mandatoryRemoval && <details className="removal-approval-context">
+                      <summary>Mandatory removal approved</summary>
+                      <p>{course.mandatoryRemoval.reasonCategory || 'Approved scheduling exception'}{course.mandatoryRemoval.respondedAt ? ` · ${dateLabel(course.mandatoryRemoval.respondedAt)}` : ''}</p>
+                      {course.mandatoryRemoval.academicTerm?.name && <p>Request term: {course.mandatoryRemoval.academicTerm.name}</p>}
+                      <p>Coordinator response: {course.mandatoryRemoval.responseNote || 'Not recorded'}</p>
+                      <p>The course remains a graduation requirement until completed.</p>
+                    </details>}</td>
                     <td>{course.creditHours ?? <span className="table-muted">Not provided</span>}</td>
                     <td>{course.prerequisites?.length ? course.prerequisites.join(', ') : <span className="table-muted">None</span>}</td>
                     <td>{course.offeringSeason ? <span className="workflow-label"><i/>{course.offeringSeason}</span> : <span className="table-muted">Not provided</span>}</td>
@@ -832,11 +831,11 @@ function SchedulingPreferences({ student }) {
   );
 }
 
-function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
-  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id}/>;
-  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id}/>;
+function TabContent({ tab, student, self, termId, initialRecordId, onPreferencesSaved }) {
+  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id} initialRecordId={initialRecordId}/>;
+  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id} initialRecordId={initialRecordId}/>;
   if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
-  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student} initialRecordId={initialRecordId}/>;
   if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   // The calendar styles in schedule.css only apply inside .scheduling-workspace, which this tab did not have.
@@ -860,12 +859,12 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
-function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
+function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', initialRecordId = null, initialTab = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
   const [financialHistoryOpen, setFinancialHistoryOpen] = useState(false);
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [tabId, setTabId] = useState(self ? 'history' : 'overview');
+  const [tabId, setTabId] = useState(initialTab || (self ? 'history' : 'overview'));
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(initialTermId || ''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
@@ -948,7 +947,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
           </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <div className="academic-record-panel" role="tabpanel" id="academic-record-panel" aria-labelledby={`academic-record-tab-${currentTab}`} tabIndex={0}>
-            <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+            <TabContent tab={tab} student={student} self={self} termId={termId} initialRecordId={initialRecordId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
           </div>
           {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}
         </>

@@ -72,9 +72,6 @@
 .slot-request-clear-filters { min-height:34px;padding:0 9px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--muted);font:500 8px 'DM Sans',sans-serif;white-space:nowrap; }
 .slot-request-clear-filters:hover:not(:disabled) { border-color:var(--teal);color:var(--teal); }
 .slot-request-clear-filters:disabled { opacity:.5;cursor:default; }
-.slot-request-card-selectable { cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease; }
-.slot-request-card-selectable:hover { border-color:color-mix(in srgb,var(--teal) 60%,var(--line)); }
-.slot-request-card-selectable:focus-visible { outline:2px solid var(--teal); }
 .slot-request-view-btn { display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid var(--line);border-radius:4px;background:color-mix(in srgb,var(--paper) 40%,var(--surface));color:var(--ink);font:600 9px 'DM Sans',sans-serif;cursor:pointer;transition:background .15s,border-color .15s; }
 .slot-request-view-btn:hover { border-color:var(--teal);color:var(--teal);background:var(--surface); }
 .slot-request-modal-overlay { position:fixed;inset:0;background:rgba(10,15,20,.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:999;padding:20px;overflow-y:auto; }
@@ -153,6 +150,114 @@
 .slot-modal-toast.toast-error > svg { color:var(--red); }
 .spin { animation:slot-change-spin 1s linear infinite; }
 @keyframes slot-change-spin { to { transform:rotate(360deg); } }
+
+/* Keep slot-change review details comfortably readable at normal zoom. */
+.slot-request-modal-header h3 { font-size:20px; }
+.slot-request-modal-course-name { font-size:13px; }
+.slot-request-status { font-size:11px; }
+.slot-request-modal-section h5 { color:var(--ink);font-size:11px;letter-spacing:.07em; }
+.slot-request-link-btn { font-size:12px; }
+.slot-request-grid-2,.slot-request-grid-3 { gap:14px 18px; }
+.slot-request-grid-2 dt,.slot-request-grid-3 dt,.slot-request-slot-card dt,.slot-request-replacement-card dt,.slot-request-response-note dt,.slot-request-responded-by dt { color:var(--muted);font-size:10px;letter-spacing:.035em; }
+.slot-request-grid-2 dd,.slot-request-grid-3 dd,.slot-request-slot-card dd,.slot-request-replacement-card dd,.slot-request-response-note dd,.slot-request-responded-by dd { font-size:13px;line-height:1.55; }
+.slot-request-slot-top b { font-size:13px; }
+.slot-request-group-tag { font-size:11px; }
+.slot-request-note-box p { font-size:13px;line-height:1.65; }
+.slot-request-no-note,.slot-request-notice,.slot-request-modal-tip { font-size:12px;line-height:1.6; }
+.slot-request-notice b { font-size:13px; }
+.slot-request-modal-meta { font-size:10px; }
+.slot-section-subtitle { color:var(--ink);font-size:13px;line-height:1.6; }
+.slot-comparison-current { padding:12px 14px;font-size:12px; }
+.slot-comparison-current b { font-size:13px;line-height:1.5; }
+.slot-comparison-tag { font-size:10px; }
+.slot-comparison-item { gap:13px;padding:13px 14px; }
+.slot-comparison-item-main { gap:4px; }
+.slot-comparison-item-main b { font-size:13px;line-height:1.45; }
+.slot-comparison-item-main span { color:var(--ink);font-size:12px;line-height:1.5; }
+.slot-comparison-item-status { flex-wrap:wrap;justify-content:flex-end; }
+.slot-seat-badge { font-size:10px;padding:4px 7px; }
+.slot-clash-badge { font-size:10px;padding:4px 7px; }
+.slot-comparison-item.disabled { opacity:.78; }
+.slot-change-optional { font-size:12px; }
+.slot-decision-note-label { font-size:13px; }
+.slot-decision-note-label textarea { font-size:13px; }
+.slot-char-count { font-size:10px; }
+.slot-btn-reject { font-size:12px; }
+.slot-change-error,.slot-change-success { font-size:12px; }
+.slot-change-error span { color:var(--ink); }
+
+/* Staff inbox and student request form use the same readable profile scale. */
+.slot-change-panel .advisor-panel-head h3,.slot-change-inbox .advisor-panel-head h3 { font-size:20px;line-height:1.3; }
+.slot-change-panel .advisor-panel-head p,.slot-change-inbox .advisor-panel-head p { color:var(--ink);font-size:13px;line-height:1.6; }
+.slot-change-form { padding:20px; }
+.slot-change-form-title h4,.slot-change-list-heading h4 { font-size:19px;line-height:1.35; }
+.slot-change-fields label,.slot-decision-note-label { font-size:13px;line-height:1.45; }
+.slot-change-fields select,.slot-change-fields textarea,.slot-decision-note-label textarea { min-height:44px;padding:10px 12px;font-size:14px; }
+.slot-change-fields textarea,.slot-decision-note-label textarea { line-height:1.55; }
+.slot-change-fields label span,.slot-change-optional,.slot-change-submit-row > span,.slot-change-readonly,.slot-change-scope { font-size:12px;line-height:1.55; }
+.slot-change-submit-row .btn-primary { min-height:42px;font-size:13px; }
+.slot-change-locked,.slot-change-message { font-size:13px;line-height:1.6; }
+.slot-change-locked b { font-size:14px; }
+.slot-change-locked small { font-size:11px; }
+.slot-change-list-heading p { font-size:12px;line-height:1.5; }
+.slot-request-card { padding:17px 18px;border-radius:8px; }
+.slot-request-card h4 { font-size:14px;line-height:1.45; }
+.slot-request-card p { color:var(--ink);font-size:13px;line-height:1.5; }
+.slot-request-person { gap:4px;margin-bottom:10px; }
+.slot-request-person b { font-size:15px;line-height:1.4; }
+.slot-request-person span { color:var(--ink);font-size:12px;line-height:1.5; }
+.slot-request-details { gap:14px 20px;margin:15px 0; }
+.slot-request-details dt { font-size:10px;letter-spacing:.04em; }
+.slot-request-details dd { font-size:13px;line-height:1.55; }
+.slot-request-card-bottom { padding-top:12px;font-size:11px; }
+.slot-request-status { padding:6px 10px;font-size:12px; }
+.slot-request-withdraw,.slot-request-view-btn,.slot-request-clear-filters { min-height:40px;font-size:12px; }
+.slot-request-filter-panel { grid-template-columns:minmax(260px,1.5fr) repeat(5,minmax(125px,1fr)) auto;gap:12px;padding:18px 20px; }
+.slot-request-filter-panel > label { gap:7px;color:var(--ink);font-size:12px;line-height:1.4; }
+.slot-request-filter-panel input,.slot-request-filter-panel select { height:42px;padding:9px 11px;font-size:13px; }
+.slot-request-filter-panel select { padding-right:30px; }
+.slot-request-search > svg { left:12px;width:17px;height:17px; }
+.slot-request-search input { padding-left:37px; }
+.slot-request-search button { width:28px;height:28px; }
+.slot-request-own-scope { gap:6px;padding-inline:12px;font-size:11px; }
+.slot-request-own-scope b { font-size:12px; }
+.slot-change-inbox .table-footer { font-size:11px; }
+.slot-change-empty b { font-size:14px; }
+.slot-change-empty span { font-size:13px;line-height:1.6; }
+.slot-comparison-item:focus-within { outline:2px solid var(--teal);outline-offset:2px; }
+
+/* Request details echo the student record's green and gold identity header. */
+.workspace-page.slot-change-request-details-page .slot-request-modal-container { max-width:1120px; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header { position:relative;isolation:isolate;min-height:170px;align-items:flex-start;overflow:hidden;margin-bottom:18px;padding:clamp(24px,3vw,38px);border:1px solid rgba(255,255,255,.14);border-bottom:4px solid #d5b367;border-radius:12px;background:radial-gradient(circle at 91% 18%,rgba(213,179,103,.2),transparent 24%),radial-gradient(circle at 85% 100%,rgba(255,255,255,.09),transparent 30%),linear-gradient(116deg,#153f39,#23695c);color:#fbfaf5;box-shadow:0 12px 28px rgba(17,56,49,.12); }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header::after { content:'';position:absolute;z-index:-1;right:8%;top:-125px;width:310px;aspect-ratio:1;border:1px solid rgba(222,190,120,.27);border-radius:50%;box-shadow:0 0 0 22px rgba(222,190,120,.045),0 0 0 48px rgba(222,190,120,.035),0 0 0 76px rgba(222,190,120,.025);pointer-events:none; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header .eyebrow { color:#edd399;font-size:10px;letter-spacing:.12em; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header h3 { margin-top:9px;color:#fffdf8;font:500 clamp(26px,3vw,34px)/1.15 'Playfair Display',Georgia,serif;letter-spacing:-.02em; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-course-name { margin-top:6px;color:#f6e7c2;font-size:14px;line-height:1.5; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header-actions { position:relative;z-index:1; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header .slot-request-status { min-height:34px;padding:6px 11px;border-color:rgba(237,212,153,.55);background:rgba(255,255,255,.1);color:#fff8e8;font-size:12px; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header .slot-request-status i { background:#e0bd70; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header .slot-request-status.status-approved i { background:#8dcca5; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-header .slot-request-status.status-rejected i,.workspace-page.slot-change-request-details-page .slot-request-modal-header .slot-request-status.status-withdrawn i { background:#e59b91; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-close { min-width:38px;min-height:38px;border-color:rgba(255,255,255,.32);background:rgba(255,255,255,.1);color:#fff8e8; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-close:hover { border-color:#dfbd73;background:rgba(255,255,255,.18);color:#fff; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-body { padding:0 0 24px;gap:16px; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-section { padding:19px 21px;border:1px solid var(--line);border-top:2px solid color-mix(in srgb,var(--teal) 64%,var(--gold));border-radius:10px;background:var(--surface);box-shadow:0 5px 18px rgba(21,45,40,.045); }
+.workspace-page.slot-change-request-details-page .slot-request-modal-section h5 { color:var(--teal);font-size:12px;letter-spacing:.075em; }
+.workspace-page.slot-change-request-details-page .slot-request-grid-2,.workspace-page.slot-change-request-details-page .slot-request-grid-3 { gap:16px 24px;margin-top:12px; }
+.workspace-page.slot-change-request-details-page .slot-request-grid-2 dt,.workspace-page.slot-change-request-details-page .slot-request-grid-3 dt,.workspace-page.slot-change-request-details-page .slot-request-slot-card dt { color:var(--muted);font:600 11px/1.4 'DM Sans',sans-serif;letter-spacing:.035em; }
+.workspace-page.slot-change-request-details-page .slot-request-grid-2 dd,.workspace-page.slot-change-request-details-page .slot-request-grid-3 dd,.workspace-page.slot-change-request-details-page .slot-request-slot-card dd { font-size:14px;line-height:1.55; }
+.workspace-page.slot-change-request-details-page .slot-request-slot-card { margin-top:12px;padding:16px 18px;border-color:color-mix(in srgb,var(--teal) 22%,var(--line));border-radius:8px;background:linear-gradient(110deg,color-mix(in srgb,var(--teal) 5%,var(--surface)),var(--surface) 72%); }
+.workspace-page.slot-change-request-details-page .slot-request-slot-top { margin-bottom:12px; }
+.workspace-page.slot-change-request-details-page .slot-request-slot-top b { font-size:15px; }
+.workspace-page.slot-change-request-details-page .slot-request-group-tag { border-color:color-mix(in srgb,var(--gold) 55%,var(--line));background:color-mix(in srgb,var(--gold) 14%,var(--surface));color:var(--ink);font-size:12px; }
+.workspace-page.slot-change-request-details-page .slot-request-note-box { border-left:3px solid var(--gold);border-radius:0 7px 7px 0;background:var(--paper); }
+.workspace-page.slot-change-request-details-page .slot-comparison-wrapper { margin-top:12px;border-radius:9px; }
+.workspace-page.slot-change-request-details-page .slot-comparison-current { background:linear-gradient(100deg,color-mix(in srgb,var(--teal) 8%,var(--surface)),var(--surface)); }
+.workspace-page.slot-change-request-details-page .slot-comparison-item.selected { box-shadow:inset 3px 0 0 var(--gold); }
+.workspace-page.slot-change-request-details-page .slot-comparison-item:hover:not(.disabled) { background:color-mix(in srgb,var(--teal) 7%,var(--surface)); }
+.workspace-page.slot-change-request-details-page .slot-request-notice { border-radius:8px; }
+.workspace-page.slot-change-request-details-page .slot-request-modal-footer { border-top-color:color-mix(in srgb,var(--gold) 45%,var(--line)); }
+
 @media (max-width:720px) {
   .slot-request-filter-panel { grid-template-columns:repeat(2,minmax(0,1fr));padding:12px; }
   .slot-request-search { grid-column:1/-1; }
@@ -170,4 +275,17 @@
   .slot-request-modal-overlay { padding:10px; }
   .slot-request-modal-header,.slot-request-modal-body,.slot-request-modal-footer { padding-inline:14px; }
   .slot-request-grid-2,.slot-request-grid-3 { grid-template-columns:1fr; }
+  .slot-comparison-item-details { align-items:flex-start;flex-direction:column; }
+  .slot-comparison-item-status { justify-content:flex-start; }
+  .slot-request-modal-section-title { align-items:flex-start;gap:10px; }
+  .slot-change-optional { text-align:right; }
+  .slot-request-filter-panel > label { font-size:11px; }
+  .slot-request-card { padding:14px; }
+  .slot-request-card-top { align-items:flex-start; }
+  .slot-request-details { grid-template-columns:minmax(0,1fr); }
+  .slot-request-card-bottom { gap:10px; }
+  .workspace-page.slot-change-request-details-page .slot-request-modal-header { min-height:150px;gap:14px;padding:22px 18px;border-radius:9px; }
+  .workspace-page.slot-change-request-details-page .slot-request-modal-header h3 { font-size:25px; }
+  .workspace-page.slot-change-request-details-page .slot-request-modal-header-actions { flex-wrap:wrap;justify-content:flex-end; }
+  .workspace-page.slot-change-request-details-page .slot-request-modal-section { padding:16px 15px; }
 }

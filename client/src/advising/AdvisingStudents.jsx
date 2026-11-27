@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, LoaderCircle, Search, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdvisingDetails from './AdvisingDetails.jsx';
@@ -17,18 +18,17 @@ import './advising-workspaces.css';
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
-function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
+function AdvisingStudents({ onBack, initialWorkspaceTab = 'students', initialStudentId = null, initialRecordId = null }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [options, setOptions] = useState(null);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState(null);
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialWorkspaceTab === 'students' ? initialStudentId : null);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState(initialWorkspaceTab);
   // The schedule status and blocking step belong to one academic term (schedules are per term).
   const [terms, setTerms] = useState(null);
@@ -79,7 +79,6 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
 
   const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value }));
   const clearFilters = () => { setQuery(''); setSearch(''); setFilters(emptyFilters); };
-  const activeFilters = Object.values(filters).filter(Boolean).length;
   const error = termsError || listError || optionsError;
   const noTerms = Array.isArray(terms) && terms.length === 0;
   const students = result?.students || [];
@@ -96,12 +95,12 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   if (selectedId) return <AdvisingDetails studentId={selectedId} initialTermId={termId} onBack={() => setSelectedId(null)}/>;
 
   return (
-    <section className="directory-section advising-workspaces" aria-labelledby="advising-title">
+    <section className={`directory-section advising-workspaces${user?.role === 'ADMINISTRATOR' ? ' admin-advising-workspace' : ''}`} aria-labelledby="advising-title">
       <div className="section-heading">
         <div>
           <div className="eyebrow" aria-hidden="true">&nbsp;</div>
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
-          <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
+          <p>{activeWorkspaceTab === 'financial-records' ? 'Extra credit hours financial records' : 'Search every advising student, narrow the list, and see where each schedule is waiting.'}</p>
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
@@ -113,7 +112,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
               <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
             </>}
             {['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
-              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'financial-records'} className={`subtle-button${activeWorkspaceTab === 'financial-records' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('financial-records')}>Financial records</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'financial-records'} className={`subtle-button${activeWorkspaceTab === 'financial-records' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('financial-records')}>Extra credit hours financial records</button>
             )}
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}
@@ -121,57 +120,35 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
       </div>
 
       {activeWorkspaceTab === 'slots' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <StaffSlotChangeRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <StaffSlotChangeRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'requests' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <StaffAdvisingRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <StaffAdvisingRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'extra-hours' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <ExtraHoursRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <ExtraHoursRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'graduation-plans' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <SubmittedGraduationPlans onBack={() => setActiveWorkspaceTab('students')}/>
+        <SubmittedGraduationPlans initialRecordId={initialRecordId} onBack={() => setActiveWorkspaceTab('students')}/>
         )}
       {activeWorkspaceTab === 'financial-records' && ['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
-        <ExtraHoursFinancialRecords onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <ExtraHoursFinancialRecords initialRecordId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'students' && <>
 
       <div className="directory-panel">
-        <div className="directory-toolbar">
-          <label className="search-input">
-            <Search size={16}/>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search student ID, full name, or GUC email" aria-label="Search advising students"/>
-            {query && <button type="button" className="text-button" aria-label="Clear search" onClick={() => { setQuery(''); setSearch(''); }}><X size={13}/></button>}
-          </label>
-          <div className="toolbar-side">
-            <label className="filter-select-wrap">
+        <FilterToolbar label="Search and filter advising students"
+          search={{ value: query, onChange: setQuery, onClear: () => { setQuery(''); setSearch(''); }, label: 'Search advising students', placeholder: 'Search student ID, full name, or GUC email' }}
+          definitions={filterFields.map(([key, emptyLabel, choices]) => ({ key, emptyLabel, label: ({ advisor: 'Advisor', major: 'Major', advisingReason: 'Advising reason', workflowStatus: 'Schedule status', pendingRequestType: 'Pending request' })[key], options: choices.map(([value, label]) => ({ value, label })) }))}
+          filters={filters} onChange={setFilter} onClear={clearFilters} count={result ? result.count : '—'}
+          context={<label className="filter-select-wrap">
               <span className="sr-only">Academic term</span>
               <select className="filter-select" aria-label="Academic term" value={termId} onChange={(event) => selectTerm(event.target.value)} disabled={!terms?.length}>
                 {!terms?.length && <option value="">{terms ? 'No academic terms' : 'Loading terms…'}</option>}
                 {(terms || []).map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
               </select>
               <ChevronDown size={12}/>
-            </label>
-            <span className="results-count">{result ? result.count : '—'} <span>results</span></span>
-            <button className="filter-toggle" onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button>
-          </div>
-        </div>
-
-        <div className={`filterbar ${filtersOpen ? 'expanded' : ''}`}>
-          <div className="filterbar-label">REFINE BY <span>{activeFilters || ''}</span></div>
-          {filterFields.map(([key, label, choices]) => (
-            <label className="filter-select-wrap" key={key}>
-              <span className="sr-only">Filter by {label.replace('All ', '')}</span>
-              <select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key, event.target.value)}>
-                <option value="">{label}</option>
-                {choices.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-              </select>
-              <ChevronDown size={12}/>
-            </label>
-          ))}
-          <button className="clear-filters" onClick={clearFilters} disabled={!activeFilters && !query}>Clear all</button>
-        </div>
+            </label>}/>
 
         <div className="student-table-wrap">
           {error ? (

@@ -16,6 +16,10 @@
 .notification-star-action.is-starred { color:var(--gold); }
 .notification-preview-list li:last-child { border-bottom:0; }
 .notification-preview-copy { min-width:0; }
+.notifications-preview .notification-open { display:block;width:100%;padding:0;border:0;background:transparent;color:var(--ink);text-align:left;cursor:pointer; }
+.notifications-preview .notification-open:is(:hover,:focus-visible) h3 { color:var(--teal);text-decoration:underline; }
+.notifications-preview .notification-open:focus-visible,.notifications-workspace .notification-mail-row:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
+.notification-related-record { outline:2px solid var(--teal);outline-offset:3px;border-radius:4px; }
 .app .notifications-preview .notification-preview-copy h3 { margin:0;font:600 14px/1.4 'DM Sans',sans-serif;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden; }
 .app .notifications-preview .is-read h3 { font-weight:400; }
 .notification-preview-copy p { margin:4px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:13px;line-height:1.4; }

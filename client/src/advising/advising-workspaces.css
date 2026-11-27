@@ -1,5 +1,179 @@
 .advising-workspaces > .section-heading { flex-wrap:wrap; }
 .advising-workspaces > .section-heading > .heading-actions { max-width:100%;min-width:0; }
+.app .admin-advising-workspace > .section-heading { display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-items:start;margin-bottom:20px; }
+.app .admin-advising-workspace > .section-heading > .heading-actions { width:100%;justify-content:flex-start; }
+.app .admin-advising-workspace .advising-request-tabs { width:100%; }
 .advising-workspaces .advising-request-tabs { flex-wrap:wrap;max-width:100%;margin-top:0; }
 .advising-workspaces .advising-students-table th { background:color-mix(in srgb,var(--teal) 8%,var(--surface));color:var(--ink);font-weight:600;border-bottom:2px solid color-mix(in srgb,var(--teal) 35%,var(--line)); }
 .advising-workspaces .advising-students-table th:not(:last-child),.advising-workspaces .advising-students-table td:not(:last-child) { border-right:1px solid var(--line); }
+.app .advising-students-table.student-table { width:100%;min-width:0;table-layout:fixed; }
+.app .advising-students-table.student-table :is(th,td) { padding:10px;white-space:normal;overflow-wrap:anywhere; }
+.app .advising-students-table th:nth-child(1) { width:calc(25% - 64px); }
+.app .advising-students-table th:nth-child(2) { width:9%; }
+.app .advising-students-table th:nth-child(3) { width:8%; }
+.app .advising-students-table th:nth-child(4) { width:14%; }
+.app .advising-students-table th:nth-child(5) { width:16%; }
+.app .advising-students-table th:nth-child(6) { width:19%; }
+.app .advising-students-table th:nth-child(7) { width:9%; }
+.app .advising-students-table th:nth-child(8) { width:64px; }
+.app .advising-students-table .person-cell,
+.app .advising-students-table .person-cell > span:last-child { min-width:0; }
+.app .advising-students-table .student-avatar { flex-shrink:0; }
+.app .advising-students-table .workflow-label { max-width:100%;white-space:normal; }
+.app .advising-students-table :is(th,td):last-child { padding:6px; }
+.app .advising-students-table .row-open { width:36px;min-width:36px;height:36px;min-height:36px;max-width:none;padding:0;border-radius:50%;margin:auto; }
+
+/* EtchStyle shared by the five advising-student workspaces. Keep these selectors
+   more specific than the app-wide workspace reset so panels retain their shape. */
+.app .advising-workspaces > :is(.directory-panel, .advisor-panel) {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(21, 45, 40, .055);
+}
+.app .advising-workspaces .advising-request-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+}
+.app .advising-workspaces .advising-request-tabs .subtle-button {
+  min-height: 42px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  transition: color .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.app .advising-workspaces .advising-request-tabs .subtle-button:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--teal) 25%, var(--line));
+  background: var(--surface);
+  box-shadow: 0 3px 9px rgba(21, 45, 40, .07);
+}
+.app .advising-workspaces .advising-request-tabs .subtle-button.current {
+  border-color: color-mix(in srgb, var(--teal) 48%, var(--line));
+  background: color-mix(in srgb, var(--teal) 9%, var(--surface));
+  color: var(--teal);
+  box-shadow: inset 0 -2px 0 var(--gold);
+}
+.app .advising-workspaces :is(.extra-hours-panel, .submitted-graduation-plans, .slot-change-inbox) > .advisor-panel-head {
+  min-width: 0;
+  padding: clamp(20px, 2.4vw, 30px) clamp(22px, 2.8vw, 36px);
+  border: 0;
+  border-bottom: 4px solid var(--gold);
+  border-radius: 0;
+  background: radial-gradient(circle at 94% 0, rgba(217, 185, 113, .2), transparent 28%), linear-gradient(115deg, #153f39, #23695c);
+  color: #fbfaf5;
+}
+.app .advising-workspaces :is(.extra-hours-panel, .submitted-graduation-plans, .slot-change-inbox) > .advisor-panel-head > div:first-child {
+  min-width: 0;
+  max-width: min(100%, 900px);
+}
+.app .advising-workspaces :is(.extra-hours-panel, .submitted-graduation-plans, .slot-change-inbox) > .advisor-panel-head h3 {
+  max-width: 100%;
+  margin: 0;
+  color: #fffdf8;
+  font: 500 clamp(21px, 2.2vw, 27px)/1.25 'Playfair Display', Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.app .advising-workspaces :is(.extra-hours-panel, .submitted-graduation-plans, .slot-change-inbox) > .advisor-panel-head p {
+  max-width: 760px;
+  margin: 8px 0 0;
+  color: #e5eee9;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.app .advising-workspaces .extra-hours-panel > .advisor-panel-head .member-count,
+.app .advising-workspaces .submitted-graduation-plans > .advisor-panel-head .graduation-privacy {
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid rgba(239, 214, 158, .52);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .09);
+  color: #f3d998;
+  font: 600 11px/1.35 'DM Mono', monospace;
+  white-space: nowrap;
+}
+.app .advising-workspaces .submitted-graduation-plans > .advisor-panel-head .graduation-privacy { font: 600 12px/1.35 'DM Sans', sans-serif; }
+.app .advising-workspaces > .directory-panel .directory-toolbar,
+.app .advising-workspaces .submitted-graduation-plans .directory-toolbar {
+  gap: 14px;
+  padding: 18px 22px;
+  background: color-mix(in srgb, var(--paper) 60%, var(--surface));
+}
+.app .advising-workspaces > .directory-panel .filterbar,
+.app .advising-workspaces .submitted-graduation-plans .filterbar,
+.app .advising-workspaces .slot-change-inbox .slot-request-filter-panel,
+.app .advising-workspaces .extra-hours-panel .extra-hours-toolbar {
+  min-width: 0;
+  padding: 18px 22px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--paper) 60%, var(--surface));
+}
+.app .advising-workspaces :is(.directory-toolbar, .filterbar, .slot-request-filter-panel, .extra-hours-toolbar) :is(input, select, button) {
+  min-width: 0;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.app .advising-workspaces :is(.directory-toolbar, .filterbar, .slot-request-filter-panel, .extra-hours-toolbar) :is(input, select) { min-height: 42px; }
+.app .advising-workspaces .extra-hours-toolbar .slot-request-search { min-width: 0; width: 100%; }
+.app .advising-workspaces .extra-hours-toolbar .slot-request-search > svg { left: 14px; width: 18px; height: 18px; }
+.app .advising-workspaces .extra-hours-toolbar .slot-request-search input { padding-left: 46px; padding-right: 40px; }
+.app .advising-workspaces .slot-change-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 15px 24px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--teal) 5%, var(--surface));
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.app .advising-workspaces .slot-change-scope svg { flex: none; margin-top: 2px; color: var(--teal); }
+.app .advising-workspaces :is(.student-table-wrap, .extra-hours-card, .slot-request-card) {
+  min-width: 0;
+  border-radius: 9px;
+}
+.app .advising-workspaces .student-table-wrap { overflow-x: auto; }
+.app .advising-workspaces .slot-request-card { padding: 18px 20px; border-left: 3px solid var(--gold); background: var(--surface); }
+.app .advising-workspaces .slot-request-card h4 { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.app .advising-workspaces .slot-request-card p,
+.app .advising-workspaces .slot-request-card dd,
+.app .advising-workspaces .slot-request-card-bottom { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.app .advising-workspaces .slot-request-card-selectable { cursor: pointer; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.app .advising-workspaces .slot-request-card-selectable:hover { transform: translateY(-1px); border-color: var(--teal); box-shadow: 0 7px 18px rgba(21, 45, 40, .09); }
+.app .advising-workspaces :is(button, input, select):focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
+@media (max-width: 760px) {
+  .app .advising-workspaces .advising-request-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .app .advising-workspaces .advising-request-tabs .subtle-button { min-width: 0; padding-inline: 9px; }
+  .app .advising-workspaces :is(.extra-hours-panel, .submitted-graduation-plans, .slot-change-inbox) > .advisor-panel-head { align-items: flex-start; flex-direction: column; padding: 20px; }
+  .app .advising-workspaces .slot-change-inbox .slot-request-filter-panel,
+  .app .advising-workspaces .extra-hours-panel .extra-hours-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .app .advising-workspaces > :is(.directory-panel, .advisor-panel) { border-radius: 9px; }
+  .app .advising-workspaces :is(.directory-toolbar, .filterbar, .slot-request-filter-panel, .extra-hours-toolbar) { padding: 14px; }
+  .app .advising-workspaces .slot-change-inbox .slot-request-filter-panel,
+  .app .advising-workspaces .extra-hours-panel .extra-hours-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .app .advising-workspaces .extra-hours-panel .extra-hours-card-top { align-items: flex-start; flex-direction: column; }
+  .app .advising-workspaces .extra-hours-panel .extra-hours-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

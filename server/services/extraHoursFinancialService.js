@@ -177,7 +177,14 @@ export async function listFinancialRecords({ q, search, dateFrom, dateTo, method
   }
 
   const searchTerm = String(q ?? search ?? '').trim();
-  if (searchTerm) {
+  if (searchTerm.startsWith('#')) {
+    const requestId = searchTerm.slice(1).trim();
+    if (!/^[a-f\d]{1,24}$/i.test(requestId)) {
+      throw err(400, 'INVALID_REQUEST_ID_SEARCH', 'Enter a valid request ID after #.', 'Use the short ID shown in the Request ID column, such as #A1B2C3, or the full 24-character request ID.');
+    }
+    if (isId(requestId)) query.request = requestId;
+    else query.$expr = { $regexMatch: { input: { $toString: '$request' }, regex: `${requestId}$`, options: 'i' } };
+  } else if (searchTerm) {
     const rx = new RegExp(escapeRegex(searchTerm), 'i');
     const matchingStudents = await Student.find({
       type: 'Advising',
