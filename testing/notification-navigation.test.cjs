@@ -56,31 +56,65 @@ test('unknown, unauthorized and malformed legacy notices never become arbitrary 
   assert.deepEqual(await resolve('GRADUATION_PLAN_SUBMITTED', 'COORDINATOR', null), { section: 'Advising', tab: 'graduation-plans', recordId: null });
 });
 
-test('the shared bell and inbox action marks unread notices, still opens read notices, and leaves controls independent', async () => {
-  const { activateNotificationTarget } = await loadActions();
+test('opening a notice marks it read and selects its message without navigating', async () => {
+  const { openNotificationMessage } = await loadActions();
   const calls = [];
-  const unread = { type: 'EXIT_EXAM_APPROVED', relatedEntityId: id, readAt: null };
+  const unread = { _id: id, type: 'EXIT_EXAM_APPROVED', relatedEntityId: id, readAt: null };
   const actions = {
     markRead: async item => { calls.push('read'); return { ...item, readAt: '2026-11-27T10:00:00Z' }; },
-    navigate: async destination => { calls.push(destination.section); },
-    readMessage: () => calls.push('message'),
+    select: item => calls.push(['selected', item._id]),
   };
-  assert.equal(await activateNotificationTarget(unread, 'ADVISING_STUDENT', actions), true);
-  assert.deepEqual(calls, ['read', 'my-exit-exams']);
+  assert.equal(await openNotificationMessage(unread, actions), true);
+  assert.deepEqual(calls, ['read', ['selected', id]]);
   calls.length = 0;
-  assert.equal(await activateNotificationTarget({ ...unread, readAt: '2026-11-27T10:00:00Z' }, 'ADVISING_STUDENT', actions), true);
-  assert.deepEqual(calls, ['my-exit-exams']);
+  assert.equal(await openNotificationMessage({ ...unread, readAt: '2026-11-27T10:00:00Z' }, actions), true);
+  assert.deepEqual(calls, [['selected', id]]);
   calls.length = 0;
-  assert.equal(await activateNotificationTarget({ ...unread, type: 'GENERAL' }, 'ADVISING_STUDENT', actions), false);
-  assert.deepEqual(calls, ['read', 'message']);
-  calls.length = 0;
-  assert.equal(await activateNotificationTarget(unread, 'ADVISING_STUDENT', { ...actions, markRead: async () => false }), false);
-  assert.deepEqual(calls, []);
+  assert.equal(await openNotificationMessage(unread, { ...actions, markRead: async () => false }), false);
+  assert.deepEqual(calls, [['selected', id]], 'The reader should remain available when marking read fails');
   const component = fs.readFileSync(path.resolve(__dirname, '../client/src/notifications/NotificationsButton.jsx'), 'utf8');
-  assert.match(component, /notification-preview-copy notification-open[^>]*onClick=\{\(\) => activate\(item\)\}/);
-  assert.match(component, /className="notification-mail-row"[^>]*onClick=\{\(\) => activate\(item\)\}/);
+  assert.match(component, /notification-preview-copy notification-open[^>]*onClick=\{\(\) => openMessage\(item\)\}/);
+  assert.match(component, /className="notification-mail-row"[^>]*onClick=\{\(\) => openMessage\(item\)\}/);
   assert.match(component, /notification-read-action[^>]*onClick=\{\(\) => updateNotification/);
   assert.match(component, /notification-star-action/);
+  assert.match(component, /selectedNotification \? reader/);
+  assert.match(component, /onViewAll=\{\(\) => \{ setPreviewOpen\(false\); setOpen\(true\); \}\}/);
+  assert.match(component, /onClick=\{\(\) => navigateToContext\(selectedNotification\)\}/);
+  assert.match(component, /notificationActionLabel\(selectedNotification, role\)/);
+  assert.match(component, /isReadableNotification\(selected\) \? selected : null/);
+});
+
+test('only authorized, available notification destinations receive contextual action labels', async () => {
+  const { notificationActionLabel } = await loadActions();
+  assert.equal(notificationActionLabel({ type: 'EXTRA_HOURS_REFUNDED', relatedEntityId: id }, 'ADVISING_STUDENT'), 'View financial record');
+  assert.equal(notificationActionLabel({ type: 'EXIT_EXAM_REQUEST_SUBMITTED', relatedEntityId: id }, 'COORDINATOR'), 'View request');
+  assert.equal(notificationActionLabel({ type: 'ADVISOR_STUDENT_ASSIGNED', relatedEntityId: id }, 'ADVISOR'), 'View student');
+  assert.equal(notificationActionLabel({ type: 'ADVISOR_ASSIGNED', relatedEntityId: id }, 'ADVISOR'), 'View students');
+  assert.equal(notificationActionLabel({ type: 'EXIT_EXAM_REQUEST_SUBMITTED', relatedEntityId: id }, 'ADVISOR'), null);
+  assert.equal(notificationActionLabel({ type: 'UNKNOWN', relatedEntityId: id }, 'COORDINATOR'), null);
+  assert.equal(notificationActionLabel({ type: 'EXIT_EXAM_REQUEST_SUBMITTED', relatedEntityId: 'unavailable' }, 'COORDINATOR'), null);
+});
+
+test('contextual navigation happens only when invoked and failures leave the message available', async () => {
+  const { activateNotificationTarget } = await loadActions();
+  const calls = [];
+  const item = { _id: id, type: 'EXIT_EXAM_REQUEST_SUBMITTED', relatedEntityId: id, readAt: '2026-11-27T10:00:00Z' };
+  assert.equal(await activateNotificationTarget(item, 'COORDINATOR', { markRead: async () => assert.fail('Already-read notice should not be updated'), navigate: async destination => calls.push(destination.section) }), true);
+  assert.deepEqual(calls, ['exit-exam-record']);
+  await assert.rejects(() => activateNotificationTarget(item, 'COORDINATOR', { markRead: async () => item, navigate: async () => { throw new Error('Context unavailable'); } }), /Context unavailable/);
+  const component = fs.readFileSync(path.resolve(__dirname, '../client/src/notifications/NotificationsButton.jsx'), 'utf8');
+  assert.match(component, /catch \(failure\) \{\s*setActionError\(describeError\(failure\)\);\s*\} finally/);
+});
+
+test('frontend context URL matches the authenticated backend route and API mount', () => {
+  const app = fs.readFileSync(path.resolve(__dirname, '../client/src/App.jsx'), 'utf8');
+  const clientApi = fs.readFileSync(path.resolve(__dirname, '../client/src/api.js'), 'utf8');
+  const routes = fs.readFileSync(path.resolve(__dirname, '../server/routes/notificationRoutes.js'), 'utf8');
+  const server = fs.readFileSync(path.resolve(__dirname, '../server/server.js'), 'utf8');
+  assert.match(app, /request\(`\/notifications\/\$\{encodeURIComponent\(notification\._id\)\}\/context`\)/);
+  assert.match(clientApi, /VITE_API_URL \|\| 'http:\/\/localhost:4000\/api'/);
+  assert.match(routes, /router\.use\(requireAuth\)[\s\S]*router\.get\('\/:id\/context', getNotificationContext\)/);
+  assert.match(server, /app\.use\('\/api\/notifications', notificationRoutes\)/);
 });
 
 test('exit-exam table overrides inherited width and no-wrap rules without changing shared tables', () => {

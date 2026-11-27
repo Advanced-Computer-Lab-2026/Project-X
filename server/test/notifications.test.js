@@ -301,6 +301,7 @@ test('all notification HTTP routes reject unauthenticated access', async () => {
   try {
     const base = `http://127.0.0.1:${server.address().port}/api/notifications`;
     assert.equal((await fetch(base)).status, 401);
+    assert.equal((await fetch(`${base}/${notificationId}/context`)).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/read`, { method: 'PATCH' })).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/unread`, { method: 'PATCH' })).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/star`, { method: 'PATCH' })).status, 401);

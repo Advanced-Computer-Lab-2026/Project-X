@@ -67,8 +67,12 @@
 .notification-mail-list .notification-read-action { margin-right:12px; }
 .notification-reader { padding:24px; }
 .notification-reader header { display:flex;align-items:start;justify-content:space-between;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--line); }
+.notification-reader-heading { display:flex;align-items:start;justify-content:space-between;gap:16px;flex:1;min-width:0; }
 .workspace-page .notification-reader h2 { margin:0;font:600 22px/1.4 'DM Sans',sans-serif;overflow-wrap:anywhere; }
 .notification-reader time { color:var(--muted);font-size:12px;white-space:nowrap; }
+.notifications-preview .notification-reader { max-height:min(70vh,620px);overflow:auto; }
+.notifications-preview .notification-reader header { display:grid;justify-content:stretch; }
+.notifications-preview .notification-reader-heading { display:grid;gap:6px; }
 .notification-message-body { margin:24px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7; }
 .notification-reader-actions { display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px; }
 .notification-inbox-toolbar>.text-button { display:inline-flex;align-items:center;gap:8px; }
@@ -94,7 +98,7 @@
   .notification-read-action { opacity:1; }
   .notification-mail-list .notification-read-action { margin-right:8px; }
   .notification-reader { padding:18px; }
-  .notification-reader header { flex-direction:column;gap:8px; }
+  .notification-reader header,.notification-reader-heading { flex-direction:column;gap:8px; }
 }
 @media (max-height:650px) { .notification-preview-list li:nth-child(n+3) { display:none; } }
 @media (max-height:450px) { .notification-preview-list li:nth-child(n+2) { display:none; } }

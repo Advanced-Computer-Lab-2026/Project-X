@@ -43,13 +43,37 @@ export function notificationDestination(item, role) {
   return null;
 }
 
-// Shared by the bell and inbox. A failed read update keeps the notice in place
-// so a failed click never looks like a successful navigation.
+export function notificationActionLabel(item, role) {
+  const destination = notificationDestination(item, role);
+  if (!destination) return null;
+  if (item?.type === 'COURSE_OFFERING_REQUEST') return 'Create this course offering';
+  if (['WHOLE_SCHEDULE_SWAP_OPENED', 'WHOLE_SCHEDULE_SWAP_COMPLETED'].includes(item?.type)) return 'View swap requests';
+  if (['ADVISOR_STUDENT_ASSIGNED', 'ADVISING_SLOT_CHANGE_SUBMITTED', 'ADVISING_SLOT_CHANGE_WITHDRAWN'].includes(item?.type) && destination.studentId) return 'View student';
+  if (destination.section === 'financial-history') return 'View financial record';
+  if (destination.section === 'accepted-plans' || destination.tab === 'graduation-plans') return 'View graduation plan';
+  if (destination.section === 'Scheduling') return 'View schedule';
+  if (destination.section === 'Advising' && destination.tab === 'students') return destination.studentId ? 'View student' : 'View students';
+  if (destination.section === 'Pending work') return 'View pending work';
+  if (destination.section === 'course-offering') return 'Create this course offering';
+  return 'View request';
+}
+
+// Opening a notice marks it read but never navigates away from its message.
+export async function openNotificationMessage(item, { markRead, select }) {
+  const current = item?.readAt ? item : await markRead(item);
+  // Reading the body must remain possible if the read-status update fails.
+  // The caller surfaces that update failure and the reader keeps the unread item.
+  select(current || item);
+  if (!current) return false;
+  return true;
+}
+
+// Navigation is reserved for the explicit contextual action in the reader.
 export async function activateNotificationTarget(item, role, { markRead, navigate, readMessage }) {
   const current = item.readAt ? item : await markRead(item);
   if (!current) return false;
   const destination = notificationDestination(current, role);
-  if (!destination) { readMessage(current); return false; }
+  if (!destination) return false;
   await navigate(destination, current);
   return true;
 }
