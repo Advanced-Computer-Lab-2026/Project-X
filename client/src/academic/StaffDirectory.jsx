@@ -1,9 +1,22 @@
 import DataTable from '../components/ui/DataTable.jsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { request } from '../api.js';
+import './staff-directory.css';
 
 export default function StaffDirectory() {
   const [staff, setStaff] = useState([]), [loading, setLoading] = useState(true), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
+  const panelRef = useRef(null);
+  const [pageSize, setPageSize] = useState(10);
+  useLayoutEffect(() => {
+    const fitRows = () => {
+      const top = panelRef.current.getBoundingClientRect().top + window.scrollY;
+      // Reserve space for the column headings, pagination, and bottom gutter.
+      setPageSize(Math.max(10, Math.floor((window.innerHeight - top - 126) / 48)));
+    };
+    fitRows();
+    window.addEventListener('resize', fitRows);
+    return () => window.removeEventListener('resize', fitRows);
+  }, []);
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError('');
     request('/academic-meta/staff', { signal: controller.signal }).then((data) => { if (!controller.signal.aborted) setStaff(data); })
@@ -11,8 +24,8 @@ export default function StaffDirectory() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [attempt]);
-  return <section className="directory-section"><div className="section-heading"><div><h2>Staff directory<span className="title-period">.</span></h2><p>Staff accounts available in Academic Services.</p></div></div>
+  return <section className="directory-section academic-staff-directory"><div className="section-heading"><div><h2>Staff directory<span className="title-period">.</span></h2><p>Staff accounts available in Academic Services.</p></div></div>
     {error && <div className="api-error" role="alert"><span>{error}</span><button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>}
-    <div className="directory-panel"><div className="student-table-wrap"><DataTable className="student-table"><thead><tr><th>NAME</th><th>GUC EMAIL</th><th>ROLE</th><th>ACCOUNT STATUS</th></tr></thead><tbody>{staff.map((member) => <tr key={member._id}><td>{member.fullName}</td><td>{member.email}</td><td>{member.role.replaceAll('_', ' ')}</td><td>{member.accountStatus}</td></tr>)}</tbody></DataTable></div>{loading ? <div className="empty-state" role="status">Loading staff…</div> : !error && staff.length === 0 && <div className="empty-state">No staff accounts available.</div>}</div>
+    <div className="directory-panel" ref={panelRef}><div className="student-table-wrap"><DataTable className="student-table" pageSize={pageSize}><thead><tr><th scope="col">NAME</th><th scope="col">GUC EMAIL</th><th scope="col">ROLE</th><th scope="col">ACCOUNT STATUS</th></tr></thead><tbody>{staff.map((member) => <tr key={member._id}><td>{member.fullName}</td><td>{member.email}</td><td>{member.role.replaceAll('_', ' ')}</td><td>{member.accountStatus}</td></tr>)}</tbody></DataTable></div>{loading ? <div className="empty-state" role="status">Loading staff…</div> : !error && staff.length === 0 && <div className="empty-state">No staff accounts available.</div>}</div>
   </section>;
 }

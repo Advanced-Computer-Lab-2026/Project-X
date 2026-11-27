@@ -211,11 +211,11 @@ function RegistryApp({ user }) {
       </div>
     </aside>
 
-    {section !== 'Overview' && !selected && <nav className="workspace-breadcrumb" aria-label="Page navigation">
+    {section !== 'Overview' && !selected && <nav className={`workspace-breadcrumb${['Staff', 'Scheduling'].includes(section) ? ' staff-directory-navigation' : ''}`} aria-label="Page navigation">
       <button className="back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>
+      {!['Staff', 'Scheduling'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
     </nav>}
-    {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
+    {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
     </CampusBanner>}
 
