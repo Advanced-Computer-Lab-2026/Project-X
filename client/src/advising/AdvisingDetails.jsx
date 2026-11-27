@@ -838,7 +838,8 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
   if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
   if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
-  if (tab.id === 'weekly-schedule' && !self) return <StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/>;
+  // The calendar styles in schedule.css only apply inside .scheduling-workspace, which this tab did not have.
+  if (tab.id === 'weekly-schedule' && !self) return <div className="scheduling-workspace"><StudentWeeklySchedule key={student.studentId} studentId={student.studentId}/></div>;
   if (tab.id === 'overview') return <Overview student={student} termId={self ? '' : termId}/>;
   if (tab.id === 'history') return <AcademicHistory student={student}/>;
   if (tab.id === 'transcript') return <Transcript studentId={self ? 'me' : student._id}/>;
@@ -905,7 +906,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
       <div className="section-heading" style={{ marginTop: 14 }}>
         <div>
-          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
+          {!self && <div className="eyebrow">ADVISING DETAILS</div>}
           <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
           <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>

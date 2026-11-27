@@ -305,3 +305,69 @@ test('FR72: releaseCourseSlots on a course without slots changes nothing, and re
   const processed = setup({ status: 'Processed', assignedIds: [S.L1] });
   await assert.rejects(releaseCourseSlots(processed.schedule._id, 'CSEN501'), refused(409, /Processed/));
 });
+
+// ------------------------------------------------------------------ Lecture order: Lecture 1 comes before Lecture 2 in the week
+const LEC2 = { SUN: oid(40), THU: oid(41), SAT: oid(42) };
+const lecture2 = (id, day, group) => ({ _id: id, type: 'Lecture', meetingNumber: 2, group, day, period: 3, startTime: '13:45', endTime: '15:15', location: 'H9', capacity: 30, enrolledCount: 0 });
+const withLecture2Slots = (ctx) => {
+  ctx.offering.scheduleSlots.push(lecture2(LEC2.SUN, 'Sunday', '1'), lecture2(LEC2.THU, 'Thursday', '2'), lecture2(LEC2.SAT, 'Saturday', '3'));
+  return ctx;
+};
+const holding = (ctx, id) => {
+  const slot = ctx.offering.scheduleSlots.id(id);
+  ctx.course().slots.push({ slotId: slot._id, type: slot.type, meetingNumber: slot.meetingNumber, group: slot.group, day: slot.day, period: slot.period, startTime: slot.startTime, endTime: slot.endTime, location: slot.location });
+};
+
+test('Lecture order: Lecture 2 earlier in the week than Lecture 1 is refused in one line and nothing changes', async () => {
+  const ctx = withLecture2Slots(setup({ assignedIds: [S.L2] })); // Lecture 1 on Tuesday
+  await assert.rejects(assignSlots(ctx.schedule._id, 'CSEN501', [String(LEC2.SUN)]), refused(409, /^Lecture 2 must be after Lecture 1 in the week\.$/));
+  assert.equal(ctx.seats(LEC2.SUN), 0);
+  assert.equal(ctx.course().slots.length, 1);
+  assert.equal(ctx.scheduleSaves.length + ctx.offeringSaves.length, 0);
+});
+
+test('Lecture order: Lecture 2 later in the week than Lecture 1 is accepted', async () => {
+  const ctx = withLecture2Slots(setup({ assignedIds: [S.L2] }));
+  await assignSlots(ctx.schedule._id, 'CSEN501', [String(LEC2.THU)]);
+  assert.equal(ctx.course().slots.length, 2);
+  assert.equal(ctx.seats(LEC2.THU), 1);
+});
+
+test('Lecture order: assigning Lecture 1 after a Lecture 2 that comes earlier in the week is refused too', async () => {
+  const ctx = withLecture2Slots(setup());
+  holding(ctx, LEC2.SUN);
+  await assert.rejects(assignSlots(ctx.schedule._id, 'CSEN501', [String(S.L2)]), refused(409, /^Lecture 2 must be after Lecture 1 in the week\.$/));
+  assert.equal(ctx.seats(S.L2), 0);
+  assert.equal(ctx.offeringSaves.length, 0);
+});
+
+test('Lecture order: changing Lecture 2 to a slot earlier than Lecture 1 is refused and the old slot and seats stay', async () => {
+  const ctx = withLecture2Slots(setup({ assignedIds: [S.L1] })); // Lecture 1 on Sunday
+  holding(ctx, LEC2.THU);
+  ctx.offering.scheduleSlots.id(LEC2.THU).enrolledCount = 1;
+  await assert.rejects(changeSlot(ctx.schedule._id, 'CSEN501', String(LEC2.THU), String(LEC2.SAT)), refused(409, /^Lecture 2 must be after Lecture 1 in the week\.$/));
+  assert.equal(ctx.seats(LEC2.THU), 1);
+  assert.equal(ctx.seats(LEC2.SAT), 0);
+  assert.equal(String(ctx.course().slots.find((slot) => slot.meetingNumber === 2).slotId), String(LEC2.THU));
+  assert.equal(ctx.offeringSaves.length, 0);
+});
+
+test('Tutorial and lab order: Tutorial 2 before Tutorial 1 and Lab 2 before Lab 1 are refused, later ones are accepted', async () => {
+  const meeting2 = (id, type, day) => ({ _id: id, type, meetingNumber: 2, group: '1', day, period: 4, startTime: '15:45', endTime: '17:15', location: 'X1', capacity: 20, enrolledCount: 0 });
+  const TUT2_SUN = oid(50), TUT2_WED = oid(51), LAB2_SUN = oid(52), LAB2_FRI = oid(53);
+  const ctx = setup({ assignedIds: [S.T1, S.B1] }); // Tutorial 1 on Monday, Lab 1 on Thursday
+  ctx.offering.scheduleSlots.push(meeting2(TUT2_SUN, 'Tutorial', 'Sunday'), meeting2(TUT2_WED, 'Tutorial', 'Wednesday'),
+    meeting2(LAB2_SUN, 'Lab', 'Sunday'), meeting2(LAB2_FRI, 'Lab', 'Friday'));
+  await assert.rejects(assignSlots(ctx.schedule._id, 'CSEN501', [String(TUT2_SUN)]), refused(409, /^Tutorial 2 must be after Tutorial 1 in the week\.$/));
+  await assert.rejects(assignSlots(ctx.schedule._id, 'CSEN501', [String(LAB2_SUN)]), refused(409, /^Lab 2 must be after Lab 1 in the week\.$/));
+  assert.equal(ctx.course().slots.length, 2);
+  assert.equal(ctx.offeringSaves.length, 0);
+  await assignSlots(ctx.schedule._id, 'CSEN501', [String(TUT2_WED), String(LAB2_FRI)]);
+  assert.equal(ctx.course().slots.length, 4);
+});
+
+test('Order rule: Lectures, tutorials and labs are checked separately, so a Tutorial before a Lecture is fine', async () => {
+  const ctx = setup({ assignedIds: [S.L1] }); // Lecture 1 on Sunday
+  await assignSlots(ctx.schedule._id, 'CSEN501', [String(S.T1)]); // Tutorial 1 on Monday
+  assert.equal(ctx.course().slots.length, 2);
+});
