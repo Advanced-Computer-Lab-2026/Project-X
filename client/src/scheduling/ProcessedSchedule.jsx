@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { getAcademicTerms, request } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
@@ -8,6 +9,7 @@ import { StudentSlotChangeRequests } from '../advising/SlotChangeRequests.jsx';
 import { StudentAdvisingRequests } from '../advising/AdvisingRequests.jsx';
 import CalendarSyncCard from './CalendarSyncCard.jsx';
 import './schedule.css';
+import '../advising/academic-record-term.css';
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 // Open on the term that is running today; otherwise the next one to start; otherwise the most recent.
 // Term dates arrive as YYYY-MM-DD strings, which compare correctly as text.
@@ -118,9 +120,9 @@ export default function ProcessedSchedule() {
     return () => { current = false; controller.abort(); };
   }, [staff, termId, studentInput]);
   return <div className="portal-content scheduling-workspace">
-    <div className="section-heading print-hide"><div><div className="eyebrow">SCHEDULING</div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
-      <label>Academic term <select aria-label="Academic term" className="filter-select" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
-        <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
+    <div className="section-heading print-hide"><div><h2>{user.role === 'COORDINATOR' ? 'Standard schedules' : staff ? 'Student schedules' : 'My timetable'}</h2></div>
+      <label className="academic-record-term schedule-term-picker"><span className="academic-record-term-label">Academic term</span><span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={e => setTermId(e.target.value)} disabled={loading}>
+        <option value="">Choose term</option>{terms.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span></label></div>
     {user.role === 'NORMAL_STUDENT' && <div className="academic-tabs schedule-view-tabs print-hide" aria-label="Schedule views">
       <button className={`subtle-button${view === 'schedule' ? ' current' : ''}`} aria-pressed={view === 'schedule'} onClick={() => setView('schedule')}>My schedule</button>
       <button className={`subtle-button${view === 'destinations' ? ' current' : ''}`} aria-pressed={view === 'destinations'} onClick={() => setView('destinations')}>Swap destination groups</button>

@@ -77,6 +77,11 @@ export function createPasswordResetHandlers({ getConfig = getPasswordResetConfig
         requestedAt: time, expiresAt: new Date(time.getTime() + 10 * MINUTE),
         attempts: 0, consumedAt: null, delivered: false,
       } } }, { new: true }).select('_id');
+      // A missing challenge can also mean a resend cooldown or an inactive account.
+      // Report an invalid email only when the identity itself does not exist.
+      if (!account && !await Model.findOne({ email }).select('_id')) {
+        return fail(res, 400, 'Invalid email. Check the address and enter the email registered to your GUC account.');
+      }
       if (account) {
         try {
           await mailer.send({ email, otp, config });

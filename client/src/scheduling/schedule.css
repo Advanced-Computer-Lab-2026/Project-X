@@ -1,6 +1,14 @@
 /* FR49 — "My schedule" page. Everything here is scoped to .schedule-page so no other screen changes. */
 .scheduling-workspace .schedule-controls { display:flex;flex-wrap:wrap;gap:16px;align-items:end;padding:16px;margin:16px 0; }
 .scheduling-workspace label { display:flex;flex-direction:column;gap:7px;font-size:12px; }
+.scheduling-workspace label.schedule-term-picker { display:grid;grid-template-columns:auto minmax(0,1fr);gap:0;width:min(100%,340px);margin:0; }
+@media (max-width:700px) {
+  .scheduling-workspace > .section-heading { align-items:flex-start;flex-direction:column; }
+  .scheduling-workspace label.schedule-term-picker { width:min(100%,340px); }
+}
+@media (max-width:480px) {
+  .scheduling-workspace label.schedule-term-picker { grid-template-columns:minmax(0,1fr); }
+}
 .scheduling-workspace .filter-select { height:auto;min-height:38px; }
 .scheduling-workspace input:not([type=checkbox]),.scheduling-workspace select { background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px;max-width:100%; }
 .scheduling-workspace .schedule-editor,.scheduling-workspace .schedule-block { padding:18px;margin:18px 0; }
