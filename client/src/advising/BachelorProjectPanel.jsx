@@ -32,11 +32,11 @@ const creditCell = (course) => (Number(course.creditHours) > 0
 // colour; this panel only adds the faded look so a disabled Save is recognisable (scoped, no global CSS change).
 const DISABLED_STYLE = { opacity: 0.45 };
 
-export function SaveProjectButton({ state, busy, hasProject, onSave }) {
+export function SaveProjectButton({ state, busy, hasProject, alreadySaved = false, onSave }) {
   return (
     <button className="btn-primary" onClick={onSave} disabled={state.disabled} aria-disabled={state.disabled}
       style={state.disabled ? DISABLED_STYLE : undefined} title={state.reason || undefined}>
-      {busy ? <LoaderCircle size={13}/> : <Save size={13}/>} {hasProject ? 'Save Bachelor Project' : 'Add Bachelor Project'}
+      {busy ? <LoaderCircle size={13}/> : <Save size={13}/>} {alreadySaved ? 'Already saved' : hasProject ? 'Save Bachelor Project' : 'Add Bachelor Project'}
     </button>
   );
 }
@@ -46,6 +46,7 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
   const [loadError, setLoadError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const { view, saved, edited, error, notice } = state;
 
   useEffect(() => {
@@ -113,12 +114,15 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
   const runCheck = async () => {
     if (busy) return;
     setBusy(true);
+    setChecking(true);
+    dispatch({ type: 'checkStarted' });
     try {
       const result = await checkBachelorProject(studentId, termId, { season, additionalOfferingIds: chosen, graduatingWithinOneYear: Boolean(edited.graduatingWithinOneYear) });
       dispatch({ type: 'checked', result });
     } catch (failure) {
       dispatch({ type: 'checkFailed', error: failure });
     } finally {
+      setChecking(false);
       setBusy(false);
     }
   };
@@ -155,6 +159,7 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
     hasProjectTerm: Boolean(seasonInfo?.academicTerm), overLimit: overLimit.length > 0,
     probationWithCourses: Boolean(probation && chosen.length), busy, totals,
   });
+  const selectionAlreadySaved = Boolean(project && !unsaved && !project.requestMissing && !resubmit);
   const savedTotals = selectionTotals(project?.additionalCourses || []);
 
   return (
@@ -197,13 +202,6 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
 
           <div className="bachelor-project-section-head"><div><h4>Courses with the project</h4><p>Only courses this student can take in the project term are shown: remaining Core or permitted Humanities courses from the current semester or earlier, with prerequisites met and an open offering.</p></div><span className="bachelor-project-count" aria-label="Selected course limits">{totals.core}/{limits.core} Core · {totals.humanities}/{limits.humanities} Humanities · {totals.extraHours} extra hours</span></div>
           {overLimit.length > 0 && <p className="bachelor-project-warning" role="alert">Too many courses selected: {overLimit.join(', ')}.</p>}
-          {state.check && (state.check.ok ? (
-            <p className="bachelor-project-feedback" role="status">
-              Check passed for {state.check.result.academicTerm.name}. Nothing was saved. {state.check.result.financial.message} {state.check.result.financial.hint}
-            </p>
-          ) : (
-            <p className="api-error" role="alert"><b>Check failed: {state.check.error.message}</b><span>{state.check.error.hint}</span><span>Nothing was saved.</span></p>
-          ))}
           {totals.missingCreditHours.length > 0 && (
             <p className="bachelor-project-warning" role="alert">Credit hours are missing for {totals.missingCreditHours.join(', ')}. You can check this selection, but it cannot be saved until the catalogue hours are set.</p>
           )}
@@ -265,10 +263,25 @@ function BachelorProjectPanel({ studentId, termId, reloadKey, onChanged }) {
         <div className="modal-buttons" style={{ padding: '12px 15px 15px' }}>
           {project && <button className="danger-button" onClick={remove} disabled={disabled}><Trash2 size={13}/> Remove project</button>}
           <button className="subtle-button" onClick={() => dispatch({ type: 'reset' })} disabled={busy || !unsaved} style={(busy || !unsaved) ? DISABLED_STYLE : undefined}><RotateCcw size={13}/> Reset to saved</button>
-          <button className="subtle-button" onClick={runCheck} disabled={!canCheck} style={!canCheck ? DISABLED_STYLE : undefined} title="Runs every FR60 rule on the selection. Nothing is saved and no request is created."><ClipboardCheck size={13}/> Check selection</button>
-          <SaveProjectButton state={saveState} busy={busy} hasProject={Boolean(project)} onSave={save}/>
+          <button className="subtle-button" onClick={runCheck} disabled={!canCheck} style={!canCheck ? DISABLED_STYLE : undefined} title="Runs every FR60 rule on the selection. Nothing is saved and no request is created."><ClipboardCheck size={13}/> {checking ? 'Checking…' : 'Check selection'}</button>
+          <SaveProjectButton state={saveState} busy={busy} hasProject={Boolean(project)} alreadySaved={selectionAlreadySaved} onSave={save}/>
         </div>
       )}
+      {eligibility.eligible && checking && <p className="bachelor-project-check-feedback" role="status">Checking the project term, selected courses, and extra-hours rules…</p>}
+      {eligibility.eligible && !checking && state.check && (state.check.ok ? (
+        state.check.result.financial.validated ? (
+          <p className="bachelor-project-check-feedback valid" role="status">
+            <b>{selectionAlreadySaved ? 'Checked: this selection is already saved.' : `Selection is valid for ${state.check.result.academicTerm.name}.`}</b>
+            {selectionAlreadySaved
+              ? (!editable ? ' This draft is read-only, so it cannot be changed.' : requestLocked ? ' The approved extra-hours request locks the saved selection.' : chosen.length === 0 ? ' No additional courses are selected. Select an eligible course above to make a change; Save becomes available when the selection meets the rules.' : ' Change a course or the project term to make a new selection; Save becomes available when it meets the rules.')
+              : <> {state.check.result.financial.message} {state.check.result.financial.status === 'VALID' && ` ${state.check.result.financial.requestedHours} extra hours · EGP ${Number(state.check.result.financial.totalCost).toLocaleString('en-EG')}.`} Nothing was saved. You can now save this selection.</>}
+          </p>
+        ) : (
+          <p className="bachelor-project-check-feedback invalid" role="alert"><b>Selection cannot be saved yet.</b> {state.check.result.financial.message} {state.check.result.financial.hint} Nothing was saved.</p>
+        )
+      ) : (
+        <p className="bachelor-project-check-feedback invalid" role="alert"><b>Check failed.</b> {state.check.error.message} {state.check.error.hint} Nothing was saved.</p>
+      ))}
       {eligibility.eligible && saveState.disabled && !busy && (
         <p className="schedule-help" role="status" style={{ padding: '0 15px 12px' }}><span className="blocker-label">{saveState.reason}</span></p>
       )}
