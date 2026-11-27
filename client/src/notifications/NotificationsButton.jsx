@@ -219,7 +219,7 @@ function NotificationsFeed({ onClose, onOpenOfferingRequest, preview = false, on
   </WorkspacePage>;
 }
 
-export default function NotificationsButton({ onOpenOfferingRequest }) {
+export default function NotificationsButton({ onOpenOfferingRequest, navigationKey }) {
   const [open, setOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -229,6 +229,10 @@ export default function NotificationsButton({ onOpenOfferingRequest }) {
   const close = useCallback(() => setOpen(false), []);
   const closePreview = useCallback(() => setPreviewOpen(false), []);
   const refreshUnread = useCallback(() => setRefresh(value => value + 1), []);
+  useEffect(() => {
+    setOpen(false);
+    setPreviewOpen(false);
+  }, [navigationKey]);
   useEffect(() => {
     if (!previewOpen) return undefined;
     const closeOutside = event => { if (!anchor.current?.contains(event.target)) setPreviewOpen(false); };
