@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, History, LoaderCircle, Search, TriangleAlert } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, History, LoaderCircle, Search, TriangleAlert } from 'lucide-react';
 import { request } from '../api.js';
+import { exportScheduleHistoryCsv } from './api.js';
+import { runScheduleHistoryExport, triggerScheduleHistoryDownload } from './scheduleHistoryExport.js';
 import { dateLabel, timeLabel } from './format.js';
 import './scheduleHistory.css';
 
@@ -15,6 +17,9 @@ export default function ScheduleHistory({ studentId, onBack }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportLock = useRef(false);
   const [search, setSearch] = useState('');
   const [action, setAction] = useState('All');
   const [startDate, setStartDate] = useState('');
@@ -48,6 +53,20 @@ export default function ScheduleHistory({ studentId, onBack }) {
     setEndDate('');
   };
 
+  const downloadCsv = async () => {
+    await runScheduleHistoryExport({ lock: exportLock, setLoading: setExporting, setError: setExportError, perform: async () => {
+      await triggerScheduleHistoryDownload({
+        exportCsv: exportScheduleHistoryCsv,
+        studentId: selected ? studentId : undefined,
+        filters: {
+          search: search.trim(), action: action === 'All' ? '' : action,
+          startDate, endDate,
+        },
+        filename: selected ? 'student-schedule-activity-history.csv' : 'schedule-activity-history.csv',
+      });
+    } });
+  };
+
   const title = selected ? 'Schedule processing history' : 'Schedule activity history';
   return (
     <section className="directory-section" aria-labelledby="schedule-history-title">
@@ -58,8 +77,16 @@ export default function ScheduleHistory({ studentId, onBack }) {
           <h2 id="schedule-history-title">{title}<span className="title-period">.</span></h2>
           <p>{selected ? 'Recorded processing and reopening actions for this advising student.' : 'Recorded processing and reopening actions across advising students.'}</p>
         </div>
-        {data && <span className="member-count">{data.total} HISTORY ENTRIES</span>}
+        <div className="schedule-history-heading-actions">
+          {data && <span className="member-count">{data.total} HISTORY ENTRIES</span>}
+          <button className="subtle-button schedule-history-export" type="button" onClick={downloadCsv} disabled={exporting}>
+            {exporting ? <LoaderCircle size={14} className="schedule-history-export-spinner"/> : <Download size={14}/>}
+            {exporting ? 'Preparing CSV…' : 'Export CSV'}
+          </button>
+        </div>
       </div>
+
+      {exportError && <div className="schedule-history-export-error" role="alert">{exportError}</div>}
 
       <div className="directory-panel schedule-history-filter-panel">
         <div className="directory-toolbar schedule-history-toolbar">

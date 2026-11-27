@@ -69,6 +69,17 @@ export const reverseExtraHoursFinancialRecord = (settlementId, reason) => reques
 export const requestExtraHoursReversal = (requestId, reason) => request(settlePath(requestId, '/reversal-request'), { method: 'POST', body: { reason } });
 export const rejectExtraHoursReversalRequest = (settlementId, note) => request(`/extra-hours-financial-records/${encodeURIComponent(settlementId)}/reject-reversal`, { method: 'POST', body: { note } });
 
+// FR-126 exports the authoritative history matching the visible search and filters.
+export const exportScheduleHistoryCsv = ({ studentId, ...filters } = {}) => {
+  const query = new URLSearchParams();
+  Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== null && value !== '') query.set(key, value); });
+  const path = studentId === undefined
+    ? '/advising-schedule-history/export'
+    : `/advising-schedule-history/students/${encodeURIComponent(studentId)}/export`;
+  const suffix = query.size ? `?${query.toString()}` : '';
+  return apiRequest(`${path}${suffix}`, { responseType: 'blob' });
+};
+
 // Only the advising student can change their own preferences (FR57).
 export const updateMyPreferences = (preferences, signal) => request('/me/preferences', {
   method: 'PUT',

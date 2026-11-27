@@ -4,6 +4,10 @@ const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CAIRO_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
 });
+const CAIRO_EXPORT_DATE_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
 
 function parseCalendarDate(value) {
   if (typeof value !== 'string') return null;
@@ -107,4 +111,38 @@ export function matchesScheduleHistoryEntry(entry, studentId, filters) {
   return safePattern.test(studentId || '')
     || safePattern.test(entry.byName || entry.staffFullName || '')
     || safePattern.test(entry.byEmail || entry.staffEmail || '');
+}
+
+const EXPORT_COLUMNS = Object.freeze([
+  'Student ID', 'Action', 'Schedule Version', 'Staff Full Name',
+  'Staff GUC Email', 'Staff Role', 'Date and Time', 'Reopening Reason',
+]);
+
+function protectSpreadsheetFormula(value) {
+  const text = value == null ? '' : String(value);
+  return /^[\s\u0000-\u001f]*[=+\-@]/.test(text) ? `'${text}` : text;
+}
+
+function csvCell(value) {
+  return `"${protectSpreadsheetFormula(value).replace(/"/g, '""')}"`;
+}
+
+export function scheduleHistoryCsvRow(entry) {
+  const date = entry.at && Number.isFinite(new Date(entry.at).getTime())
+    ? CAIRO_EXPORT_DATE_FORMATTER.format(new Date(entry.at))
+    : '';
+  return [
+    entry.studentId,
+    entry.action,
+    entry.scheduleVersion == null ? 'Not recorded' : entry.scheduleVersion,
+    entry.staffFullName,
+    entry.staffEmail,
+    entry.staffRole,
+    date,
+    entry.action === 'Reopened' ? entry.reason : '',
+  ].map(csvCell).join(',');
+}
+
+export function scheduleHistoryCsvHeader() {
+  return EXPORT_COLUMNS.map(csvCell).join(',');
 }

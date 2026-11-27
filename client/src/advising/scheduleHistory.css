@@ -1,4 +1,10 @@
 .schedule-history-filter-panel { margin:16px 0; }
+.schedule-history-heading-actions { display:flex; align-items:center; gap:10px; }
+.schedule-history-export { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:32px; white-space:nowrap; }
+.schedule-history-export:disabled { opacity:.65; cursor:wait; }
+.schedule-history-export-spinner { animation:schedule-history-export-spin 1s linear infinite; }
+.schedule-history-export-error { margin:12px 0; padding:10px 12px; border-left:3px solid var(--danger,#b34f45); background:var(--surface); color:var(--ink); font-size:12px; }
+@keyframes schedule-history-export-spin { to { transform:rotate(360deg); } }
 .schedule-history-toolbar { align-items:flex-end; flex-wrap:wrap; }
 .schedule-history-search { min-width:min(100%, 280px); }
 .schedule-history-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px; }
