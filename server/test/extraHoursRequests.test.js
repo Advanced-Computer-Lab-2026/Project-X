@@ -477,6 +477,7 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
     },
     setup: () => {
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
+      mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (_filter, update) => { Object.assign(mockReq, update.$set); return mockReq; });
       mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
@@ -507,6 +508,7 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
     },
     setup: () => {
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
+      mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (_filter, update) => { Object.assign(mockReq, update.$set); return mockReq; });
       mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(CourseRecord, 'find', () => query([]));
       mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
@@ -585,4 +587,84 @@ test('Req 88: Advising Student views Coordinator-approved extra-hours request wi
   assert.equal(reqDoc.itemizedCost[1].isRepeated, false);
   assert.equal(reqDoc.itemizedCost[1].pricePerHour, 800);
   assert.equal(reqDoc.itemizedCost[1].subtotal, 800);
+});
+
+test('FR96 HTTP permits only Advisors, validates identifiers and hides other Advisors’ requests', async () => {
+  for (const role of ['COORDINATOR', 'ADMINISTRATOR', 'ADVISING_STUDENT']) {
+    const res = await withApi({ _id: role === 'ADVISING_STUDENT' ? STUDENT_1 : COORDINATOR, role }, `/extra-hours-requests/${REQUEST_1}/withdraw`, { method: 'POST', body: {} });
+    assert.equal(res.status, 403);
+  }
+  const advisor = { _id: ADVISOR_1, role: 'ADVISOR' };
+  const invalid = await withApi(advisor, '/extra-hours-requests/bad/withdraw', { method: 'POST', body: {} });
+  assert.equal(invalid.status, 400);
+  const missing = await withApi(advisor, `/extra-hours-requests/${REQUEST_1}/withdraw`, { method: 'POST', body: {}, setup: () => {
+    mock.method(mongoose, 'startSession', async () => ({ withTransaction: work => work(), endSession: async () => {} }));
+    mock.method(ExtraHoursRequest, 'findOne', filter => { assert.equal(filter.advisor, ADVISOR_1); return query(null); });
+  } });
+  assert.equal(missing.status, 404);
+});
+
+test('FR96 HTTP withdraws atomically, allows identical retries, and returns safe storage errors', async () => {
+  const row = { _id: REQUEST_1, student: STUDENT_1, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', settlementOption: 'None', statusHistory: [] };
+  let failure = false, writes = 0;
+  const setup = () => {
+    mock.method(mongoose, 'startSession', async () => ({ withTransaction: work => work(), endSession: async () => {} }));
+    mock.method(ExtraHoursRequest, 'findOne', () => { if (failure) throw Error('PRIVATE_STORAGE_DETAILS'); return query(structuredClone(row)); });
+    mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (filter, update, options) => {
+      assert.equal(filter.withdrawnAt, null); assert.equal(filter.coordinatorDecision, 'Pending'); assert.ok(options.session);
+      writes++; Object.assign(row, update.$set); row.statusHistory.push(update.$push.statusHistory); return row;
+    });
+    mock.method(ExtraHoursRequest, 'exists', () => query(null));
+    mock.method(Student, 'updateOne', async filter => { assert.equal(filter.pendingRequestType, 'Extra Hours'); return { modifiedCount: 1 }; });
+  };
+  const advisor = { _id: ADVISOR_1, role: 'ADVISOR' }, path = `/extra-hours-requests/${REQUEST_1}/withdraw`;
+  const first = await withApi(advisor, path, { method: 'POST', body: { advisorId: ADVISOR_2, coordinatorDecision: 'Approved' }, setup });
+  assert.equal(first.status, 200); assert.equal(first.body.data.displayStatus, 'Withdrawn'); assert.equal(first.body.data.canWithdraw, false);
+  assert.equal(row.withdrawnBy, ADVISOR_1); assert.equal(row.coordinatorDecision, 'Pending');
+  const retry = await withApi(advisor, path, { method: 'POST', body: {}, setup });
+  assert.equal(retry.status, 200); assert.equal(writes, 1); assert.equal(row.statusHistory.length, 1);
+  failure = true;
+  const failed = await withApi(advisor, path, { method: 'POST', body: {}, setup });
+  assert.equal(failed.status, 500); assert.ok(failed.body.error.hint); assert.ok(!JSON.stringify(failed.body).includes('PRIVATE_STORAGE_DETAILS'));
+});
+
+test('FR96 Coordinator decision cannot overwrite a withdrawal that wins during review', async () => {
+  let studentWrites = 0;
+  const row = { _id: REQUEST_1, student: STUDENT_1, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', courses: [{ courseCode: 'A', creditHours: 3 }] };
+  const result = await withApi({ _id: COORDINATOR, role: 'COORDINATOR' }, `/extra-hours-requests/${REQUEST_1}/decision`, { method: 'POST', body: { decision: 'Approved' }, setup: () => {
+    mock.method(ExtraHoursRequest, 'findById', () => query(structuredClone(row)));
+    mock.method(Student, 'findById', () => query(student1Doc)); mock.method(CourseRecord, 'find', () => query([]));
+    mock.method(ExtraHoursRequest, 'findOneAndUpdate', async filter => {
+      row.withdrawnAt = new Date(); assert.equal(filter.withdrawnAt, null); assert.equal(filter.coordinatorDecision, 'Pending'); return null;
+    });
+    mock.method(Student, 'findByIdAndUpdate', async () => { studentWrites++; });
+  } });
+  assert.equal(result.status, 409); assert.equal(result.body.error.code, 'REQUEST_CHANGED'); assert.equal(row.coordinatorDecision, 'Pending'); assert.equal(studentWrites, 0);
+});
+
+test('FR96 list exposes withdrawal to its owner and filters Withdrawn separately from Pending', async () => {
+  const advisor = { _id: ADVISOR_1, role: 'ADVISOR' };
+  const row = { _id: REQUEST_1, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled' };
+  const pending = await withApi(advisor, '/extra-hours-requests?decision=Pending', { setup: () => {
+    mock.method(ExtraHoursRequest, 'find', filter => { assert.equal(filter.withdrawnAt, null); return query([row]); });
+  } });
+  assert.equal(pending.body.data.requests[0].canWithdraw, true);
+  row.withdrawnAt = new Date();
+  const withdrawn = await withApi(advisor, '/extra-hours-requests?decision=Withdrawn', { setup: () => {
+    mock.method(ExtraHoursRequest, 'find', filter => { assert.deepEqual(filter.withdrawnAt, { $ne: null }); assert.equal(filter.advisor, ADVISOR_1); return query([row]); });
+  } });
+  assert.equal(withdrawn.body.data.requests[0].displayStatus, 'Withdrawn'); assert.equal(withdrawn.body.data.requests[0].canWithdraw, false);
+});
+
+test('FR96 withdrawn requests do not block creating a new extra-hours request for the same term', async () => {
+  const result = await withApi({ _id: ADVISOR_1, role: 'ADVISOR' }, '/extra-hours-requests', { method: 'POST', body: {
+    studentId: STUDENT_1, academicTermId: TERM, courses: [{ courseCode: 'A', creditHours: 3 }],
+  }, setup: () => {
+    mock.method(Student, 'findById', () => query(student1Doc)); mock.method(AcademicTerm, 'findById', () => query(termDoc));
+    mock.method(ExtraHoursRequest, 'findOne', filter => { assert.equal(filter.withdrawnAt, null); return query(null); });
+    mock.method(CourseRecord, 'find', () => query([]));
+    mock.method(ExtraHoursRequest, 'create', async value => ({ ...value, _id: REQUEST_1 }));
+    mock.method(Student, 'findByIdAndUpdate', async () => ({})); mock.method(ExtraHoursRequest, 'findById', () => query({ _id: REQUEST_1 }));
+  } });
+  assert.equal(result.status, 201);
 });

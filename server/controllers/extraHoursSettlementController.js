@@ -5,11 +5,16 @@ import { WalletLedgerError } from '../services/walletLedger.js';
 import { SettlementError } from '../services/extraHoursErrors.js';
 import { PaymentGatewayError, getPaymentGateway } from '../services/paymentGateway.js';
 import { InstallmentValidationError } from '../services/installmentDates.js';
+import { exportFinancialRecords } from '../services/extraHoursFinancialExport.js';
 import {
   recordSettlementChoice, getSettlementSummary, payWithWallet, startGatewayPayment, retryGatewayPayment,
   getGatewayResult, cancelGatewayAttempt, handleGatewayNotification, confirmDeferral, getReceipt,
   getOwnHistory, getStaffHistory, assertAttemptId, assertRequestId,
 } from '../services/extraHoursSettlement.js';
+import {
+  listFinancialRecords, getFinancialRecordById, reverseFinancialRecord,
+  requestFinancialReversal, rejectFinancialReversalRequest, assertSettlementId,
+} from '../services/extraHoursFinancialService.js';
 
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
 const ok = (res, data, status = 200) => res.status(status).json({ success: true, data });
@@ -148,3 +153,53 @@ export const paymobCallback = async (req, res) => {
   }
   return res.status(200).json({ success: true, data: { received: true } });
 };
+
+// Reqs 98-100 - GET /extra-hours-financial-records (Coordinator / Administrator)
+export const getFinancialRecords = handle(async (req, res) => {
+  const { q, search, dateFrom, dateTo, method, settlementOption, status } = req.query || {};
+  ok(res, await listFinancialRecords({ q, search, dateFrom, dateTo, method, settlementOption, status }));
+});
+
+// FR127: export every matching record, independently of client table pagination.
+export const getFinancialRecordsExport = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const csv = await exportFinancialRecords(req.query);
+    res.attachment(`extra-hours-financial-records-${new Date().toISOString().slice(0, 10)}.csv`);
+    return res.type('text/csv; charset=utf-8').send(csv);
+  } catch (error) {
+    if (error instanceof SettlementError) return fail(res, error.status, error.code, error.message, error.hint);
+    return fail(res, 500, 'FINANCIAL_EXPORT_FAILED', 'The financial records could not be exported.', 'Reload the records and retry. If this continues, ask the Administrator to check the connection.');
+  }
+};
+
+// Req 101 - GET /extra-hours-financial-records/:settlementId (Coordinator / Administrator)
+export const getFinancialRecordDetails = handle(async (req, res) => {
+  assertSettlementId(req.params.settlementId);
+  ok(res, await getFinancialRecordById(req.params.settlementId));
+});
+
+// Req 102 - POST /extra-hours-financial-records/:settlementId/reverse (Coordinator / Administrator)
+export const postReverseFinancialRecord = handle(async (req, res) => {
+  assertSettlementId(req.params.settlementId);
+  const reason = isPlainObject(req.body) ? req.body.reason : '';
+  const actor = { id: req.user?.id || req.auth?.id, role: req.user?.role || req.auth?.role || 'COORDINATOR' };
+  ok(res, await reverseFinancialRecord(req.params.settlementId, { actor, reason }));
+});
+
+// Student financial-reversal request (pre-requisite for FR-120)
+// POST /me/extra-hours-requests/:requestId/reversal-request
+export const postRequestFinancialReversal = handle(async (req, res) => {
+  assertRequestId(req.params.requestId);
+  const reason = isPlainObject(req.body) ? req.body.reason : '';
+  ok(res, await requestFinancialReversal(req.auth.id, req.params.requestId, { reason }), 201);
+});
+
+// Coordinator / Administrator rejects a pending financial-reversal request
+// POST /extra-hours-financial-records/:settlementId/reject-reversal
+export const postRejectFinancialReversal = handle(async (req, res) => {
+  assertSettlementId(req.params.settlementId);
+  const note = isPlainObject(req.body) ? req.body.note : '';
+  const actor = { id: req.user?.id || req.auth?.id, role: req.user?.role || req.auth?.role || 'COORDINATOR' };
+  ok(res, await rejectFinancialReversalRequest(req.params.settlementId, { actor, note }));
+});

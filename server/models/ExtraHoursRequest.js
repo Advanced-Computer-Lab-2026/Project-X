@@ -122,6 +122,8 @@ const extraHoursRequestSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    withdrawnAt: { type: Date, default: null },
+    withdrawnBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     settlementOption: {
       type: String,
       enum: ['None', 'Next Installment', 'Immediate Payment', 'Wallet'],
