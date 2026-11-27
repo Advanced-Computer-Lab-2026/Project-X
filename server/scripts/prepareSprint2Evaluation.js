@@ -18,12 +18,11 @@ import AdvisingRequest from '../models/AdvisingRequest.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import ExtraHoursSettlement from '../models/ExtraHoursSettlement.js';
 import { CourseOfferingRequest } from '../models/CourseOfferingRequest.js';
-import { normalizeCode, bachelorEligibility, calculateAllowance } from '../services/advisingAllowance.js';
+import { normalizeCode, bachelorEligibility, calculateAllowance, latestAttemptsByCode } from '../services/advisingAllowance.js';
 import { graduationAcademicHistory } from '../services/graduationAcademicHistory.js';
 import { checkGraduationFeasibility } from '../services/graduationFeasibility.js';
 import { checkGraduationPlan } from '../services/graduationPlanRules.js';
 import { checkExitExamPlacement } from '../services/exitExamEligibility.js';
-import { loadAdvisingContext } from '../services/advisingEligibility.js';
 import { validateScheduleDetailed } from '../services/advisingValidation.js';
 import { selectCourseSlots, assertCompleteCourses, resolveCreditHours } from '../services/schedulingRules.js';
 import { calculateExtraHoursCostAndEligibility } from '../controllers/extraHoursController.js';
@@ -45,7 +44,6 @@ const coordinator = c.users.find(u => u.role === 'COORDINATOR' && u.accountStatu
 const noura = c.users.find(u => u.email === 'noura.hassan@guc.edu.eg');
 const allowances = c.academicterms.map(t => ({ termId: t._id, verified: true, extraHours: 0 }));
 const inserts = [], updates = [], checks = [], walletPostings = [];
-const original = new Map();
 const clone = value => structuredClone(value);
 function update(Model, before, fields, key) {
   const inserted = inserts.find(i => i.Model === Model && equalId(i.doc._id, before._id));
@@ -95,6 +93,7 @@ for (const [name, blocked, target, assignments, pending] of [
   ['Ziad Fathy', ['DMET603','DMET703','DMET902','DMET1001','DMET1003'], 'DMET902', [['DMET603','Spring'],['DMET703','Summer'],['DMET1001','Summer'],['DMET1003','Summer']], false],
 ]) {
   const s = student(name);
+  update(Student, s, { semester: 10 }, `final-year-exit-fixture:${s.studentId}`);
   completeExcept(s, blocked);
   addRecord(s, target, 'failed');
   const plan = add(GraduationPlan, { student: s._id, createdBy: s.advisor, status: 'Draft', academicYear: '2026-2027',
@@ -248,15 +247,20 @@ add(ExtraHoursSettlement, { request: payment._id, student: nour._id, academicTer
 update(ExtraHoursRequest, payment, { settlementStatus: 'Failed', settlementOption: 'Immediate Payment',
   statusHistory: [...(payment.statusHistory || []), { status: 'Payment Failed', at: stamp, actorId: nour._id, actorRole: 'ADVISING_STUDENT', note: `${prefix}: simulated failed gateway attempt; safe to retry or use wallet.` }],
 }, 'failed-request-status');
-walletPostings.push({ student: nour._id, direction: 'CREDIT', amount: 10000, sourceType: 'EVALUATION_SEED',
+walletPostings.push({ studentId: nour._id, direction: 'CREDIT', amount: 10000, sourceType: 'EVALUATION_SEED',
   sourceReference: 'Sprint 2 evaluation fixture; not a real payment', sourceEventId: 'EVAL27:wallet:nour', occurredAt: stamp });
+for (const [method, status] of [['NEXT_INSTALLMENT','PENDING'],['WALLET','REJECTED']]) {
+  const settlement = c.extrahourssettlements.find(r => equalId(r.student, student('Salma Fouad')._id) && r.method === method && ['OUTSTANDING','SUCCEEDED'].includes(r.status));
+  must(settlement && (!settlement.reversalRequest || settlement.reversalRequest.status === 'NONE'), 'Reversal fixture changed');
+  update(ExtraHoursSettlement, settlement, { reversalRequest: { status, requestedBy: settlement.student, requestedAt: stamp,
+    reason: `${prefix}: ${status === 'PENDING' ? 'pending decision demonstration' : 'historical rejected reversal'}.`,
+    ...(status === 'REJECTED' ? { decidedBy: coordinator._id, decidedAt: stamp, decisionNote: 'Evaluation fixture: charge remains active after rejection.' } : {}),
+  } }, `financial-reversal:${status}`);
+}
 
 // Offering-request fulfillment is demonstrated against the previous term; current
 // schedules remain intact. No actual notification/email is sent by this script.
-const missing = c.courses.filter(cr => !c.courseofferings.some(o => equalId(o.course, cr._id) && equalId(o.academicTerm, winter._id)));
-for (const cr of missing.slice(0, 2)) add(CourseOfferingRequest, { course: cr._id, academicTerm: winter._id,
-  student: student('Tarek Emad')._id, requestedBy: student('Tarek Emad').advisor, status: 'Pending' }, `offering-request:${cr.code}`);
-const existingOffering = c.courseofferings.find(o => equalId(o.academicTerm, spring._id));
+const existingOffering = c.courseofferings.find(o => equalId(o.academicTerm, spring._id) && equalId(o.course, course('CSEN601')._id));
 add(CourseOfferingRequest, { course: existingOffering.course, academicTerm: spring._id, student: ahmed._id,
   requestedBy: ahmed.advisor, offering: existingOffering._id, status: 'Fulfilled', fulfilledAt: stamp }, 'offering-fulfilled', 4);
 
@@ -271,6 +275,16 @@ for (const [offeringId, delta] of seatDeltas) {
   });
   if (delta.course || [...delta.slots.values()].some(v => v)) update(CourseOffering, off, { enrolledCount: next, scheduleSlots: slots }, 'seat-accounting');
 }
+for (const t of [winter,spring,summer]) {
+  const schedule = [...inserts.filter(i => i.Model === StudentSchedule).map(i => i.doc), ...updates.filter(u => u.Model === StudentSchedule).map(u => ({ ...u.before, ...u.fields }))]
+    .find(s => equalId(s.student, ahmed._id) && equalId(s.academicTerm, t._id));
+  const records = recordsFor(ahmed), offerings = c.courseofferings.filter(o => equalId(o.academicTerm, t._id));
+  const issues = await validateScheduleDetailed(schedule, { student: ahmed, term: t, termId: t._id, records, catalogue: c.courses,
+    courseByCode: new Map(c.courses.map(cr => [normalizeCode(cr.code), cr])), offeringsById: new Map(offerings.map(o => [String(o._id), o])),
+    offeringByCourseId: new Map(offerings.map(o => [String(o.course), o])), passed: new Set(records.filter(r => r.status === 'passed').map(r => normalizeCode(r.courseCode))),
+    latestAttempts: latestAttemptsByCode(records), allowedHours: calculateAllowance(ahmed).allowedHours, approvedExtraHours: 0 });
+  must(issues.length === 0, `Schedule preflight failed for ${t.name}: ${issues.map(i => i.message).join('; ')}`);
+}
 // Validate all newly created records before asking MongoDB to change anything.
 for (const item of inserts) await new item.Model(item.doc).validate();
 for (const item of updates) if (item.Model !== Student) await new item.Model({ ...item.before, ...item.fields }).validate();
@@ -282,19 +296,33 @@ console.log(JSON.stringify({ mode: process.argv.includes('--apply') ? 'apply' : 
 
 if (process.argv.includes('--apply')) {
   try {
-    await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 15000, autoIndex: false, autoCreate: false });
+    await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 15000, socketTimeoutMS: 15000, connectTimeoutMS: 10000, autoIndex: false, autoCreate: false });
     must(mongoose.connection.name === 'projectx_m2test_koks' && mongoose.connection.name === audit.database, 'Unexpected database; no changes allowed');
     must(!await GraduationPlan.exists({ _id: id('exit-plan:64-06741') }), 'This preparation has already been applied. Do not replay evaluation actions.');
+    const swapIndexes = await ScheduleSwapRequest.collection.indexes();
+    const obsolete = swapIndexes.find(i => i.name === 'student_1_academicTerm_1');
+    if (obsolete) {
+      must(process.argv.includes('--fix-legacy-swap-index'), 'Obsolete swap index detected; inspect it and explicitly use --fix-legacy-swap-index.');
+      must(obsolete.unique && obsolete.key.student === 1 && obsolete.key.academicTerm === 1 && obsolete.partialFilterExpression?.status === 'Open', 'Unexpected legacy index definition');
+      must(swapIndexes.some(i => i.unique && i.key.requester === 1 && i.partialFilterExpression?.status === 'Open'), 'Current one-open-request-per-student index must exist before removing the obsolete one');
+      report.removedObsoleteIndex = obsolete;
+    }
     const backup = { database: audit.database, at: new Date(), originals: updates.map(u => ({ collection: u.Model.collection.name, document: u.before })),
-      newRecords: inserts.map(i => ({ collection: i.Model.collection.name, id: i.doc._id })) };
+      newRecords: inserts.map(i => ({ collection: i.Model.collection.name, id: i.doc._id })), swapIndexes };
     await writeFile(new URL('evaluation-preparation-backup.json', base), JSON.stringify(backup, null, 2));
+    if (obsolete) await ScheduleSwapRequest.collection.dropIndex(obsolete.name);
     await mongoose.connection.transaction(async session => {
       for (const item of updates) {
         const result = await item.Model.updateOne({ _id: item.before._id, ...(item.before.updatedAt ? { updatedAt: item.before.updatedAt } : {}) },
           { $set: item.fields }, { session, runValidators: true });
         must(result.matchedCount === 1, `${item.key}: data changed after audit; transaction rolled back`);
       }
-      for (const item of inserts) await item.Model.create([item.doc], { session });
+      const batches = new Map();
+      for (const item of inserts) {
+        if (!batches.has(item.Model)) batches.set(item.Model, []);
+        batches.get(item.Model).push(item.doc);
+      }
+      for (const [Model, docs] of batches) await Model.insertMany(docs, { session, ordered: true });
       for (const posting of walletPostings) await postWalletTransaction(posting, { session });
     });
     // Recheck the saved schedules with the full live validation service.
@@ -309,5 +337,9 @@ if (process.argv.includes('--apply')) {
     report.applied = true;
     await writeFile(new URL('evaluation-preparation-result.json', base), JSON.stringify(report, null, 2));
     console.log('Committed evaluation preparation; saved schedules passed application validation. No emails or gateway charges were sent.');
+  } catch (error) {
+    console.error(JSON.stringify({ error: error.name, code: error.code || null,
+      message: error.name === 'Error' ? error.message : 'Database preparation was not confirmed. Check the connection and inspect evaluation-preparation-result.json before retrying.' }));
+    process.exitCode = 1;
   } finally { await mongoose.disconnect(); }
 }
