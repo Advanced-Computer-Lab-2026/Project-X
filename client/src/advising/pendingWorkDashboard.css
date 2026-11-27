@@ -13,13 +13,26 @@
 .pending-work-table th { white-space:nowrap; }
 .pending-work-table td { vertical-align:top; }
 .pending-work-table td small { display:block; }
+.pending-work-section .student-table.term-pending-work-table { min-width:1320px; table-layout:fixed; }
+.pending-work-section .student-table.term-pending-work-table th { white-space:normal; overflow-wrap:break-word; line-height:1.4; }
+.pending-work-section .student-table.term-pending-work-table td { height:auto; white-space:normal; overflow-wrap:anywhere; }
+.pending-work-section .student-table.term-pending-work-table td :is(b,small,span,li) { white-space:normal; overflow-wrap:anywhere; }
+.pending-work-section .student-table.term-pending-work-table .blocker-label { line-height:1.5; }
+.term-pending-work-table th:nth-child(1) { width:18%; }
+.term-pending-work-table th:nth-child(2) { width:11%; }
+.term-pending-work-table th:nth-child(3) { width:14%; }
+.term-pending-work-table th:nth-child(4) { width:22%; }
+.term-pending-work-table th:nth-child(5) { width:20%; }
+.term-pending-work-table th:nth-child(6) { width:9%; }
+.term-pending-work-table th:nth-child(7) { width:6%; }
 .pending-work-legacy { margin-top:9px; padding:8px; border-left:2px solid var(--gold); background:var(--surface); color:var(--muted); font-size:10px; }
 .pending-work-legacy > b { display:block; margin-bottom:5px; color:var(--ink); }
 .formal-pending-work-section { margin-top:26px; }
 .formal-pending-work-table { min-width:980px; }
 .formal-record-open { margin-right:5px; }
 .pending-work-request-list { display:grid; gap:7px; margin:0; padding-left:16px; }
-.pending-work-request-list li { padding-left:2px; }
+.pending-work-request-list { grid-template-columns:minmax(0,1fr); }
+.pending-work-request-list li { min-width:0; padding-left:2px; }
 .pending-work-request-list small { color:var(--muted); }
 .pending-work-footer { margin-top:0; }
 @media (max-width:760px) {

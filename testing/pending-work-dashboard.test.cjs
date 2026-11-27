@@ -22,6 +22,39 @@ async function loadDashboard() {
   return module.exports;
 }
 
+test('FR-122 first render with a selected term waits for data instead of reading null pagination', async () => {
+  const { default: PendingWorkDashboard } = await loadDashboard();
+  const selectedTerm = renderToStaticMarkup(React.createElement(PendingWorkDashboard, {
+    terms: [{ id: 'term-1', name: 'Winter 2026' }], termId: 'term-1', onTermChange() {}, onOpenStudent() {},
+  }));
+  assert.match(selectedTerm, /Loading pending work/);
+  assert.doesNotMatch(selectedTerm, /Showing page/);
+  const noTerm = renderToStaticMarkup(React.createElement(PendingWorkDashboard, {
+    terms: [{ id: 'term-1', name: 'Winter 2026' }], termId: '', onTermChange() {}, onOpenStudent() {},
+  }));
+  assert.match(noTerm, /Choose an academic term/);
+});
+
+test('FR-122 rejects incomplete pages and discards pages for an older term, group, or page number', async () => {
+  const { requirePage, currentTermPage, FormalAcademicYearSection, LegacyReconciliationSection } = await loadDashboard();
+  assert.throws(() => requirePage(null, 'total'), /response was incomplete/);
+  assert.throws(() => requirePage({ total: 1, groups: [] }, 'total'), /response was incomplete/);
+  assert.throws(() => requirePage({ page: 1, total: 1, groups: null }, 'total'), /response was incomplete/);
+  const valid = { academicTerm: { id: 'term-1' }, groupBy: 'advisor', page: 2, total: 0, groups: [] };
+  assert.equal(requirePage(valid, 'total'), valid);
+  assert.equal(requirePage(valid, 'total', { termId: 'term-1', groupBy: 'advisor', page: 2 }), valid);
+  assert.throws(() => requirePage(valid, 'total', { termId: 'term-2', groupBy: 'advisor', page: 2 }), /response was incomplete/);
+  assert.equal(currentTermPage(valid, 'term-1', 'advisor', 2), valid);
+  assert.equal(currentTermPage(valid, 'term-2', 'advisor', 2), null);
+  assert.equal(currentTermPage(valid, 'term-1', 'studentType', 2), null);
+  assert.equal(currentTermPage(valid, 'term-1', 'advisor', 1), null);
+  for (const Section of [FormalAcademicYearSection, LegacyReconciliationSection]) {
+    const html = renderToStaticMarkup(React.createElement(Section, { groupBy: 'studentType', page: 1, data: null, loading: false }));
+    assert.match(html, /Loading (formal|legacy) requests/);
+    assert.doesNotMatch(html, /Showing page/);
+  }
+});
+
 test('FR-122 formal section has independent academic-year and grouping controls without a term', async () => {
   const { FormalAcademicYearSection } = await loadDashboard();
   const html = renderToStaticMarkup(React.createElement(FormalAcademicYearSection, {

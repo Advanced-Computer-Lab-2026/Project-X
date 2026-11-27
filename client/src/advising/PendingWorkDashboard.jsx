@@ -9,10 +9,23 @@ const GROUP_OPTIONS = [
   ['studentType', 'Student type'], ['requestType', 'Request type'], ['advisor', 'Assigned Advisor'],
 ];
 
+export function requirePage(result, totalField, expectedTermPage) {
+  if (!result || !Number.isInteger(result.page) || !Number.isInteger(result[totalField]) || !Array.isArray(result.groups)
+    || (expectedTermPage && (result.academicTerm?.id !== expectedTermPage.termId
+      || result.groupBy !== expectedTermPage.groupBy || result.page !== expectedTermPage.page))) {
+    throw new Error('The pending-work response was incomplete. Try again.');
+  }
+  return result;
+}
+
+export function currentTermPage(data, termId, groupBy, page) {
+  return data?.academicTerm?.id === termId && data.groupBy === groupBy && data.page === page ? data : null;
+}
+
 export default function PendingWorkDashboard({ terms = [], termId = '', onTermChange, onOpenStudent }) {
   const [groupBy, setGroupBy] = useState('studentType');
   const [page, setPage] = useState(1);
-  const [data, setData] = useState(null);
+  const [loadedData, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -36,8 +49,8 @@ export default function PendingWorkDashboard({ terms = [], termId = '', onTermCh
     setLoading(true); setError(''); setData(null);
     const params = new URLSearchParams({ academicTermId: termId, groupBy, page: String(page), pageSize: String(PAGE_SIZE) });
     request(`/admin/pending-work?${params}`, { signal: controller.signal })
-      .then(setData)
-      .catch((failure) => { if (failure.name !== 'AbortError') setError(`${failure.message} ${failure.hint || ''}`.trim()); })
+      .then((result) => { if (!controller.signal.aborted) setData(requirePage(result, 'total', { termId, groupBy, page })); })
+      .catch((failure) => { if (!controller.signal.aborted && failure.name !== 'AbortError') setError(`${failure.message} ${failure.hint || ''}`.trim()); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [termId, groupBy, page, attempt]);
@@ -48,8 +61,8 @@ export default function PendingWorkDashboard({ terms = [], termId = '', onTermCh
     const params = new URLSearchParams({ groupBy: formalGroupBy, page: String(formalPage), pageSize: String(PAGE_SIZE) });
     if (formalYear) params.set('academicYear', formalYear);
     request(`/admin/pending-work/formal-requests?${params}`, { signal: controller.signal })
-      .then(setFormalData)
-      .catch((failure) => { if (failure.name !== 'AbortError') setFormalError(`${failure.message} ${failure.hint || ''}`.trim()); })
+      .then((result) => { if (!controller.signal.aborted) setFormalData(requirePage(result, 'totalRequests')); })
+      .catch((failure) => { if (!controller.signal.aborted && failure.name !== 'AbortError') setFormalError(`${failure.message} ${failure.hint || ''}`.trim()); })
       .finally(() => { if (!controller.signal.aborted) setFormalLoading(false); });
     return () => controller.abort();
   }, [formalYear, formalGroupBy, formalPage, formalAttempt]);
@@ -59,14 +72,16 @@ export default function PendingWorkDashboard({ terms = [], termId = '', onTermCh
     setLegacyLoading(true); setLegacyError(''); setLegacyData(null);
     const params = new URLSearchParams({ groupBy: legacyGroupBy, page: String(legacyPage), pageSize: String(PAGE_SIZE) });
     request(`/admin/pending-work/legacy-reconciliation?${params}`, { signal: controller.signal })
-      .then(setLegacyData)
-      .catch((failure) => { if (failure.name !== 'AbortError') setLegacyError(`${failure.message} ${failure.hint || ''}`.trim()); })
+      .then((result) => { if (!controller.signal.aborted) setLegacyData(requirePage(result, 'totalRequests')); })
+      .catch((failure) => { if (!controller.signal.aborted && failure.name !== 'AbortError') setLegacyError(`${failure.message} ${failure.hint || ''}`.trim()); })
       .finally(() => { if (!controller.signal.aborted) setLegacyLoading(false); });
     return () => controller.abort();
   }, [legacyGroupBy, legacyPage, legacyAttempt]);
 
   const changeGroup = (value) => { setPage(1); setGroupBy(value); };
   const selectTerm = (value) => { setPage(1); onTermChange?.(value); };
+  const data = currentTermPage(loadedData, termId, groupBy, page);
+  const pending = loading || (Boolean(termId) && !data && !error);
   const totalPages = Math.max(1, Math.ceil((data?.total || 0) / PAGE_SIZE));
 
   return (
@@ -97,14 +112,14 @@ export default function PendingWorkDashboard({ terms = [], termId = '', onTermCh
         </div>}
       </div>
 
-      {loading ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading pending work</b><span>Reading term-scoped student and request records.</span></div></div>
+      {pending ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading pending work</b><span>Reading term-scoped student and request records.</span></div></div>
         : error ? <div className="directory-panel"><div className="empty-state" role="alert"><TriangleAlert size={22}/><b>Could not load pending work</b><span>{error}</span><button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Try again</button></div></div>
           : !termId ? <div className="directory-panel"><div className="empty-state" role="status"><ClipboardList size={22}/><b>Choose an academic term</b><span>Select a configured term to view its workflows.</span></div></div>
             : data?.total === 0 ? <div className="directory-panel"><div className="empty-state" role="status"><ClipboardList size={22}/><b>No student workflows found</b><span>No Normal or Advising Student records are available.</span></div></div>
               : <div className="pending-work-groups">
                 {data?.groups?.map((group) => <section className="directory-panel pending-work-group" key={group.key} aria-label={`${group.label} group`}>
                   <div className="pending-work-group-heading"><h3>{group.label}</h3><span className="member-count">{group.students.length} ON THIS PAGE</span></div>
-                  <div className="student-table-wrap"><table className="student-table pending-work-table"><thead><tr><th>STUDENT</th><th>TYPE · MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>WORKFLOW STATUS</th><th>REQUESTS AWAITING ACTION</th><th>LAST UPDATE</th><th><span className="sr-only">Open student details</span></th></tr></thead>
+                  <div className="student-table-wrap"><table className="student-table pending-work-table term-pending-work-table"><thead><tr><th>STUDENT</th><th>TYPE · MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>WORKFLOW STATUS</th><th>REQUESTS AWAITING ACTION</th><th>LAST UPDATE</th><th><span className="sr-only">Open student details</span></th></tr></thead>
                     <tbody>{group.students.map((student) => <tr key={`${group.key}-${student.id}`}>
                       <td><b>{student.fullName}</b><small className="blocker-label">{student.studentId} · {student.email}</small></td>
                       <td>{student.type}<small className="blocker-label">{student.major} · Semester {student.semester}</small></td>
@@ -143,6 +158,7 @@ export default function PendingWorkDashboard({ terms = [], termId = '', onTermCh
 export function FormalAcademicYearSection({ groupBy, onGroupByChange, page, onPageChange, year, onYearChange, data, loading, error, onRetry, onOpenStudent }) {
   const pageSize = data?.pageSize || PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil((data?.totalRequests || 0) / pageSize));
+  const pending = loading || (!data && !error);
   return (
     <section className="directory-section pending-work-section formal-pending-work-section" aria-labelledby="formal-pending-work-title">
       <div className="section-heading">
@@ -166,7 +182,7 @@ export function FormalAcademicYearSection({ groupBy, onGroupByChange, page, onPa
           {data.groupCounts.map((group) => <span className="pending-work-count" key={group.key}>{group.label}<b>{group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}</b><small>{group.requestCount} request{group.requestCount === 1 ? '' : 's'}</small></span>)}
         </div>}
       </div>
-      {loading ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading formal requests</b><span>Reading submitted plans and pending exit-exam requests.</span></div></div>
+      {pending ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading formal requests</b><span>Reading submitted plans and pending exit-exam requests.</span></div></div>
         : error ? <div className="directory-panel"><div className="empty-state" role="alert"><TriangleAlert size={22}/><b>Could not load formal requests</b><span>{error}</span><button className="text-button" onClick={onRetry}>Try again</button></div></div>
           : data?.totalRequests === 0 ? <div className="directory-panel"><div className="empty-state" role="status"><ClipboardList size={22}/><b>No formal requests awaiting action</b><span>{year ? `No submitted graduation plans or pending exit-exam requests for ${year}.` : 'No submitted graduation plans or pending exit-exam requests were found.'}</span></div></div>
             : <div className="pending-work-groups">
@@ -193,6 +209,7 @@ export function FormalAcademicYearSection({ groupBy, onGroupByChange, page, onPa
 
 export function LegacyReconciliationSection({ groupBy, onGroupByChange, page, onPageChange, data, loading, error, onRetry, onOpenStudent }) {
   const totalPages = Math.max(1, Math.ceil((data?.totalRequests || 0) / (data?.pageSize || PAGE_SIZE)));
+  const pending = loading || (!data && !error);
   return (
     <section className="directory-section pending-work-section formal-pending-work-section" aria-labelledby="legacy-reconciliation-title">
       <div className="section-heading">
@@ -210,7 +227,7 @@ export function LegacyReconciliationSection({ groupBy, onGroupByChange, page, on
           {data.groupCounts.map((group) => <span className="pending-work-count" key={group.key}>{group.label}<b>{group.studentCount} {group.studentCount === 1 ? 'student' : 'students'}</b><small>{group.requestCount} record{group.requestCount === 1 ? '' : 's'}</small></span>)}
         </div>}
       </div>
-      {loading ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading legacy requests</b><span>Reading unscoped pending records for reconciliation.</span></div></div>
+      {pending ? <div className="directory-panel"><div className="empty-state" role="status"><Activity size={22}/><b>Loading legacy requests</b><span>Reading unscoped pending records for reconciliation.</span></div></div>
         : error ? <div className="directory-panel"><div className="empty-state" role="alert"><TriangleAlert size={22}/><b>Could not load legacy requests</b><span>{error}</span><button className="text-button" onClick={onRetry}>Try again</button></div></div>
           : data?.totalRequests === 0 ? <div className="directory-panel"><div className="empty-state" role="status"><ClipboardList size={22}/><b>No unscoped legacy requests</b><span>There are no pending generic plan, exit-exam, or extra-hours records without an academic-term link.</span></div></div>
             : <div className="pending-work-groups">
