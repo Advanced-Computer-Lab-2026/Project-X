@@ -289,10 +289,11 @@ Before running the project, make sure you have the following installed:
 - **Git**
 
 ### Installation Steps
+ Note: you need to have access to the repo before proceeding with the following steps
 
 1. **Clone the repository:**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/Advanced-Computer-Lab-2026/Project-X.git
    cd Project-X
    ```
 
@@ -313,7 +314,7 @@ Before running the project, make sure you have the following installed:
      ```bash
      cd ../server
      ```
-   - Open `server/.env` and configure your settings:
+   - Open `server/.env` and configure your settings
      
 
 5. **Seed Initial Data (Optional for Demo):**
@@ -330,7 +331,7 @@ Open two terminal windows:
   cd server
   npm run dev
   ```
-  The API server starts on `http://localhost:5000`.
+  The API server starts on `http://localhost:4000`.
 
 - **Terminal 2: Start Frontend Client**
   ```bash
