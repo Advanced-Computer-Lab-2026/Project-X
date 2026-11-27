@@ -108,15 +108,25 @@ All automated test suites and production builds currently pass with zero errors:
 - **Server Tests:** 90+ tests passing across advising, scheduling, swap, and authentication suites.
 - **Client Build:** Vite production build compiles with 0 errors.
 
-### Known Limitations & Issues:
-1. **MongoDB Replica Set for Transactions:**
-   - Multi-document transactions (`session.withTransaction`) in MongoDB require a replica set. When running against a standalone local MongoDB instance without replica set initialization, transactions fall back to unbuffered operations.
-2. **Email Server Configuration:**
-   - Nodemailer requires valid SMTP credentials in `server/.env`. In offline development environments without external internet or invalid credentials, email dispatch returns fallback simulation warnings.
-3. **Combinatorial Slot Permutations:**
-   - Generating timetable combinations for cohorts with dense, highly overlapping course offerings can experience latency if schedule slot options are not pre-filtered by group.
-4. **Client-Side Responsive Tables on Small Mobile Screens:**
-   - Dense multi-column tables (such as the term calendar and schedule comparisons) are optimized for desktop/tablet; horizontal scrolling is required on smaller mobile displays.
+### Known Limitations & Critical Issues:
+
+1. **Race Conditions in High-Concurrency Seat Allocation & Slot Swaps:**
+   - **Critical Problem:** When multiple students simultaneously request or accept swaps for the last remaining seat in a high-demand tutorial or lab slot, non-isolated reads can trigger race conditions where both students pass seat-capacity validation before `enrolledCount` increments, risking room oversubscription.
+   - **Current Limitation:** While multi-document transactions protect consistency on replica-set deployments, standalone local instances lack full transactional isolation. A distributed locking mechanism (e.g. Redis mutex or conditional atomic CAS operations) is needed for zero-risk concurrent scaling across multi-instance clusters.
+
+2. **Distributed Transaction Integrity in Asynchronous Payment Gateway Callbacks:**
+   - **Critical Problem:** Extra credit hours settlement relies on external asynchronous webhook notifications from the Paymob payment gateway. Network partitions, transient callback delivery delays, or duplicate webhooks create edge-case states where external payment capture and internal database credit-hour activation can become temporarily desynchronized.
+   - **Current Limitation:** Mitigated using transaction reference checks and retry endpoints, but fully automated reconciliation cron jobs and out-of-band payment status polling are required for bulletproof network partition recovery.
+
+3. **Two-Phase Commit Bottlenecks in Cross-Student Schedule Swaps:**
+   - **Critical Problem:** Whole-schedule swapping requires atomic dual-student schedule exchanges affecting multiple courses, section groups, and room counts concurrently. If one student's schedule state shifts (e.g. academic hold applied, mandatory course drop, or admin reallocation) while an exchange request is pending, execution-time validation fails and aborts the entire transaction, resulting in elevated failure rates during peak rush deadlines.
+
+4. **Combinatorial State Space Explosion in Timetable Generation (NP-Hard):**
+   - **Critical Problem:** Calculating clash-free schedules across 5+ courses, each with 3–6 lecture, tutorial, and laboratory slot combinations, produces an exponential state search space ($O(k^n)$). Executing exhaustive permutation trees synchronously on Node.js's single-threaded event loop risks blocking I/O and creating latency spikes under heavy concurrent advising loads.
+   - **Current Limitation:** Timetable alternatives are bounded by group constraints, but a dedicated asynchronous worker queue (e.g., BullMQ with background worker threads) is necessary to isolate compute-heavy combinatorial scheduling algorithms.
+
+5. **Role Synchronization in Stateless JWT Architecture:**
+   - **Critical Problem:** Under a pure stateless JWT model, when an administrator adjusts a user's role (e.g., reclassifying a student from `NORMAL_STUDENT` to `ADVISING_STUDENT` or revoking advisor permissions), existing unexpired access tokens remain cryptographically valid until their expiration window lapses unless an active blacklist or database verification is performed on every protected request.
 
 ---
 
@@ -481,27 +491,33 @@ test('Approving slot-change increments target slot seats and updates student sch
 
 ## Contribute
 
-We welcome contributions to Project-X! As this is an ongoing university project, there are always areas for enhancement.
+Project-X is maintained in a private repository for the CSEN 704 coursework at the German University in Cairo. Contributions are coordinated among authorized team members and project collaborators.
 
-### Contribution Guidelines:
-1. **Check Your Git Branch:**
-   - **Never commit directly to `main`**.
-   - Always create a dedicated feature or bugfix branch based on latest `main`:
+As with any complex academic management system, the project is continuously evolving. Key areas identified for future contribution and enhancement include:
+- **Algorithmic Timetable Optimization:** Integrating constraint-satisfaction solvers to automatically generate collision-free timetable permutations for large student cohorts.
+- **Real-Time Push Notifications:** Implementing WebSockets to notify students and advisors immediately when slot-change or swap requests receive decisions.
+- **Automated Waitlisting:** Introducing dynamic waitlist queues and auto-enrollment as course offering seats become available.
+- **Enhanced Mobile Responsiveness:** Further optimizing dense schedule comparison tables for smaller smartphone viewport widths.
+
+### Internal Contribution & Collaboration Workflow:
+1. **Repository Access & Branch Safety:**
+   - Collaborators must be granted repository access by the project administrator.
+   - **Direct commits to `main` are strictly prohibited**. All work must be conducted on dedicated feature or bugfix branches:
      ```bash
      git checkout main
      git pull origin main
      git checkout -b feat/your-feature-name
      ```
-2. **Preserve Architecture & Coding Standards:**
-   - Adhere strictly to the MERN stack constraints (MongoDB, Express, React, Node).
-   - Use `.env` files for configuration; **never** hardcode secrets, tokens, or URIs.
-   - All API endpoints must implement comprehensive error handling returning `{ success, error: { code, message, hint } }`.
-3. **Write Automated Tests:**
-   - Add unit/integration tests in `server/test/` covering happy and failure paths.
-   - Verify all existing tests pass before pushing (`node --test server/test/*.test.js`).
-4. **Submit a Pull Request:**
-   - Push your branch to GitHub and open a Pull Request against `main`.
-   - Provide a clear PR summary describing changes, testing done, and screenshots where applicable.
+2. **Stack & Coding Constraints:**
+   - Maintain the core **MERN** architecture without substituting core components.
+   - Store all credentials, tokens, and database URIs in `.env` files—never commit secrets to the repository.
+   - Enforce uniform API error envelopes (`{ success, error: { code, message, hint } }`).
+3. **Automated Testing & Verification:**
+   - Write accompanying tests under `server/test/` for new endpoints or business rules.
+   - Ensure all automated suites pass locally prior to submitting changes (`node --test server/test/*.test.js`).
+4. **Pull Requests & Peer Code Review:**
+   - Push feature branches to the remote repository and open a Pull Request against `main`.
+   - Require peer review and verification before merging changes into `main`.
 
 ---
 
