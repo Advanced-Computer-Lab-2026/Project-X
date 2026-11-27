@@ -114,7 +114,7 @@ test('shared focus borders, account actions and dashboard navigation work across
         await focusField(page.getByLabel('Target academic term', { exact: true }), 'directory term');
         await checkBack();
         await navTo('Advising students', true);
-        if (role !== 'ADVISOR') await page.getByRole('button', { name: 'Advising workflows', exact: true }).click();
+        if (role === 'COORDINATOR') await page.getByRole('button', { name: 'Advising workflows', exact: true }).click();
         await focusField(page.getByLabel('Search advising students', { exact: true }), 'advising search');
         if (role === 'ADVISOR') await shot('shared-advising-search-focus');
         if (role !== 'ADMINISTRATOR') {

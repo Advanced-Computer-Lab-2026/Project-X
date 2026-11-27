@@ -96,12 +96,12 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   if (selectedId) return <AdvisingDetails studentId={selectedId} initialTermId={termId} onBack={() => setSelectedId(null)}/>;
 
   return (
-    <section className="directory-section advising-workspaces" aria-labelledby="advising-title">
+    <section className={`directory-section advising-workspaces${user?.role === 'ADMINISTRATOR' ? ' admin-advising-workspace' : ''}`} aria-labelledby="advising-title">
       <div className="section-heading">
         <div>
           <div className="eyebrow" aria-hidden="true">&nbsp;</div>
           <h2 id="advising-title">Advising students<span className="title-period">.</span></h2>
-          <p>Search every advising student, narrow the list, and see where each schedule is waiting.</p>
+          <p>{activeWorkspaceTab === 'financial-records' ? 'Extra credit hours financial records' : 'Search every advising student, narrow the list, and see where each schedule is waiting.'}</p>
         </div>
         <div className="heading-actions">
           {['ADVISOR', 'COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && <div className="academic-tabs advising-request-tabs" role="tablist" aria-label="Advising workspaces">
@@ -113,7 +113,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
               <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'extra-hours'} className={`subtle-button${activeWorkspaceTab === 'extra-hours' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('extra-hours')}>Extra-hours requests</button>
             </>}
             {['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
-              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'financial-records'} className={`subtle-button${activeWorkspaceTab === 'financial-records' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('financial-records')}>Financial records</button>
+              <button type="button" role="tab" aria-selected={activeWorkspaceTab === 'financial-records'} className={`subtle-button${activeWorkspaceTab === 'financial-records' ? ' current' : ''}`} onClick={() => setActiveWorkspaceTab('financial-records')}>Extra credit hours financial records</button>
             )}
           </div>}
           {onBack && <button className="subtle-button" onClick={onBack}><ArrowLeft size={15}/>All students</button>}

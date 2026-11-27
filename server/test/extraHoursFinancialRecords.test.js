@@ -240,6 +240,11 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
     let rows = [paid, deferred];
     if (q?.method) rows = rows.filter((r) => r.method === q.method);
     if (q?.status) rows = rows.filter((r) => r.status === q.status);
+    if (q?.request) rows = rows.filter(r => String(r.request._id) === String(q.request));
+    if (q?.$expr?.$regexMatch) {
+      const { regex, options } = q.$expr.$regexMatch;
+      rows = rows.filter(r => new RegExp(regex, options).test(String(r.request._id)));
+    }
     if (q?.$or) {
       rows = rows.filter((r) =>
         q.$or.some((cond) =>
@@ -282,6 +287,24 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
     assert.equal(bodyReq.data.count, 1);
     assert.equal(bodyReq.data.records[0].reference, 'WAL-2026-AABBCCDD');
 
+    // The short #ID displayed in the table and a full #ObjectId both identify the request.
+    for (const value of [`#${REQ_PAID.slice(-6).toUpperCase()}`, `#${REQ_PAID}`]) {
+      const response = await fetch(`${base}/extra-hours-financial-records?q=${encodeURIComponent(value)}`, {
+        headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+      });
+      assert.equal(response.status, 200);
+      const body = await response.json();
+      assert.equal(body.data.count, 1);
+      assert.equal(body.data.records[0].reference, paid.reference);
+    }
+    for (const value of ['#', '#INVALID', '#.*']) {
+      const response = await fetch(`${base}/extra-hours-financial-records?q=${encodeURIComponent(value)}`, {
+        headers: { Authorization: `Bearer ${tokenFor(COORDINATOR, 'COORDINATOR')}` },
+      });
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error.code, 'INVALID_REQUEST_ID_SEARCH');
+    }
+
     // Req 100: Filter by date range, method, and status
     const resDate = await fetch(`${base}/extra-hours-financial-records?dateFrom=2026-11-15&dateTo=2026-11-17&method=NEXT_INSTALLMENT&status=OUTSTANDING`, {
       headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` },
@@ -294,6 +317,7 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
     for (const [userId, role, queryString, references] of [
       [ADMIN, 'ADMINISTRATOR', '', ['WAL-2026-AABBCCDD', 'DEF-2026-11223344']],
       [COORDINATOR, 'COORDINATOR', '?q=DEF-2026-11223344', ['DEF-2026-11223344']],
+      [COORDINATOR, 'COORDINATOR', `?q=${encodeURIComponent(`#${REQ_PAID.slice(-6)}`)}`, ['WAL-2026-AABBCCDD']],
       [ADMIN, 'ADMINISTRATOR', '?dateFrom=2026-11-15&dateTo=2026-11-17&method=NEXT_INSTALLMENT&status=OUTSTANDING', ['DEF-2026-11223344']],
     ]) {
       const exported = await fetch(`${base}/extra-hours-financial-records/export${queryString}`, { headers: { Authorization: `Bearer ${tokenFor(userId, role)}` } });
@@ -301,7 +325,10 @@ test('Reqs 98-100: Coordinator & Administrator can list, search by student/reque
       assert.match(exported.headers.get('content-disposition'), /attachment;.*\.csv/); assert.equal(exported.headers.get('cache-control'), 'no-store');
       const csv = await exported.text(); assert.equal(csv.trim().split('\r\n').length, references.length + 1);
       for (const reference of references) assert.ok(csv.includes(reference));
-      if (references.length === 1) assert.ok(!csv.includes('WAL-2026-AABBCCDD'));
+      if (references.length === 1) {
+        const other = references[0] === paid.reference ? deferred.reference : paid.reference;
+        assert.ok(!csv.includes(other));
+      }
     }
     const invalid = await fetch(`${base}/extra-hours-financial-records/export?method=BAD`, { headers: { Authorization: `Bearer ${tokenFor(ADMIN, 'ADMINISTRATOR')}` } });
     assert.equal(invalid.status, 400); assert.ok((await invalid.json()).error.hint);

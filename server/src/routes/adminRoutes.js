@@ -58,8 +58,8 @@ router.get('/students', directoryAccess, async (req, res, next) => {
       const regex = new RegExp(escapeRegex(text), 'i');
       filter.$or = [{ studentId: regex }, { fullName: regex }, { email: regex }];
     }
-    // Advisor directory access is read-only and limited to normal students.
-    const directoryScope = req.auth.role === ROLES.ADVISOR ? { type: 'Normal' } : {};
+    // All directory roles can browse both student types; mutation routes enforce their own roles.
+    const directoryScope = {};
     // Req 59: with a target term, advising students are filtered/faceted by their calculated status and blocker.
     const derivedFilters = {};
     const exactFilters = { type: 'type', advisorId: 'advisor', major: 'major', semester: 'semester', standing: 'standing', workflowStatus: 'workflowStatus', blockingStep: 'blockingStep', accountStatus: 'accountStatus' };
@@ -143,9 +143,7 @@ router.get('/students/:id', directoryAccess, async (req, res, next) => {
       const targetTerm = await AcademicTerm.findById(academicTermId).select('_id');
       if (!targetTerm) return res.status(404).json({ success: false, error: { code: 'TARGET_TERM_NOT_FOUND', message: 'The selected academic term no longer exists.', hint: 'Refresh the term list and choose an available term.' } });
     }
-    const studentQuery = req.auth.role === ROLES.ADVISOR
-      ? Student.findOne({ _id: req.params.id, type: 'Normal' })
-      : Student.findById(req.params.id);
+    const studentQuery = Student.findById(req.params.id);
     const student = await studentQuery.populate('advisor', 'fullName email advisingStatus accountStatus role').lean();
     if (!student) return res.status(404).json({ success: false, error: { code: 'STUDENT_NOT_FOUND', message: 'Student record not found.', hint: 'Refresh the directory and select a current record.' } });
     const history = await ActivityEvent.find({ targetType: 'Student', targetId: student._id }).sort({ createdAt: -1 }).limit(20).lean();
