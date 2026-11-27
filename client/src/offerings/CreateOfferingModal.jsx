@@ -1,14 +1,14 @@
 import InstructorDropdown from './InstructorDropdown.jsx';
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, BookPlus, AlertCircle } from 'lucide-react';
 import { createCourseOffering } from './api.js';
 
-export default function CreateOfferingModal({ courses = [], terms = [], staff = [], onClose, onCreated }) {
+export default function CreateOfferingModal({ courses = [], terms = [], staff = [], initialCourseId = '', initialAcademicTermId = '', initialStatus = 'Open', onClose, onCreated }) {
   const [courseId, setCourseId] = useState(courses[0]?._id || '');
   const [academicTermId, setAcademicTermId] = useState(terms[0]?._id || '');
   const [capacity, setCapacity] = useState(60);
-  const [status, setStatus] = useState('Open');
+  const [status, setStatus] = useState(initialStatus);
   const [coordinatorId, setCoordinatorId] = useState('');
   const [notes, setNotes] = useState('');
   const [eligibleMajors, setEligibleMajors] = useState('');
@@ -18,6 +18,15 @@ export default function CreateOfferingModal({ courses = [], terms = [], staff = 
   const [eligibleSemesters, setEligibleSemesters] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (initialCourseId && courses.some((course) => String(course._id) === String(initialCourseId))) setCourseId(String(initialCourseId));
+    else if (!courseId && courses[0]?._id) setCourseId(String(courses[0]._id));
+  }, [initialCourseId, courses]);
+  useEffect(() => {
+    if (initialAcademicTermId && terms.some((term) => String(term._id) === String(initialAcademicTermId))) setAcademicTermId(String(initialAcademicTermId));
+    else if (!academicTermId && terms[0]?._id) setAcademicTermId(String(terms[0]._id));
+  }, [initialAcademicTermId, terms]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

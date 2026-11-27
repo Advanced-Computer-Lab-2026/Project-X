@@ -40,7 +40,7 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const mode = flag('--apply') ? 'apply' : flag('--compare') ? 'compare' : 'offline';
 const PROTECTED_DATABASES = ['test', 'admin', 'local', 'config'];
 const COURSE_FIELDS = ['code', 'name', 'creditHours', 'type', 'major', 'recommendedSemester', 'offeringSeason', 'prerequisites'];
-const CURRICULUM_FIELDS = ['name', 'prerequisites', 'contactHours', 'curriculumPlacements', 'curriculumSource', 'curriculumFlags', 'curriculumOnly'];
+const CURRICULUM_FIELDS = ['name', 'creditHours', 'type', 'prerequisites', 'contactHours', 'curriculumPlacements', 'curriculumSource', 'curriculumFlags', 'curriculumOnly'];
 const PLACEHOLDER_HASH = '<hashed from SEED_INITIAL_PASSWORD at apply time>';
 
 const offeringDocument = ({ courseCode, courseName, creditHours, placements, ...document }) => document;
@@ -87,8 +87,8 @@ async function compare(plan) {
     const existing = existingCourses.get(normalizeCode(course.record.code));
     courseIds.set(course.record._id, existing ? String(existing._id) : course.record._id);
     if (!existing) { note('insert', 'courses', course.record.code, course.record.name); continue; }
-    // The workbook is authoritative for curriculum metadata only. It does not define
-    // credit hours, course type, offering season, or the app's operational major fields.
+    // The workbook plus functional requirements are authoritative for course credit hours
+    // (Total Hours), course type and curriculum metadata. The workbook gives no seasons.
     const fields = course.record.curriculumOnly ? CURRICULUM_FIELDS : COURSE_FIELDS;
     const changes = fields.filter((field) => JSON.stringify(existing[field] ?? null) !== JSON.stringify(course.record[field] ?? null))
       .map((field) => `${field}: ${JSON.stringify(existing[field])} -> ${JSON.stringify(course.record[field])}`);
@@ -164,7 +164,7 @@ function printPlan(plan, modelErrors, comparison) {
   const official = plan.courses.filter((course) => course.official), writable = official.filter((course) => !course.unresolved.length);
   line('\nSUMMARY (what a first run on an empty development database would insert)');
   line(`  courses, official     ${flag('--curriculum-only') ? official.length : writable.length} of ${official.length} writable`);
-  if (flag('--curriculum-only')) line('  imported fields       official names, prerequisites, contact hours, curriculum placements and source rows; existing credit hours/type/season fields are preserved');
+  if (flag('--curriculum-only')) line('  imported fields       official names, credit hours (Total Hours), type, prerequisites, contact hours, curriculum placements and source rows; saved offering seasons are preserved');
   line(`  courses, synthetic    ${plan.courses.length - official.length} elective stand-ins`);
   line(`  academic terms        ${plan.terms.length} (synthetic)`);
   line(`  course offerings      ${plan.offerings.length} (synthetic), with ${plan.offerings.reduce((sum, offering) => sum + offering.scheduleSlots.length, 0)} timetable slots`);

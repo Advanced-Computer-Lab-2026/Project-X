@@ -17,11 +17,6 @@ const SLOT_CAPACITY = 30;
 // Assumptions the workbook does not settle. They are applied ONLY when the caller opts in,
 // they are meant for the development database, and each one is reported in the preview.
 export const DEV_ASSUMPTIONS = {
-  creditHours: 'Credit hours = the workbook\'s total weekly contact hours. UNCONFIRMED: the workbook has no credit-hour column.',
-  courseType: 'Unclassified curriculum entries are stored as core. UNCONFIRMED: the workbook does not classify all course types.',
-  offeringSeason: 'Odd semesters are offered in Winter and even semesters in Spring. UNCONFIRMED: the workbook gives no offering season.',
-  languageSemester: 'English and German courses take their semester from the first digit of the course number. UNCONFIRMED.',
-  englishType: 'English courses are typed "huma". UNCONFIRMED: the workbook does not classify them.',
   sharedCourse: 'A course listed for both majors in different semesters is stored with major "MET" and its earliest semester.',
   oddHours: 'For synthetic slots only, 1 or 3 weekly hours are rounded up to whole sessions.',
 };
@@ -46,11 +41,11 @@ export function buildCourses({ devAssumptions = false } = {}) {
       official: true,
       record: {
         _id: oid('course', normalizeCode(entry.code)), code: storedCode(entry.code), name: entry.title,
-        creditHours: devAssumptions ? entry.hours.total : null,
-        type: entry.type || (devAssumptions ? 'core' : null),
+        creditHours: entry.hours.total,
+        type: entry.type || 'core',
         major: devAssumptions ? (scopes.length === 1 && scopes[0] !== 'Common' ? scopes[0] : 'MET') : null,
         recommendedSemester: devAssumptions ? semester : null,
-        offeringSeason: devAssumptions ? seasonOf(semester) : null,
+        offeringSeason: null,
         prerequisites: entry.prerequisites.map(storedCode),
         contactHours: entry.hours,
         curriculumPlacements: entry.placements.map(({ semester: placementSemester, scope, row }) => ({ semester: placementSemester, scope, worksheetRow: row })),
@@ -64,18 +59,17 @@ export function buildCourses({ devAssumptions = false } = {}) {
     });
   }
   for (const entry of LANGUAGE_COURSES) {
-    const semester = devAssumptions ? Number(String(entry.code).match(/\d/)[0]) : null;
     courses.push({
       official: true,
       record: {
         _id: oid('course', normalizeCode(entry.code)), code: storedCode(entry.code), name: entry.title,
-        creditHours: devAssumptions ? entry.hours.total : null,
-        type: entry.type || (devAssumptions ? 'huma' : null),
-        major: devAssumptions ? 'MET' : null, recommendedSemester: semester,
-        offeringSeason: devAssumptions ? seasonOf(semester) : null,
+        creditHours: entry.hours.total,
+        type: entry.type || 'core',
+        major: devAssumptions ? 'MET' : null, recommendedSemester: null,
+        offeringSeason: null,
         prerequisites: [],
         contactHours: entry.hours,
-        curriculumPlacements: [],
+        curriculumPlacements: entry.placements.map(({ semester: placementSemester, scope, row }) => ({ semester: placementSemester, scope, worksheetRow: row })),
         curriculumSource: { workbook: SOURCE.workbook, sheet: SOURCE.sheet, worksheetRows: [entry.row] },
         curriculumFlags: [...entry.flags, ...(entry.titleNote ? [entry.titleNote] : [])],
         curriculumOnly: true,

@@ -50,6 +50,19 @@ test('FR-126 CSV has the eight required columns, UTF-8 BOM, and preserves raw le
   assert.match(row, /Line one, ""quoted""\nLine two/);
 });
 
+test('FR-126 CSV distinguishes a system reopen before first processing from missing legacy history', () => {
+  const row = scheduleHistoryCsvRow({
+    studentId: '000501', action: 'Reopened', scheduleVersion: null,
+    scheduleVersionLabel: 'Not yet processed', staffFullName: 'System',
+    staffEmail: null, staffEmailStatus: 'NOT_APPLICABLE', staffRole: 'System',
+    at: new Date('2026-11-27T09:15:00.000Z'), reason: 'Extra-hours courses were activated.',
+  });
+  assert.match(row, /^"000501","Reopened","Not yet processed","System","Not applicable","System"/);
+  assert.match(row, /Extra-hours courses were activated/);
+  const legacy = scheduleHistoryCsvRow({ studentId: '000501', action: 'Reopened', scheduleVersion: null });
+  assert.match(legacy, /^"000501","Reopened","Not recorded"/);
+});
+
 test('FR-126 CSV quotes fields and neutralizes spreadsheet formulas without changing ordinary IDs', () => {
   const row = scheduleHistoryCsvRow({ studentId: '000123', action: '=HYPERLINK("x")', scheduleVersion: 1,
     staffFullName: '+SUM(1,1)', staffEmail: '@cmd', staffRole: '\t=1', at: null, reason: null });
@@ -69,12 +82,13 @@ test('FR-126 global export is authenticated, role-protected, filtered server-sid
   const second = { ...first, studentId: '64-00009', scheduleId: oid(61), entry: { ...first.entry, _id: oid(81), byName: 'Historical Staff' },
     fullHistory: [{ _id: oid(78), action: 'Processed', scheduleVersion: 1 }, { _id: oid(81), action: 'Reopened', scheduleVersion: 1 }] };
   const capturedPipelines = [];
+  let exportRows = [first, second];
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(User, 'findById', (id) => ({ select: async () => ({ _id: id, fullName: 'Staff', email: 'staff@guc.edu.eg', role, accountStatus: 'ACTIVE', authVersion: 0 }) }));
   mock.method(Student, 'findById', (id) => ({ select: async () => ({ _id: id, fullName: 'Student', email: 'student@student.guc.edu.eg', role, accountStatus: 'ACTIVE', authVersion: 0 }) }));
   mock.method(StudentSchedule, 'aggregate', (pipeline) => {
     capturedPipelines.push(pipeline);
-    return { cursor: () => { const cursor = Readable.from([first, second]); cursor.close = async () => {}; return cursor; } };
+    return { cursor: () => { const cursor = Readable.from(exportRows); cursor.close = async () => {}; return cursor; } };
   });
   mock.method(AcademicTerm, 'findById', () => q({ _id: oid(70), name: 'Winter 2026' }));
 
@@ -119,6 +133,20 @@ test('FR-126 global export is authenticated, role-protected, filtered server-sid
     assert.equal(nameMatch.$or[1]['workflowHistory.byName'].$regex, 'Historical Staff');
     const unauthenticated = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedule-history/export`);
     assert.equal(unauthenticated.status, 401);
+
+    exportRows = [{ studentId: '64-00007', scheduleId: oid(62), academicTerm: oid(70),
+      entry: { _id: oid(82), action: 'Reopened', at: new Date('2026-11-27T09:15:00Z'), byName: 'System', byRole: 'SYSTEM', reason: 'Extra-hours courses were activated.' },
+      fullHistory: [{ _id: oid(83), action: 'Ready for Student Review', at: new Date('2026-11-27T09:00:00Z') },
+        { _id: oid(82), action: 'Reopened', at: new Date('2026-11-27T09:15:00Z'), byName: 'System', byRole: 'SYSTEM', reason: 'Extra-hours courses were activated.' }] }];
+    const systemResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-schedule-history/export?action=Reopened&startDate=2026-11-27&endDate=2026-11-27&search=System`, { headers: { Authorization: `Bearer ${adminToken}` } });
+    assert.equal(systemResponse.status, 200);
+    const systemCsv = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await systemResponse.arrayBuffer());
+    assert.match(systemCsv, /"64-00007","Reopened","Not yet processed","System","Not applicable","System"/);
+    assert.match(systemCsv, /Extra-hours courses were activated/);
+    const systemMatch = capturedPipelines.at(-1).find((stage) => stage.$match?.['workflowHistory.action'] === 'Reopened').$match;
+    assert.equal(systemMatch.$or[1]['workflowHistory.byName'].$regex, 'System');
+    assert.equal(systemMatch.$or[2]['workflowHistory.byEmail'].$regex, 'System');
+    assert.deepEqual(systemMatch['workflowHistory.at'], { $gte: new Date('2026-11-26T22:00:00.000Z'), $lt: new Date('2026-11-27T22:00:00.000Z') });
   } finally {
     server.closeAllConnections();
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -146,6 +174,16 @@ test('FR-126 selected-student export retains student scope, history snapshots, a
   assert.match(csv, /64-00420/);
   assert.match(csv, /"Processed","4","Prior Staff Name","prior@guc.edu.eg","COORDINATOR"/);
   assert.equal(csv.split(/\r\n/).length, 3);
+
+  schedules = [{ _id: oid(24), academicTerm: { name: 'Winter 2026' }, workflowHistory: [
+    { _id: oid(25), action: 'Ready for Student Review', at: new Date('2026-02-02T09:00:00Z') },
+    { _id: oid(23), action: 'Reopened', at: new Date('2026-02-02T10:00:00Z'), byName: 'System', byRole: 'SYSTEM', reason: 'Extra-hours courses were activated.' },
+  ] }];
+  const systemResponse = new TestResponse();
+  await exportStudentScheduleHistory({ ...req, query: { action: 'Reopened', startDate: '2026-02-02', endDate: '2026-02-02', search: 'System' } }, systemResponse, (error) => { throw error; });
+  const systemCsv = systemResponse.text();
+  assert.match(systemCsv, /"64-00420","Reopened","Not yet processed","System","Not applicable","System"/);
+  assert.match(systemCsv, /Extra-hours courses were activated/);
 });
 
 test('FR-126 rejects invalid student scope and filters before starting a CSV download', async () => {

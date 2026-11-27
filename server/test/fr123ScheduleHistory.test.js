@@ -138,6 +138,22 @@ test('legacy workflow versions derive only from unambiguous process/reopen order
   assert.equal(currentScheduleVersion({ workflowHistory: history }), 2);
 });
 
+test('automatic pre-processing reopen displays Not yet processed and leaves first processing at version 1', () => {
+  const history = [
+    { action: 'Ready for Student Review', scheduleVersion: 1 },
+    { action: 'Reopened', byName: 'System', byRole: 'SYSTEM', reason: 'Extra-hours activation' },
+  ];
+  assert.equal(reopenedScheduleVersion({ workflowHistory: history }), null);
+  assert.equal(currentScheduleVersion({ workflowHistory: history }), 0);
+  assert.equal(nextScheduleVersion({ workflowHistory: history }), 1);
+  const afterFirstProcessing = [
+    ...history,
+    { action: 'Ready for Student Review' },
+    { action: 'Processed' },
+  ];
+  assert.deepEqual(resolveWorkflowHistoryVersions(afterFirstProcessing).map((entry) => entry.scheduleVersion ?? null), [1, null, 1, 1]);
+});
+
 test('hydrating legacy workflow entries does not materialize a scheduleVersion field', () => {
   const schedule = StudentSchedule.hydrate({
     _id: oid(11), student: STUDENT_ID, academicTerm: TERM_ID, status: 'Draft',
@@ -269,6 +285,40 @@ test('selected-student endpoint returns required fields and does not rewrite leg
   assert.equal(response.body.entries[0].reason, 'Please revise');
   assert.equal(response.body.entries[1].reason, null);
   assert.equal(legacyHistory[1].scheduleVersion, undefined, 'legacy records remain unchanged');
+});
+
+test('system automatic reopening has explicit display labels in selected-student and global history', async () => {
+  const timestamp = new Date('2026-11-27T09:15:00.000Z');
+  const ready = { _id: oid(24), action: 'Ready for Student Review', at: new Date('2026-11-27T09:00:00Z') };
+  const systemReopen = { _id: oid(25), action: 'Reopened', at: timestamp, reason: 'Extra-hours courses were activated.', byName: 'System', byRole: 'SYSTEM' };
+  const history = [ready, systemReopen];
+  const schedule = { _id: oid(10), academicTerm: { name: 'Winter 2026' }, workflowHistory: history };
+  mock.method(Student, 'findOne', () => query(studentRecord));
+  mock.method(StudentSchedule, 'find', () => query([schedule]));
+  let response = res();
+  await getStudentScheduleHistory({ params: { studentId: '64-12345' }, query: {} }, response, (error) => { throw error; });
+  const selected = response.body.entries[0];
+  assert.equal(selected.scheduleVersion, null);
+  assert.equal(selected.scheduleVersionLabel, 'Not yet processed');
+  assert.equal(selected.staffFullName, 'System');
+  assert.equal(selected.staffEmail, null);
+  assert.equal(selected.staffEmailStatus, 'NOT_APPLICABLE');
+  assert.equal(selected.staffRole, 'System');
+  assert.equal(new Date(selected.at).getTime(), timestamp.getTime());
+  assert.equal(selected.reason, 'Extra-hours courses were activated.');
+
+  mock.method(StudentSchedule, 'aggregate', async () => [{ entries: [{
+    studentId: '64-12345', scheduleId: oid(10), academicTerm: TERM_ID,
+    entry: systemReopen, fullHistory: history,
+  }], total: [{ value: 1 }] }]);
+  mock.method(AcademicTerm, 'find', () => query([{ _id: TERM_ID, name: 'Winter 2026' }]));
+  response = res();
+  await getGlobalScheduleHistory({ query: {} }, response, (error) => { throw error; });
+  const global = response.body.entries[0];
+  assert.equal(global.scheduleVersionLabel, 'Not yet processed');
+  assert.equal(global.staffEmail, null);
+  assert.equal(global.staffEmailStatus, 'NOT_APPLICABLE');
+  assert.equal(global.staffRole, 'System');
 });
 
 test('ambiguous legacy entries display null version and invalid pagination fails before reads', async () => {

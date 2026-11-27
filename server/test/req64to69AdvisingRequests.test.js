@@ -449,15 +449,53 @@ test('FR 65–67: Coordinator searches by student ID, course code, or Advisor em
   assert.equal(dateClause.createdAt.$lt.toISOString(), '2026-12-01T00:00:00.000Z');
 
   const advisorFilterClause = clauses.find(
-    (c) => Array.isArray(c.$or) && c.$or.some((part) => String(part.requestedBy) === String(ADVISOR_1))
+    (c) => c.requestedBy === ADVISOR_1
   );
-  assert.ok(advisorFilterClause, 'Expected advisorId filter clause on requestedBy/legacy advisor');
+  assert.ok(advisorFilterClause, 'Expected advisorId filter to identify the recorded submitter');
 
   const searchClause = clauses.find(
     (c) => Array.isArray(c.$or) && c.$or.some((part) => part.courseCode instanceof RegExp)
   );
   assert.ok(searchClause, 'Expected FR 66 search clause matching courseCode, student, and advisor');
   assert.ok(searchClause.$or.some((part) => part.requestedBy?.$in?.includes(ADVISOR_1)));
+});
+
+test('FR 66: Nour search does not match legacy requests through a currently assigned Advisor', async () => {
+  let studentLookups = 0;
+  let capturedQuery;
+  const res = await withApi(coordinatorUser, '/advising-requests?q=Nour', {
+    setup: () => {
+      mock.method(Student, 'find', (filter) => {
+        studentLookups += 1;
+        // Searching a student's identity is allowed; inferring a submitter from
+        // the current advisor would incorrectly include Mira's legacy request.
+        assert.ok(Array.isArray(filter.$or));
+        assert.ok(filter.$or.some(part => part.fullName?.test('Nour Ashraf')));
+        return query([{ _id: STUDENT_2 }]);
+      });
+      mock.method(User, 'find', () => query([{ _id: ADVISOR_1 }]));
+      mock.method(AdvisingRequest, 'find', (filter) => { capturedQuery = filter; return query([]); });
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(studentLookups, 1);
+  const search = capturedQuery.$and.find(part => part.$or).$or;
+  assert.equal(search.length, 3);
+  assert.ok(search.some(part => part.student?.$in?.includes(STUDENT_2)));
+  assert.ok(search.some(part => part.requestedBy?.$in?.includes(ADVISOR_1)));
+  assert.ok(!search.some(part => part.requestedBy === null));
+});
+
+test('FR 67: Submitting Advisor filter does not infer authorship from student assignments', async () => {
+  let capturedQuery;
+  const res = await withApi(coordinatorUser, `/advising-requests?advisorId=${ADVISOR_1}`, {
+    setup: () => {
+      mock.method(Student, 'find', () => { throw new Error('Student assignments must not determine request authorship'); });
+      mock.method(AdvisingRequest, 'find', (filter) => { capturedQuery = filter; return query([]); });
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.ok(capturedQuery.$and.some(part => part.requestedBy === ADVISOR_1));
 });
 
 test('FR 67: Validates bad status and inverted submission date range', async () => {

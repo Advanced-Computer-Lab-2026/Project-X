@@ -35,7 +35,7 @@ test('FR-118 Administrator panel presents empty historical state and finalizatio
   assert.doesNotMatch(html, /value="[0-9.]+"/);
 });
 
-test('FR-118 panel is mounted only inside the Administrator Advising-student drawer', () => {
+test('FR-118 panel remains Administrator-only in the redesigned Advising student record', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '../client/src/App.jsx'), 'utf8');
-  assert.match(app, /user\.role === 'ADMINISTRATOR' && selected\.type === 'Advising' && <SemesterStandingHistory studentId=\{selected\.id\}/);
+  assert.match(app, /<article className="student-record"[\s\S]*?user\.role === 'ADMINISTRATOR' && selected\.type === 'Advising' && <section className="record-section"[^>]*><SemesterStandingHistory studentId=\{selected\.id\} \/>/);
 });

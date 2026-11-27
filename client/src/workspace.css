@@ -145,6 +145,14 @@
   background: var(--gold);
   border-radius: 0 3px 3px 0;
 }
+.student-nav-group { display:flex;flex-direction:column;gap:2px; }
+.student-nav-title { display:inline-flex;align-items:center;gap:12px; }
+.student-nav-toggle { justify-content:space-between; }
+.student-nav-chevron { flex:none;transition:transform .18s ease; }
+.student-nav-toggle[aria-expanded="true"] .student-nav-chevron { transform:rotate(180deg); }
+.student-subnav { display:grid;gap:2px;margin:0 0 4px 22px;padding-left:8px;border-left:1px solid var(--line);animation:rise-in .16s ease both; }
+.student-subnav .side-nav-item { min-height:38px;padding:8px 10px;gap:9px;font-size:12px; }
+.student-subnav .side-nav-item.current::before { left:-9px; }
 
 .nav-drawer-foot {
   padding: 14px 18px;

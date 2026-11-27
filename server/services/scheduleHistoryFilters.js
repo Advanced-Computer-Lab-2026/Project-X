@@ -134,9 +134,9 @@ export function scheduleHistoryCsvRow(entry) {
   return [
     entry.studentId,
     entry.action,
-    entry.scheduleVersion == null ? 'Not recorded' : entry.scheduleVersion,
+    entry.scheduleVersionLabel ?? (entry.scheduleVersion == null ? 'Not recorded' : entry.scheduleVersion),
     entry.staffFullName,
-    entry.staffEmail,
+    entry.staffEmailStatus === 'NOT_APPLICABLE' ? 'Not applicable' : entry.staffEmail,
     entry.staffRole,
     date,
     entry.action === 'Reopened' ? entry.reason : '',

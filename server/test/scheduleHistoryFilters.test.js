@@ -66,6 +66,17 @@ test('FR-125 searches student IDs and historical staff name/email snapshots case
   assert.equal(matchesScheduleHistoryEntry({ byName: 'New Name' }, '64-00123', filters({ search: 'old name' })), false);
 });
 
+test('FR-125 finds System attribution without treating Not applicable as an email', () => {
+  const systemEntry = { staffFullName: 'System', staffEmail: null, staffEmailStatus: 'NOT_APPLICABLE' };
+  assert.equal(matchesScheduleHistoryEntry(systemEntry, '64-00123', filters({ search: 'system' })), true);
+  assert.equal(matchesScheduleHistoryEntry(systemEntry, '64-00123', filters({ search: 'not applicable' })), false);
+  assert.deepEqual(scheduleHistoryMatch(filters({ search: 'system' })).$or, [
+    { 'studentRecord.studentId': { $regex: 'system', $options: 'i' } },
+    { 'workflowHistory.byName': { $regex: 'system', $options: 'i' } },
+    { 'workflowHistory.byEmail': { $regex: 'system', $options: 'i' } },
+  ]);
+});
+
 test('FR-125 escapes special characters and bounds search length', () => {
   assert.equal(escapeHistorySearch('a+b (c)'), 'a\\+b \\(c\\)');
   assert.equal(matchesScheduleHistoryEntry({ byName: 'A+B (C)' }, '', filters({ search: 'a+b (c)' })), true);

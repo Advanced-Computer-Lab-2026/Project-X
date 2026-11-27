@@ -34,18 +34,24 @@ function pagination(query) {
 }
 
 function publicEntry({ studentId, scheduleId, academicTerm, entry, scheduleHistory }) {
-  const resolved = resolveWorkflowHistoryVersions(scheduleHistory || []);
-  const index = (scheduleHistory || []).findIndex((item) => String(item._id) === String(entry._id));
+  const history = scheduleHistory || [];
+  const resolved = resolveWorkflowHistoryVersions(history);
+  const index = history.findIndex((item) => String(item._id) === String(entry._id));
   const version = index >= 0 ? resolved[index].scheduleVersion : null;
+  const systemActor = entry.byRole === 'SYSTEM';
+  const hasProcessedVersion = index >= 0 && history.slice(0, index).some((item) => item.action === 'Processed');
+  const notYetProcessed = systemActor && entry.action === 'Reopened' && !hasProcessedVersion;
   return {
     studentId,
     scheduleId: String(scheduleId),
     academicTerm: academicTerm?.name || null,
     action: entry.action,
     scheduleVersion: version,
+    scheduleVersionLabel: version == null ? (notYetProcessed ? 'Not yet processed' : 'Not recorded') : String(version),
     staffFullName: entry.byName || null,
     staffEmail: entry.byEmail || null,
-    staffRole: entry.byRole || null,
+    staffEmailStatus: systemActor ? 'NOT_APPLICABLE' : null,
+    staffRole: systemActor ? 'System' : (entry.byRole || null),
     at: entry.at || null,
     reason: entry.action === 'Reopened' ? (entry.reason || '') : null,
   };
@@ -93,19 +99,13 @@ function globalEntry(item, termNames) {
 function selectedHistoryEntries(schedules, studentId, filters) {
   return schedules.flatMap((schedule) => {
     const history = schedule.workflowHistory || [];
-    const versioned = resolveWorkflowHistoryVersions(history);
-    return history.flatMap((entry, index) => ACTIONS.has(entry.action) ? [{
+    return history.flatMap((entry) => ACTIONS.has(entry.action) ? [publicEntry({
       studentId,
-      scheduleId: String(schedule._id),
-      academicTerm: schedule.academicTerm?.name || null,
-      action: entry.action,
-      scheduleVersion: versioned[index]?.scheduleVersion ?? null,
-      staffFullName: entry.byName || null,
-      staffEmail: entry.byEmail || null,
-      staffRole: entry.byRole || null,
-      at: entry.at || null,
-      reason: entry.action === 'Reopened' ? (entry.reason || '') : null,
-    }] : []);
+      scheduleId: schedule._id,
+      academicTerm: schedule.academicTerm,
+      entry,
+      scheduleHistory: history,
+    })] : []);
   }).filter((entry) => matchesScheduleHistoryEntry(entry, studentId, filters))
     .sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0) || a.scheduleId.localeCompare(b.scheduleId));
 }

@@ -161,6 +161,8 @@ kbd { display:flex;align-items:center;gap:2px;padding:3px 5px;border:1px solid v
 .filter-select { width:100%;min-width:0;max-width:220px;height:38px!important;min-height:38px!important;padding:0 20px 0 0;appearance:none;border:0;outline:0;background:transparent;color:var(--ink);font-size:14px;line-height:1.3;cursor:pointer; }
 .filter-select-wrap > svg { position:absolute;right:6px;pointer-events:none; }
 .more-filters,.clear-filters { display:flex;align-items:center;gap:5px;min-height:40px;padding:0 8px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--muted);font-size:14px;white-space:nowrap; }
+.missing-offering-action { display:flex;flex-direction:column;align-items:flex-start;gap:7px;max-width:300px;white-space:normal; }
+.offering-request-button { max-width:100%;min-height:34px!important;padding:5px 9px!important;white-space:normal;text-align:left;text-decoration:none;line-height:1.35; }
 .more-filters:hover,.clear-filters:hover { color:var(--teal); }
 .clear-filters { margin-left:auto;color:var(--teal); }
 .extra-filters { display:none;gap:6px;padding:7px 13px;border-bottom:1px solid var(--line);background:var(--surface); }
@@ -282,6 +284,8 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .assignment-select { height:31px;position:relative;display:flex;align-items:center;margin-top:12px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink); }
 .assignment-select select { width:100%;height:100%;appearance:none;border:0;outline:0;background:transparent;color:var(--ink);font-size:9px; }
 .assignment-select svg { position:absolute;right:8px;pointer-events:none;color:var(--muted); }
+.draft-term-select { width:min(100%,360px);height:44px;min-height:44px;display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:12px;padding:0 12px;border-radius:6px;font-size:14px;line-height:1.3;white-space:nowrap; }
+.draft-term-select select { min-width:0;height:42px!important;min-height:42px!important;padding:0 28px 0 0;font-size:14px;line-height:1.3; }
 .assignment-control p { margin:8px 0 0;color:var(--muted);font-size:8px;line-height:1.5; }
 .timeline { margin:12px 0 0 3px; }
 .timeline-item { position:relative;display:flex;align-items:center;gap:10px;min-height:25px;color:var(--muted);font-size:9px; }
@@ -314,6 +318,23 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .date-input { width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:4px;outline:0;background:var(--paper);color:var(--ink);font-size:10px; }
 .date-input:focus { border-color:#92b5a8;box-shadow:0 0 0 3px rgba(47,113,94,.09); }
 .term-form-grid .field-hint { display:block;line-height:1.4; }
+.academic-term-form { width:min(1080px,calc(100% - 32px));max-width:1080px;margin:0 auto 40px;padding:clamp(24px,4vw,44px);border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:12px;background:var(--surface);box-shadow:0 14px 36px rgba(22,55,49,.08); }
+.academic-term-form h2 { margin:4px 0 8px;font:500 clamp(26px,3vw,34px)/1.2 'Playfair Display',Georgia,serif;color:var(--ink); }
+.academic-term-form > .eyebrow { color:var(--teal);font:600 11px 'DM Mono',monospace;letter-spacing:.12em; }
+.academic-term-form > p { margin:0 0 24px;color:var(--muted);font-size:15px;line-height:1.6; }
+.academic-term-form > .field-label { margin:0 0 8px;font-size:14px; }
+.term-name-input { display:block;width:100%;min-width:0;height:48px;box-sizing:border-box;padding:0 14px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font:400 16px 'DM Sans',sans-serif; }
+.term-name-input:focus,.academic-term-form .date-input:focus { outline:0;border-color:var(--teal);box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 14%,transparent); }
+.academic-term-form .term-form-grid { gap:0 20px; }
+.academic-term-form .term-form-grid label { min-width:0; }
+.academic-term-form .term-form-grid .field-label { margin:18px 0 8px;font-size:14px; }
+.academic-term-form .date-input { display:block;width:100%;min-width:0;height:48px;box-sizing:border-box;padding:0 12px;border-radius:7px;background:var(--paper);font:400 15px 'DM Sans',sans-serif; }
+.academic-term-form .modal-note { margin:24px 0 18px;padding:13px 15px;border-radius:0 7px 7px 0;font-size:13px; }
+.academic-term-form .modal-submit { min-height:46px;margin-top:0;padding-inline:18px;border-radius:7px; }
+@media (max-width:520px) {
+  .academic-term-form { width:calc(100% - 24px);padding:22px 18px; }
+  .academic-term-form .term-form-grid { grid-template-columns:minmax(0,1fr); }
+}
 .course-modal { width:min(580px,100%); }
 .course-form-grid { display:grid;grid-template-columns:1fr 1fr;gap:0 12px; }
 .course-form-grid .field-label { margin-top:15px; }
@@ -558,4 +579,169 @@ tr:hover .student-avatar { transform:scale(1.04); }
   .student-record-page .workflow-detail { align-items:flex-start; flex-direction:column; gap:4px; }
   .student-record-page .assignment-control { padding:10px; }
   .student-record-page .drawer-actions { padding:14px; }
+}
+
+/* Full-page student record: clearer hierarchy and more readable academic details. */
+.student-record-page { padding:clamp(20px,3.2vw,48px) clamp(16px,4vw,56px); }
+.student-record { width:min(1280px,100%);margin:0 auto;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 12px 34px rgba(21,45,40,.06); }
+.student-record-toolbar { min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 28px;border-bottom:1px solid var(--line); }
+.student-record-toolbar .eyebrow { margin:0;font-size:10px; }
+.student-record-toolbar p { margin:6px 0 0;color:var(--muted);font-size:13px; }
+.student-record-toolbar .back-button { min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:550;transition:background .16s ease,border-color .16s ease,transform .16s ease; }
+.student-record-toolbar .back-button:hover { border-color:var(--teal);background:var(--soft);transform:translateY(-1px); }
+.student-record-identity { position:relative;isolation:isolate;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;overflow:hidden;padding:clamp(24px,3vw,38px);background:radial-gradient(circle at 93% 16%,rgba(213,179,103,.16),transparent 23%),radial-gradient(circle at 87% 100%,rgba(255,255,255,.08),transparent 28%),linear-gradient(116deg,#153f39,#23695c);border-bottom:4px solid var(--gold);color:#fbfaf5; }
+.student-record-identity::after { content:'';position:absolute;z-index:-1;right:8%;top:-126px;width:320px;aspect-ratio:1;border:1px solid rgba(222,190,120,.22);border-radius:50%;box-shadow:0 0 0 22px rgba(222,190,120,.04),0 0 0 48px rgba(222,190,120,.03),0 0 0 78px rgba(222,190,120,.02);pointer-events:none; }
+.student-record-avatar { width:72px;height:72px;display:grid;place-items:center;border:2px solid #dfbd73;border-radius:50%;background:#f5f3e8;color:#174b43;font:600 22px 'Playfair Display',serif;box-shadow:0 4px 15px rgba(8,31,27,.18); }
+.student-record-name { min-width:0; }
+.student-record-badges { display:flex;align-items:center;flex-wrap:wrap;gap:8px; }
+.student-record-name h1 { margin:8px 0 4px;color:#fffdf8;font:500 clamp(27px,3vw,36px)/1.12 'Playfair Display',serif;letter-spacing:-.025em; }
+.student-record-name > a { color:#f6e7c2;font-size:14px;overflow-wrap:anywhere;text-decoration:none; }
+.student-record-name > a:hover { color:white;text-decoration:underline;text-underline-offset:3px; }
+.student-record-name .type-label,.student-record-name .account-label { min-height:25px;padding:4px 9px;font-size:11px; }
+.student-record-name .type-label { border:1px solid rgba(237,212,153,.55);background:#f5f0df;color:#174b43; }
+.student-record-name .account-label { border:1px solid rgba(255,255,255,.23);background:rgba(255,255,255,.1);color:#f9f6ed; }
+.student-record-id { min-width:136px;display:flex;flex-direction:column;gap:7px;padding:13px 16px;border:1px solid rgba(255,255,255,.27);border-radius:8px;background:rgba(7,45,39,.2);backdrop-filter:blur(6px); }
+.student-record-id span { color:#ead399;font:10px 'DM Mono',monospace;letter-spacing:.09em; }
+.student-record-id b { color:#fffdf8;font-size:16px;font-weight:650;font-variant-numeric:tabular-nums; }
+.student-record-layout { display:grid;grid-template-columns:minmax(0,1.65fr) minmax(285px,.85fr);align-items:start;gap:20px;padding:22px; }
+.student-record-primary,.student-record-sidebar { min-width:0;display:grid;align-content:start;gap:18px; }
+.student-record .record-section { min-width:0;padding:22px;border:1px solid var(--line);border-radius:10px;background:var(--surface); }
+.record-section-heading { display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:19px; }
+.record-section-heading .eyebrow { margin:0;color:var(--muted);font-size:10px; }
+.record-section-heading h2 { margin:6px 0 0;color:var(--ink);font:500 22px/1.2 'Playfair Display',serif;letter-spacing:-.015em; }
+.record-section-index { padding-top:1px;color:#b88b4b;font:11px 'DM Mono',monospace; }
+.student-facts { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0;border-top:1px solid var(--line); }
+.student-facts > div { min-width:0;display:flex;flex-direction:column;gap:7px;padding:15px 14px 14px 0;border-bottom:1px solid var(--line); }
+.student-facts > div:nth-child(3n+2),.student-facts > div:nth-child(3n) { padding-left:16px;border-left:1px solid var(--line); }
+.student-facts dt { color:var(--muted);font-size:12px;line-height:1.35; }
+.student-facts dd { margin:0;color:var(--ink);font-size:15px;font-weight:600;line-height:1.45;overflow-wrap:anywhere; }
+.student-record .record-workflow-card { margin:0;padding:17px;border-radius:8px;background:var(--paper); }
+.student-record .record-workflow-card .workflow-label { font-size:13px; }
+.student-record .record-workflow-card .workflow-card-head .table-muted { font-size:12px; }
+.student-record .record-workflow-card .workflow-detail { align-items:flex-start;margin-top:14px;padding-top:13px;font-size:13px;line-height:1.5; }
+.student-record .record-workflow-card .workflow-detail b { max-width:65%;text-align:right; }
+.student-record .record-advising-summary { padding:0;border:0;background:transparent; }
+.student-record .record-advising-summary > .record-section-heading { align-items:center;padding:0 2px 2px; }
+.record-term-select { position:relative;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px; }
+.record-term-select select { width:190px;height:40px;padding:0 34px 0 12px;appearance:none;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:500;font-family:inherit; }
+.record-term-select select:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
+.record-term-select svg { position:absolute;right:12px;color:var(--muted);pointer-events:none; }
+.student-record .record-advising-summary .advisor-panel { margin-top:0!important;border-radius:10px; }
+.student-record .record-assignment { margin:0;padding:16px;border-radius:8px;background:var(--paper); }
+.student-record .record-assignment .assignment-current { align-items:flex-start;gap:11px; }
+.student-record .record-assignment .assignment-current b { font-size:14px;line-height:1.4; }
+.student-record .record-assignment .assignment-current small { font-size:11px;line-height:1.45;overflow-wrap:anywhere; }
+.student-record .record-assignment .assignment-select { height:42px;margin-top:16px;border-radius:7px; }
+.student-record .record-assignment .assignment-select select { font-size:13px; }
+.student-record .record-assignment p { margin-top:12px;font-size:12px;line-height:1.55; }
+.student-record .record-timeline { margin:0;padding:2px 0 0 4px; }
+.student-record .record-timeline .timeline-item { align-items:flex-start;gap:11px;padding-bottom:15px;color:var(--ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere; }
+.student-record .record-timeline .timeline-item:last-child { padding-bottom:0; }
+.student-record .record-timeline .table-muted { font-size:13px;line-height:1.5; }
+.student-record .record-actions { display:grid;gap:11px;padding:17px;border:1px solid var(--line);border-radius:10px;background:var(--paper); }
+.student-record .record-actions .btn-primary,.student-record .record-actions .deactivate-action,.student-record .record-actions .activate-action { min-height:44px;justify-content:space-between;padding:0 14px;border-radius:7px;font-size:13px; }
+.student-record .record-actions .permission-note { margin:0;font-size:12px;line-height:1.55; }
+.student-record :focus-visible { outline-color:var(--teal); }
+@media (max-width:920px) {
+  .student-record-layout { grid-template-columns:minmax(0,1.25fr) minmax(260px,.9fr);gap:14px;padding:16px; }
+  .student-record-primary,.student-record-sidebar { gap:14px; }
+  .student-record .record-section { padding:18px; }
+  .student-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .student-facts > div:nth-child(3n+2),.student-facts > div:nth-child(3n) { padding-left:0;border-left:0; }
+  .student-facts > div:nth-child(even) { padding-left:14px;border-left:1px solid var(--line); }
+}
+@media (max-width:700px) {
+  .student-record-page { padding:12px; }
+  .student-record { border-radius:9px; }
+  .student-record-toolbar { min-height:65px;padding:12px 15px; }
+  .student-record-toolbar p { font-size:12px; }
+  .student-record-toolbar .back-button { min-height:38px;padding:0 9px;font-size:12px; }
+  .student-record-identity { grid-template-columns:auto minmax(0,1fr);gap:13px;padding:22px 15px; }
+  .student-record-avatar { width:56px;height:56px;font-size:18px; }
+  .student-record-name h1 { font-size:27px; }
+  .student-record-name > a { font-size:13px; }
+  .student-record-id { grid-column:2;min-width:0;flex-direction:row;align-items:center;justify-content:space-between;padding:8px 10px; }
+  .student-record-id b { font-size:14px; }
+  .student-record-layout { grid-template-columns:minmax(0,1fr);padding:12px; }
+  .student-record-primary,.student-record-sidebar { gap:12px; }
+  .student-record .record-section { padding:16px; }
+  .record-section-heading { margin-bottom:14px; }
+  .record-section-heading h2 { font-size:20px; }
+  .student-facts > div { padding:12px 10px 12px 0; }
+  .student-facts dt { font-size:11px; }
+  .student-facts dd { font-size:14px; }
+  .record-term-select { align-items:flex-start;flex-direction:column;gap:6px;font-size:11px; }
+  .record-term-select select { width:min(190px,42vw);height:38px;font-size:12px; }
+}
+@media (max-width:420px) {
+  .student-record-toolbar { align-items:flex-start;flex-direction:column;gap:10px; }
+  .student-record-identity { grid-template-columns:auto minmax(0,1fr); }
+  .student-record-badges { align-items:flex-start;flex-direction:column; }
+  .student-facts { grid-template-columns:1fr; }
+  .student-facts > div:nth-child(even) { padding-left:0;border-left:0; }
+  .student-record .record-workflow-card .workflow-detail { flex-direction:column;gap:5px; }
+  .student-record .record-workflow-card .workflow-detail b { max-width:none;text-align:left; }
+}
+
+/* Academic record pages opened from dashboards and student lists. */
+.academic-record-page { width:min(1480px,100%);margin:0 auto;padding:clamp(18px,3vw,38px) clamp(16px,4vw,54px) 48px; }
+.academic-record-page > .back-button { min-height:42px;margin-bottom:16px;padding:0 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font-size:13px;transition:background .16s ease,border-color .16s ease,transform .16s ease; }
+.academic-record-page > .back-button:hover { border-color:var(--teal);background:var(--soft);transform:translateY(-1px); }
+.academic-record-page .academic-record-identity { position:relative;isolation:isolate;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:18px;overflow:hidden;margin:0 0 20px;padding:24px clamp(18px,3vw,34px);border:1px solid #24594f;border-bottom:4px solid var(--gold);border-radius:10px;background:radial-gradient(circle at 94% 0,rgba(217,185,113,.18),transparent 25%),linear-gradient(115deg,#153f39,#23695c);color:#fbfaf5; }
+.academic-record-page .academic-record-identity::after { content:'';position:absolute;z-index:-1;right:7%;top:-150px;width:300px;aspect-ratio:1;border:1px solid rgba(222,190,120,.25);border-radius:50%;box-shadow:0 0 0 24px rgba(222,190,120,.045),0 0 0 50px rgba(222,190,120,.03);pointer-events:none; }
+.academic-record-page .academic-record-avatar { width:64px;height:64px;display:grid;place-items:center;border:2px solid #dfbd73;border-radius:50%;background:#f3f0e5;color:#174b43;font:600 20px 'Playfair Display',serif; }
+.academic-record-page .academic-record-person { min-width:0; }
+.academic-record-page .academic-record-person .eyebrow { margin:0;color:#efd69e;font-size:10px;letter-spacing:.12em; }
+.academic-record-page .academic-record-person h2 { margin:7px 0 5px;color:#fffdf8;font:500 clamp(26px,3vw,34px)/1.15 'Playfair Display',serif;letter-spacing:-.02em; }
+.academic-record-page .academic-record-person p { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;color:#eee9db;font-size:14px;line-height:1.5;overflow-wrap:anywhere; }
+.academic-record-page .academic-record-separator { color:#dfbd73; }
+.academic-record-page .academic-record-actions { display:grid;justify-items:end;gap:10px; }
+.academic-record-page .academic-record-actions .account-label { padding:7px 10px;border:1px solid rgba(255,255,255,.24);border-radius:99px;background:rgba(255,255,255,.1);color:#fffdf8;font-size:12px;white-space:nowrap; }
+.academic-record-page .academic-record-actions .account-label i { background:#8bd0a7; }
+.academic-record-page .academic-record-tabs { display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px;padding-bottom:12px;border-bottom:1px solid var(--line); }
+.academic-record-page .academic-record-tabs [role="tab"] { min-height:44px;padding:0 15px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:14px;font-weight:600;line-height:1.3;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease; }
+.academic-record-page .academic-record-tabs [role="tab"]:hover { transform:translateY(-1px);border-color:var(--teal);background:var(--soft); }
+.academic-record-page .academic-record-tabs [role="tab"][aria-selected="true"] { border-color:var(--teal);background:var(--teal);color:#fff; }
+.academic-record-page :is(.directory-panel,.directory-panel > .drawer-body) { min-width:0; }
+.academic-record-page .directory-panel { border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px rgba(21,45,40,.035); }
+.academic-record-page .drawer-body { padding:clamp(18px,2.4vw,28px); }
+.academic-record-page .drawer-section-title { margin:0 0 8px;color:var(--ink);font:600 19px/1.3 'DM Sans',sans-serif;letter-spacing:-.01em;text-transform:none; }
+.academic-record-page .drawer-section-title span { color:#b88b4b;font:11px 'DM Mono',monospace;letter-spacing:.04em; }
+.academic-record-page .drawer-section-title.spaced { margin-top:26px; }
+.academic-record-page .detail-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;padding:8px 0 0;border-top:1px solid var(--line); }
+.academic-record-page .detail-grid > div { min-width:0;gap:6px;padding:13px 0;border-bottom:1px solid var(--line); }
+.academic-record-page .detail-grid small { color:var(--muted);font:600 11px/1.4 'DM Sans',sans-serif;letter-spacing:.035em; }
+.academic-record-page .detail-grid b { color:var(--ink);font-size:15px;line-height:1.45;overflow-wrap:anywhere; }
+.academic-record-page .assignment-control { margin-top:16px;padding:16px;border-color:color-mix(in srgb,var(--teal) 25%,var(--line));border-radius:9px;background:var(--soft); }
+.academic-record-page .assignment-current { align-items:flex-start;gap:12px; }
+.academic-record-page .assignment-current > span:last-child { gap:5px; }
+.academic-record-page .assignment-current small { color:var(--muted);font:600 11px/1.4 'DM Sans',sans-serif;letter-spacing:.03em; }
+.academic-record-page .assignment-current b { color:var(--ink);font-size:15px;line-height:1.45; }
+.academic-record-page .assignment-current small:last-child { font-size:12px;overflow-wrap:anywhere; }
+.academic-record-page .advisor-avatar.small { width:40px;height:40px;flex:none;font-size:14px; }
+.academic-record-page .workflow-card { margin-top:10px;padding:17px;border-radius:9px; }
+.academic-record-page .workflow-card-head .table-muted { font-size:12px; }
+.academic-record-page .workflow-label { font-size:13px; }
+.academic-record-page .workflow-detail { align-items:flex-start;margin-top:14px;padding-top:13px;font-size:13px;line-height:1.5; }
+.academic-record-page .workflow-detail b { max-width:62%;font-weight:600;text-align:right; }
+.academic-record-page .content-tabs { gap:6px;margin:16px 0;border-bottom-color:var(--line); }
+.academic-record-page .content-tabs button { min-height:40px;padding:8px 13px;font-size:13px; }
+.academic-record-page :is(h2,h3) { line-height:1.3; }
+.academic-record-page :is(.directory-panel, .workflow-card, .assignment-control, .academic-record-panel):focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
+@media (max-width:760px) {
+  .academic-record-page { padding:16px 14px 32px; }
+  .academic-record-page .academic-record-identity { grid-template-columns:auto minmax(0,1fr);gap:13px;padding:20px 16px; }
+  .academic-record-page .academic-record-avatar { width:52px;height:52px;font-size:17px; }
+  .academic-record-page .academic-record-person h2 { font-size:25px; }
+  .academic-record-page .academic-record-person p { font-size:13px; }
+  .academic-record-page .academic-record-actions { grid-column:2;justify-items:start; }
+  .academic-record-page .academic-record-tabs { flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding:0 2px 12px;scrollbar-width:thin; }
+  .academic-record-page .academic-record-tabs [role="tab"] { flex:none; }
+  .academic-record-page .detail-grid { gap:0 14px; }
+}
+@media (max-width:480px) {
+  .academic-record-page .detail-grid { grid-template-columns:minmax(0,1fr); }
+  .academic-record-page .workflow-card-head { align-items:flex-start;flex-direction:column; }
+  .academic-record-page .workflow-detail { flex-direction:column;gap:5px; }
+  .academic-record-page .workflow-detail b { max-width:none;text-align:left; }
 }

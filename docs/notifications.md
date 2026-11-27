@@ -302,3 +302,14 @@ pointing to Playwright and optional `BROWSER_EXECUTABLE_PATH` pointing to Chrome
 This uses mocked HTTP and verifies all five roles without database writes.
 Browser checks should cover empty/loading/error states, reading and reopening,
 pagination, keyboard focus/Escape, and availability to every role.
+
+When approved extra-hours activation returns a schedule from Ready for Student
+Review to Draft, FR-117 also sends the active owning Advising Student a separate
+schedule-reopened notification. It is emitted only after the status-conditional
+reopening succeeds, in the same settlement transaction as activation and the
+payment or deferral notification. Its stable identity includes the schedule and
+extra-hours request; a failed notification aborts that transaction. The
+workflow-history actor is recorded as System rather than a staff member. This
+system-generated history representation is an implementation interpretation;
+version and identity display details are documented with the FR-123–126 history
+views.

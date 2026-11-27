@@ -14,6 +14,9 @@ function StatePanel({ icon, title, text, action, role = 'status' }) {
 
 const slotName = (slot) => `${slot.type} ${slot.meetingNumber ?? 1}`;
 const slotTime = (slot) => `${slot.day} ${slot.startTime}–${slot.endTime}`;
+// Assigned slots are listed in the order of the week (Saturday first), then by start time.
+const WEEK_DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const byWeekOrder = (a, b) => WEEK_DAYS.indexOf(a.day) - WEEK_DAYS.indexOf(b.day) || String(a.startTime).localeCompare(String(b.startTime));
 
 function SlotOptions({ studentId, termId, course, version, onChanged, onClose }) {
   const [data, setData] = useState(null);
@@ -40,6 +43,22 @@ function SlotOptions({ studentId, termId, course, version, onChanged, onClose })
         ? await changeCourseSlot(studentId, termId, course.courseCode, slot.replacesSlotId, slot._id)
         : await assignCourseSlots(studentId, termId, course.courseCode, [slot._id]);
       onChanged(schedule, `${slotName(slot)} of ${course.courseCode} ${slot.replacesSlotId ? 'changed to' : 'assigned to'} group ${slot.group}.`);
+    } catch (failure) {
+      setActionError(failure);
+      setAttempt((value) => value + 1);
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  // Same removal as the trash icon of the course table (FR78), offered next to the assigned slot.
+  const unassign = async (slot) => {
+    if (!window.confirm(`Remove ${slotName(slot)} group ${slot.group} from ${course.courseCode}? Its seat is released.`)) return;
+    setBusyId(slot._id);
+    setActionError(null);
+    try {
+      const schedule = await removeCourseSlot(studentId, termId, course.courseCode, slot._id);
+      onChanged(schedule, `${slotName(slot)} group ${slot.group} removed from ${course.courseCode}.`);
     } catch (failure) {
       setActionError(failure);
       setAttempt((value) => value + 1);
@@ -77,7 +96,16 @@ function SlotOptions({ studentId, termId, course, version, onChanged, onClose })
                   <td><span className="table-muted">{slot.location}</span></td>
                   <td>{slot.remainingCapacity} / {slot.capacity}</td>
                   <td>
-                    {slot.assigned ? <span className="workflow-label green"><i/>Assigned</span>
+                    {slot.assigned ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <span className="workflow-label green"><i/>Assigned</span>
+                        {data.editable && (
+                          <button className="danger-button" disabled={Boolean(busyId)} aria-label={`Remove ${slotName(slot)} group ${slot.group}`} onClick={() => unassign(slot)}>
+                            {busyId === slot._id ? <LoaderCircle size={13}/> : <Trash2 size={13}/>} Remove
+                          </button>
+                        )}
+                      </span>
+                    )
                       : slot.blockedReason ? <span className="table-muted">{slot.blockedReason}</span>
                         : data.editable && <button className="btn-primary" disabled={Boolean(busyId)} onClick={() => assign(slot)}>
                           {busyId === slot._id ? <LoaderCircle size={13}/> : slot.replacesSlotId ? <ArrowLeftRight size={13}/> : <Plus size={13}/>}
@@ -199,7 +227,7 @@ function ScheduleSlots({ student, termId: controlledTermId, reloadKey, onSchedul
                       <tr key={course.courseCode} style={{ cursor: 'default' }}>
                         <td><span className="date-label">{course.courseCode}</span><br/><b>{course.courseName}</b></td>
                         <td>
-                          {course.slots.length === 0 ? <span className="table-muted">None yet</span> : course.slots.map((slot) => (
+                          {course.slots.length === 0 ? <span className="table-muted">None yet</span> : [...course.slots].sort(byWeekOrder).map((slot) => (
                             <div key={slot.slotId} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
                               <span><b>{slotName(slot)}</b> · G{slot.group} · <span className="table-muted">{slotTime(slot)} · {slot.location}</span></span>
                               {schedule.editable && (

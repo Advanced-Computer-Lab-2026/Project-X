@@ -141,8 +141,8 @@ export default function ScheduleHistory({ studentId, onBack }) {
                 <tr key={`${entry.scheduleId}-${entry.action}-${entry.at}-${index}`}>
                   <td><b>{entry.studentId}</b></td>
                   <td><span className={`workflow-label ${entry.action === 'Reopened' ? 'gold' : 'green'}`}><i/>{entry.action}</span></td>
-                  <td>{entry.scheduleVersion === null ? <span className="table-muted">Not recorded</span> : entry.scheduleVersion}</td>
-                  <td><b>{entry.staffFullName || '—'}</b><small className="blocker-label">{[entry.staffEmail, entry.staffRole].filter(Boolean).join(' · ') || '—'}</small></td>
+                  <td>{entry.scheduleVersion === null ? <span className="table-muted">{entry.scheduleVersionLabel || 'Not recorded'}</span> : entry.scheduleVersion}</td>
+                  <td><b>{entry.staffFullName || '—'}</b><small className="blocker-label">{[entry.staffEmailStatus === 'NOT_APPLICABLE' ? 'Not applicable' : entry.staffEmail, entry.staffRole].filter(Boolean).join(' · ') || '—'}</small></td>
                   <td><span className="date-label">{dateLabel(entry.at)}</span><small className="blocker-label">{timeLabel(entry.at)}</small></td>
                   <td style={{ whiteSpace: 'normal' }}>{entry.action === 'Reopened' ? (entry.reason || '—') : <span className="table-muted">—</span>}</td>
                 </tr>

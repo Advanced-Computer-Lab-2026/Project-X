@@ -2,17 +2,18 @@
 // every entry records the worksheet row it came from, and anything the workbook leaves
 // open is listed in `flags` instead of being filled in.
 //
-// The workbook gives CONTACT hours (lecture / tutorial / lab / total per week). It has no
-// credit-hour column, no offering season, and no official elective codes.
+// The curriculum sheet gives lecture / tutorial / lab / total hours. The catalogue's
+// creditHours value is sourced from Total Hours; the sheet gives no offering season or
+// official elective codes.
 export const SOURCE = {
-  workbook: 'GUC_316_70_71577_2026-10-05T10_27_22.xlsx',
+  workbook: 'University Scheduling System Requirements.xlsx',
   sheet: 'MET and DMET Curriculum',
   note: '2 hours = 1 lecture or 1 tutorial or 1 lab. The 8th semester is the bachelor project.',
 };
 
 // scope: 'Common' (both majors), 'CS' ("For CSEN Major") or 'DMET' ("For DMET Major").
 const course = (row, code, title, lecture, tutorial, lab, total, prerequisites, semester, scope, extra = {}) => ({
-  code, title, hours: { lecture, tutorial, lab, total }, prerequisites,
+  code, title, type: 'core', hours: { lecture, tutorial, lab, total }, prerequisites,
   placements: [{ semester, scope, row }], flags: [], ...extra,
 });
 
@@ -98,11 +99,13 @@ export const CURRICULUM = [
   course(113, 'DMET 1003', 'Audio and Acoustics', 2, 2, 0, 4, ['DMET 603', 'COMM 401'], 10, 'DMET'),
 ];
 
-// "Usually assigned from semesters 1-4". The workbook gives only a total number of hours:
-// no semester, no lecture/tutorial split and no prerequisites.
+// The workbook says these are usually assigned from semesters 1-4 and gives only a total
+// number of hours. The user rule makes them available in every semester (1-10).
+const ALL_SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 const language = (row, code, title, total, category, extra = {}) => ({
-  code, title, category, hours: { lecture: null, tutorial: null, lab: null, total }, prerequisites: [],
-  placements: [], row, flags: ['The workbook gives no semester, no lecture/tutorial split and no prerequisites for this course.'], ...extra,
+  code, title, category, type: category === 'German' ? 'huma' : 'core', hours: { lecture: null, tutorial: null, lab: null, total }, prerequisites: [],
+  placements: ALL_SEMESTERS.map((semester) => ({ semester, scope: 'Common', row })), row,
+  flags: ['The workbook says usually semesters 1–4; the project rule makes this language course available in semesters 1–10. The workbook gives no lecture/tutorial split or prerequisites.'], ...extra,
 });
 export const LANGUAGE_COURSES = [
   language(119, 'AS 102', 'English for Academic Pruposes', 2, 'English', { titleNote: 'Title spelled as in the workbook.' }),
