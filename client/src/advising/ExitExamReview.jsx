@@ -49,6 +49,7 @@ export default function ExitExamReview({ student, initialRecordId = null }) {
       if (['PLAN_CHANGED', 'REQUEST_CHANGED', 'REQUEST_ALREADY_DECIDED', 'EXIT_EXAM_NOT_ELIGIBLE'].includes(failure.code)) {
         try {
           const refreshed = await request(`/exit-exams/${encodeURIComponent(selected.request._id)}`);
+          setRows(current => current.map(item => item._id === refreshed.request._id ? { ...item, ...refreshed.request } : item));
           setSelected(refreshed); setDecision('');
         } catch { /* Keep the original decision error and retry guidance. */ }
       }

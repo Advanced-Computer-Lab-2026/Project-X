@@ -1,0 +1,5 @@
+.academic-record-tabs-nav { display:flex;align-items:flex-start;gap:8px;min-width:0;margin-bottom:18px; }
+.app .academic-record-page .academic-record-tabs-nav .academic-record-tabs { flex:1;min-width:0;margin:0; }
+.academic-record-tabs-nav .academic-record-tab-scroll { flex:none;width:36px;height:44px;border-color:var(--line);background:var(--surface);color:var(--teal);border-radius:7px; }
+.academic-record-tabs-nav .academic-record-tab-scroll:disabled { opacity:.4;cursor:default; }
+.academic-record-tabs-nav .academic-record-tab-scroll:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }

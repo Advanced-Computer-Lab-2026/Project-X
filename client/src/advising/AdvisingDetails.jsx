@@ -2,6 +2,7 @@ import FilterToolbar from '../components/FilterToolbar.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import GraduationDrafts from './GraduationDrafts.jsx';
+import AcademicRecordTabs from './AcademicRecordTabs.jsx';
 import ExitExamReview from './ExitExamReview.jsx';
 import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
@@ -927,20 +928,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
         </div>
       ) : (
         <>
-          {!hideTabs && <div className="academic-record-tabs" role="tablist" aria-label={self ? 'My academic record sections' : 'Advising details sections'} onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const tabButtons = [...event.currentTarget.querySelectorAll('[role="tab"]')];
-            const selectedIndex = tabButtons.findIndex((button) => button.getAttribute('aria-selected') === 'true');
-            const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabButtons.length - 1 : (selectedIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabButtons.length) % tabButtons.length;
-            tabButtons[nextIndex]?.focus();
-            const nextId = tabButtons[nextIndex]?.dataset.tabId;
-            if (nextId) setTabId(nextId);
-          }}>
-            {pageTabs.map((item) => (
-              <button key={item.id} id={`academic-record-tab-${item.id}`} data-tab-id={item.id} role="tab" aria-controls="academic-record-panel" aria-selected={item.id === currentTab} tabIndex={item.id === currentTab ? 0 : -1} className={item.id === currentTab ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
-            ))}
-          </div>}
+          {!hideTabs && <AcademicRecordTabs items={pageTabs} currentTab={currentTab} onChange={setTabId} label={self ? 'My academic record sections' : 'Advising details sections'}/>}
           {self && currentTab === 'history' && <label className="academic-record-term">
             <span className="academic-record-term-label">Academic term</span>
             <span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span>

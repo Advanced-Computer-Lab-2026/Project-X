@@ -7,6 +7,7 @@ import ExitExamRequest from './ExitExamRequest.jsx';
 import { orderGraduationAssignments, prerequisiteGuidance } from './graduationPrerequisites.js';
 
 const normalizeCourseCode = value => String(value || '').replace(/\s+/g, '').toUpperCase();
+const validationKeyFor = (year, assignments, planId, courseRecord) => JSON.stringify([String(year), planId || null, assignments, courseRecord]);
 const decisionForPlan = plan => plan?.decisions?.at(-1) || plan?.decision;
 const offeredTerms = course => {
   const seasons = ['Winter', 'Spring', 'Summer'];
@@ -28,7 +29,7 @@ export default function GraduationDrafts({ student }) {
       .catch(error => { if (error.name !== 'AbortError') setFailure(error); });
     return () => controller.abort();
   }, [path, reload]);
-  const refresh = async () => { const data = await request(path); setCourseRecord(data.courseRecord); };
+  const refresh = async () => { const data = await request(path); setCourseRecord(data.courseRecord); return data.courseRecord; };
   if (failure) return <div className="advisor-panel graduation-drafts"><div className="graduation-body form-error" role="alert"><b>{failure.message}</b><span>{failure.hint}</span><button type="button" className="text-button" onClick={() => setReload(value => value + 1)}>Retry graduation requirements</button></div></div>;
   if (!courseRecord) return <div className="advisor-panel graduation-drafts"><p className="graduation-feedback" role="status">Loading graduation requirements...</p></div>;
   return <GraduationDraftEditor student={{ ...student, courseRecord }} refreshRequirements={refresh}/>;
@@ -46,7 +47,9 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [action, setAction] = useState('load');
-  const [validation, setValidation] = useState(null);
+  const [validationState, setValidationState] = useState(null);
+  const [showValidation, setShowValidation] = useState(false);
+  const assignmentKey = JSON.stringify(assignments);
   const [feasibility, setFeasibility] = useState(null), [feasibilityError, setFeasibilityError] = useState(null);
   const feasibilityRequest = useRef(null);
   useEffect(() => () => feasibilityRequest.current?.abort(), []);
@@ -76,7 +79,7 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
       if (!opened) document.getElementById('graduation-saved')?.focus();
     }
   }, [confirmDelete]);
-  useEffect(() => { setValidation(null); }, [assignments, year, opened]);
+  useEffect(() => { setValidationState(null); setShowValidation(false); }, [assignmentKey, year, opened?._id]);
   useEffect(() => { setFeasibility(null); setFeasibilityError(null); }, [year, opened?._id]);
   const path = `/graduation-plans/${encodeURIComponent(student._id)}/drafts`;
   useEffect(() => {
@@ -113,6 +116,9 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
   const approvedExitCode = opened?.academicYear === `${year}-${Number(year) + 1}` ? normalizeCode(exitExamApproval?.courseCode) : '';
   const remainingCourses = student.courseRecord?.remaining || [];
   const completedCourses = student.courseRecord?.completed || [];
+  const completedCodes = new Set(completedCourses.map(course => normalizeCode(course.courseCode)));
+  const validationKey = validationKeyFor(year, assignments, opened?._id, student.courseRecord);
+  const validation = validationState?.key === validationKey ? validationState.result : null;
   const courseDetails = new Map(remainingCourses.map(course => [normalizeCode(course.courseCode), course]));
   const ordered = orderGraduationAssignments(assignments, remainingCourses, completedCourses);
   const shown = submitted ? assignments : ordered.assignments;
@@ -125,6 +131,7 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
     event?.preventDefault();
     if (busy || !opened || submitted) return;
     setAssignments(assignmentsForRemaining(student, opened.assignments));
+    setValidationState(current => current ? { ...current, confirmed: false } : null); setShowValidation(false);
     setEditing(true); setMessage(''); setError(null);
   };
   const courseNames = new Map([...(student.courseRecord?.completed || []), ...(student.courseRecord?.current || []), ...remainingCourses].map(course => [normalizeCode(course.courseCode), course.courseName]));
@@ -134,6 +141,13 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
   const unassignedIssues = issues.filter(issue => issue.code === 'UNASSIGNED_COURSE');
   const setupIssues = issues.filter(issue => setupCodes.has(issue.code));
   const placementIssues = issues.filter(issue => issue.code !== 'UNASSIGNED_COURSE' && !setupCodes.has(issue.code));
+  const termIssues = placementIssues.filter(issue => !issue.courseCode);
+  const courseIssues = [...new Map(issues.filter(issue => issue.courseCode).map(issue => [normalizeCode(issue.courseCode), issue])).values()];
+  const firstCourseIssue = courseIssues.find(issue => shown.some(item => normalizeCode(item.courseCode) === normalizeCode(issue.courseCode)));
+  const hasUnassignedCourses = shown.some(item => !item.term && normalizeCode(item.courseCode) !== approvedExitCode);
+  const readyToSubmit = Boolean(opened) && !editing && !submitted && !needsCourseSync && !hasUnassignedCourses && validation?.valid === true && validationState?.confirmed === true && !(student.courseRecord.requirementWarnings?.length);
+  const needsCorrection = needsCourseSync || hasUnassignedCourses || validation?.valid === false;
+  const draftStatus = submitted ? accepted ? 'Accepted' : 'Submitted · Awaiting Coordinator review' : !opened ? 'New draft · Not saved' : editing ? 'Editing · Save changes to keep them' : needsCourseSync ? 'Saved · Course list needs updating' : readyToSubmit ? 'Ready to submit' : hasUnassignedCourses ? 'Saved · Incomplete' : validation?.valid === false ? 'Saved · Needs correction' : 'Saved · Check required';
   const dirty = opened ? editing && (String(year) !== opened.academicYear.slice(0, 4) || JSON.stringify(assignments) !== JSON.stringify(opened.assignments)) : assignments.some(item => item.term) || Number(year) !== new Date().getFullYear();
   useEffect(() => {
     if (!dirty) return;
@@ -157,10 +171,11 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
   };
   const checkPlan = async event => {
     event.preventDefault(); setAction('validate'); setBusy(true); setError(null); setMessage('');
+    setValidationState(null); setShowValidation(false);
     try {
-      await refreshRequirements();
+      const latestRecord = await refreshRequirements();
       const data = await request(`/graduation-plans/${encodeURIComponent(student._id)}/validate`, { method: 'POST', body: { academicYear: `${year}-${Number(year) + 1}`, assignments, ...(opened ? { planId: opened._id } : {}) } });
-      setValidation(data.validation);
+      setValidationState({ key: validationKeyFor(year, assignments, opened?._id, latestRecord), result: data.validation, confirmed: true }); setShowValidation(true);
       if (opened) setExitExamApproval(data.validation.exitExam || null);
     } catch (failure) { setError(failure); }
     finally { setBusy(false); }
@@ -201,13 +216,14 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
     setAction('submit'); setBusy(true); setError(null); setMessage('');
     try {
       const { draft } = await request(`${path.replace('/drafts', '/plans')}/${encodeURIComponent(opened._id)}/submit`, { method: 'POST' });
+      setValidationState(null); setShowValidation(false);
       setOpened(draft); setEditing(false); setDrafts(current => current.map(item => item._id === draft._id ? draft : item)); setMessage('Plan submitted.');
     } catch (failure) {
       setError(failure);
       if (failure.code === 'PLAN_NOT_READY') {
         try {
           const result = await request(`/graduation-plans/${encodeURIComponent(student._id)}/validate`, { method: 'POST', body: { academicYear: opened.academicYear, assignments: opened.assignments, planId: opened._id } });
-          setValidation(result.validation);
+          setValidationState({ key: validationKeyFor(year, opened.assignments, opened._id, student.courseRecord), result: result.validation, confirmed: true }); setShowValidation(true);
         } catch { /* Keep the original actionable submission error. */ }
       }
     }
@@ -238,8 +254,8 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
           </select><ChevronDown size={14}/></div></div>
           <div className="graduation-field"><label htmlFor="graduation-year">Academic year starts in</label><input id="graduation-year" type="number" min="2000" max="9998" required disabled={busy || readOnly} value={year} onChange={event => { setYear(event.target.value); setMessage(''); }}/><small>{year ? `${year}–${Number(year) + 1} academic year` : 'Enter a starting year.'}</small></div>
         </div>
-        <div className="graduation-section-heading"><h4>Before creating your plan</h4><button type="button" className="subtle-button" disabled={busy || !year || submitted} onClick={checkFeasibility}><ShieldCheck size={14}/>Check feasibility</button></div>
-        <p className="graduation-feedback">Search for a complete placement of this student's remaining courses before creating a draft. This checks academic terms, prerequisites and credit limits.</p>
+        <div className="graduation-section-heading"><h4>Find suitable placements</h4><button type="button" className="subtle-button" disabled={busy || !year || submitted} onClick={checkFeasibility}><ShieldCheck size={14}/>Check feasibility</button></div>
+        <p className="graduation-feedback">Find a complete plan using the current academic rules.</p>
         {feasibilityError && <div className="form-error" role="alert"><b>{feasibilityError.message}</b><span>{feasibilityError.hint}</span><button type="button" className="text-button" disabled={busy} onClick={checkFeasibility}>Retry feasibility check</button></div>}
         {feasibility && <section className="graduation-validation" aria-label="Graduation feasibility result">
           <p role="status"><b>{feasibility.status === 'FEASIBLE' ? 'A valid plan is possible' : feasibility.status === 'NOT_FEASIBLE' ? 'No complete plan fits the current rules' : 'Feasibility cannot be confirmed yet'}</b></p>
@@ -252,19 +268,20 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
           </>}
         </section>}
         <div className="graduation-section-heading"><h4>Course placements</h4><button id="graduation-check-plan" className="subtle-button" type="button" disabled={busy || !year} onClick={checkPlan}><ShieldCheck size={14}/>Check plan</button></div>
-        <p className="graduation-feedback">Odd curriculum semesters: Winter or Summer. Even curriculum semesters: Spring or Summer. Prerequisites must be completed in an earlier term; prerequisite courses appear first.</p>
+        <details className="graduation-planning-guidance"><summary>Term and prerequisite guidance</summary><p className="graduation-feedback">Odd curriculum semesters: Winter or Summer. Even curriculum semesters: Spring or Summer. Complete prerequisites in an earlier term. Courses are listed in prerequisite order.</p></details>
         {ordered.unresolved.length > 0 && !submitted && <p className="form-error" role="alert">Some prerequisite relationships contain a cycle or depend on a cycle ({ordered.unresolved.join(', ')}). Ask the Administrator to correct them.</p>}
         {editing && (addedCourses.length > 0 || removedCourses.length > 0) && <details id="graduation-course-changes" className="graduation-course-changes" tabIndex={-1}>
           <summary>Course list refreshed · {addedCourses.length} added · {removedCourses.length} removed</summary>
           {addedCourses.length > 0 && <p><b>Added:</b> {addedCourses.join(', ')}</p>}
           {removedCourses.length > 0 && <p><b>Removed:</b> {removedCourses.join(', ')}</p>}
         </details>}
-        {validation && <section className="graduation-validation" aria-label="Plan validation">
-          <div className="graduation-validation-heading"><p role="status"><b>{validation.valid ? 'Plan checks passed' : 'Plan needs attention'}</b></p><button type="button" className="icon-button" aria-label="Close plan check results" onClick={() => { setValidation(null); document.getElementById('graduation-check-plan')?.focus(); }}><X size={16}/></button></div>
+        {validation && showValidation && <section className="graduation-validation" aria-label="Plan validation">
+          <div className="graduation-validation-heading"><p role="status"><b>{validation.valid ? 'Plan checks passed' : 'Plan needs attention'}</b></p><button type="button" className="icon-button" aria-label="Close plan check results" onClick={() => { setShowValidation(false); document.getElementById('graduation-check-plan')?.focus(); }}><X size={16}/></button></div>
           <div className="graduation-term-totals">{validation.terms.map(term => <div key={term.term}><b>{term.term}{term.year ? ` ${term.year}` : ''}</b><span>{term.totalHours === null ? 'Credit hours missing' : `${term.totalHours} credit hours`}{term.limit !== null ? ` · Limit ${term.limit}` : ' · Limit unavailable'}</span>{term.standardLimit != null && <span>Standard {term.standardLimit} + activated extra {term.activatedExtraHours || 0}</span>}</div>)}</div>
-          {placementIssues.length > 0 && <details className="graduation-issue-group" open>
-            <summary>Fix placements ({placementIssues.length})</summary>
-            <ul className="graduation-issue-list">{placementIssues.map((issue,index) => <li key={`${issue.code}-${index}`}><span>{issue.message}</span>{issue.courseCode && shown.some(item => normalizeCode(item.courseCode) === normalizeCode(issue.courseCode)) && <button type="button" className="text-button" aria-label={`Edit placement for ${issue.courseCode}`} disabled={busy || submitted} onClick={() => goToCourse(issue.courseCode)}>Edit placement</button>}</li>)}</ul>
+          {firstCourseIssue && <div className="graduation-validation-next"><p>{courseIssues.length} {courseIssues.length === 1 ? 'course needs' : 'courses need'} attention. Details appear beside each placement.</p><button type="button" className="text-button" disabled={busy || submitted} onClick={() => goToCourse(firstCourseIssue.courseCode)}>Go to first issue</button></div>}
+          {termIssues.length > 0 && <details className="graduation-issue-group" open>
+            <summary>Term limits ({termIssues.length})</summary>
+            <ul className="graduation-issue-list">{termIssues.map((issue,index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
           </details>}
           {unassignedIssues.length > 0 && <details className="graduation-issue-group">
             <summary>Choose terms ({unassignedIssues.length} {unassignedIssues.length === 1 ? 'course' : 'courses'})</summary>
@@ -282,22 +299,29 @@ function GraduationDraftEditor({ student, refreshRequirements }) {
             const options = allowedTerms.get(normalizeCode(assignment.courseCode)) || [];
             const unavailable = Boolean(assignment.term && !options.includes(assignment.term));
             const guidance = prerequisiteGuidance(courseDetails.get(normalizeCode(assignment.courseCode)), assignments, completedCourses);
-            return <tr key={assignment.courseCode}>
-            <td><b>{assignment.courseCode}</b>{courseNames.get(normalizeCode(assignment.courseCode)) && <small className="graduation-course-name">{courseNames.get(normalizeCode(assignment.courseCode))}</small>}{guidance.length > 0 && <div className="graduation-prerequisites"><b>Prerequisites</b>{guidance.map(item => <small key={item.code} className={assignment.term && item.blocked ? 'graduation-prerequisite-blocked' : ''}>{item.message}</small>)}</div>}</td>
-            <td>{readOnly ? <span className={`workflow-label ${assignment.term || approvedExitCode === normalizeCode(assignment.courseCode) ? 'green' : ''}`}>{assignment.term || (approvedExitCode === normalizeCode(assignment.courseCode) ? 'Exit exam (approved)' : 'Unassigned')}</span> : <><div className="graduation-select"><select id={`graduation-course-${assignment.courseCode}`} aria-label={`Term for ${assignment.courseCode}`} aria-invalid={unavailable || Boolean(assignment.term && guidance.some(item => item.blocked))} disabled={busy} value={options.includes(assignment.term) ? assignment.term : ''} onChange={event => { setMessage(''); setAssignments(current => current.map(item => normalizeCode(item.courseCode) === normalizeCode(assignment.courseCode) ? { ...item, term: event.target.value || null } : item)); }}>
+            const pendingGuidance = guidance.filter(item => !completedCodes.has(item.code));
+            const completedGuidance = guidance.filter(item => completedCodes.has(item.code));
+            const rowIssues = issues.filter(issue => issue.courseCode && normalizeCode(issue.courseCode) === normalizeCode(assignment.courseCode));
+            const fieldKey = normalizeCode(assignment.courseCode).replace(/[^a-z\d_-]/gi, '-');
+            const invalid = unavailable || Boolean(assignment.term && pendingGuidance.some(item => item.blocked)) || rowIssues.length > 0;
+            const describedBy = [pendingGuidance.length ? `graduation-guidance-${fieldKey}` : '', rowIssues.length ? `graduation-issues-${fieldKey}` : ''].filter(Boolean).join(' ') || undefined;
+            return <tr key={assignment.courseCode} className={rowIssues.length ? 'graduation-placement-invalid' : undefined}>
+            <td><b>{assignment.courseCode}</b>{courseNames.get(normalizeCode(assignment.courseCode)) && <small className="graduation-course-name">{courseNames.get(normalizeCode(assignment.courseCode))}</small>}{pendingGuidance.length > 0 && <div id={`graduation-guidance-${fieldKey}`} className="graduation-prerequisites"><b>Prerequisites</b>{pendingGuidance.map(item => <small key={item.code} className={assignment.term && item.blocked ? 'graduation-prerequisite-blocked' : ''}>{item.message}</small>)}</div>}{completedGuidance.length > 0 && <details className="graduation-completed-prerequisites"><summary>Completed prerequisites ({completedGuidance.length})</summary>{completedGuidance.map(item => <p key={item.code}>{item.message}</p>)}</details>}</td>
+            <td>{readOnly ? <span className={`workflow-label ${assignment.term || approvedExitCode === normalizeCode(assignment.courseCode) ? 'green' : ''}`}>{assignment.term || (approvedExitCode === normalizeCode(assignment.courseCode) ? 'Exit exam (approved)' : 'Unassigned')}</span> : <><div className="graduation-select"><select id={`graduation-course-${assignment.courseCode}`} aria-label={`Term for ${assignment.courseCode}`} aria-invalid={invalid} aria-describedby={describedBy} disabled={busy} value={options.includes(assignment.term) ? assignment.term : ''} onChange={event => { setMessage(''); setAssignments(current => current.map(item => normalizeCode(item.courseCode) === normalizeCode(assignment.courseCode) ? { ...item, term: event.target.value || null } : item)); }}>
               <option value="">{approvedExitCode === normalizeCode(assignment.courseCode) ? 'Exit exam (approved)' : 'Unassigned'}</option>{options.map(term => <option key={term} value={term}>{term}</option>)}
-            </select><ChevronDown size={14}/></div>{!options.length ? <small className="graduation-feedback">Offering seasons are missing or invalid. Ask the Administrator to correct the course.</small> : unavailable && <small className="graduation-feedback">The saved {assignment.term} placement is not offered. Choose an available season.</small>}</>}</td>
+            </select><ChevronDown size={14}/></div>{!options.length ? <small className="graduation-feedback">Offering seasons are missing or invalid. Ask the Administrator to correct the course.</small> : unavailable && <small className="graduation-feedback">The saved {assignment.term} placement is not offered. Choose an available season.</small>}</>}{rowIssues.length > 0 && <ul id={`graduation-issues-${fieldKey}`} className="graduation-placement-errors">{rowIssues.map((issue,index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>}</td>
           </tr>;
           })}</tbody>
         </table></div>
         {!shown.length && <div className="empty-state"><FileText size={22}/><b>No remaining courses</b><span>Review the student’s academic history to confirm completed courses.</span></div>}
         <div className="graduation-footer">
-          {opened && <p>{submitted ? accepted ? 'Accepted · Read-only' : 'Submitted · Awaiting Coordinator review' : editing ? 'Editing draft' : needsCourseSync ? 'Course list refreshed · Edit and save before submitting' : 'Saved draft'}</p>}
+          <p role="status" className={readyToSubmit ? 'graduation-ready' : undefined}>{draftStatus}</p>
           {submitted ? <button className="subtle-button" type="button" disabled={busy} onClick={reset}>New draft</button> : readOnly ? <>
             <button className="remove-button" type="button" disabled={busy} onClick={event => { event.preventDefault(); setError(null); setConfirmDelete(true); }}><Trash2 size={14}/>Delete draft</button>
             <button className="subtle-button" type="button" disabled={busy} onClick={reset}><Plus size={14}/>New draft</button>
-            <button className="subtle-button" type="button" disabled={busy} onClick={beginEdit}><Pencil size={14}/>Edit draft</button>
-            <button className="btn-primary" type="button" disabled={busy || needsCourseSync} onClick={event => { event.preventDefault(); setError(null); setConfirmSubmit(true); }}>Submit plan</button>
+            <button className={needsCorrection ? 'btn-primary' : 'subtle-button'} type="button" disabled={busy} onClick={beginEdit}><Pencil size={14}/>Edit draft</button>
+            {!readyToSubmit && !needsCorrection && <button className="btn-primary" type="button" aria-label="Check saved plan" disabled={busy} onClick={checkPlan}><ShieldCheck size={14}/>Check plan</button>}
+            <button className={readyToSubmit ? 'btn-primary' : 'subtle-button'} type="button" disabled={busy || needsCourseSync} onClick={event => { event.preventDefault(); setError(null); setConfirmSubmit(true); }}>Submit plan</button>
           </> : <>{editing && <button className="subtle-button" type="button" disabled={busy} onClick={cancelEdit}>Cancel</button>}<button className="btn-primary" type="submit" disabled={busy}><Save size={14}/>{busy && action === 'save' ? 'Saving…' : editing ? 'Save changes' : 'Save private draft'}</button></>}
         </div>
       </form>
