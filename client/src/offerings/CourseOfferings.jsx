@@ -423,9 +423,9 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
                   <th>COURSE</th>
                   <th>TERM</th>
                   <th>CAPACITY</th>
-                  <th>SCHEDULE SLOTS (FR-25)</th>
+                  <th>SCHEDULE SLOTS</th>
                   <th>COORDINATOR</th>
-                  <th>STATUS (FR-27)</th>
+                  <th>STATUS</th>
                   <th>ACTIONS</th>
                 </tr>
               </thead>
@@ -588,7 +588,7 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
             <div className="modal-icon">
               {confirmAction.type === 'publish' ? <Globe size={18} /> : <Archive size={18} />}
             </div>
-            <div className="eyebrow">COURSE OFFERINGS · FR-27</div>
+            <div className="eyebrow">COURSE OFFERINGS</div>
             <h2>{confirmAction.type === 'publish' ? 'Publish Term Offerings' : 'Unpublish Term Offerings'}</h2>
             <p style={{ marginTop: '0.5rem', marginBottom: '1.25rem' }}>
               {confirmAction.type === 'publish' ? (
