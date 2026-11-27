@@ -148,7 +148,7 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
   const [requestSuccess, setRequestSuccess] = useState('');
 
   const { user } = useAuth();
-  const isAdvisorOrCoord = ['ADVISOR', 'COORDINATOR', 'ADMINISTRATOR'].includes(user?.role);
+  const isAdvisor = user?.role === 'ADVISOR';
 
   useEffect(() => {
     if (!extraModalOpen) return;
@@ -291,7 +291,7 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
             <div><small>SELECTED HOURS</small><b>{allowance.selectedHours}</b></div>
             <div><small>REMAINING HOURS</small><b>{allowance.remainingHours}</b></div>
           </div>
-          {isAdvisorOrCoord && (
+          {isAdvisor && (
             <div style={{ marginTop: 10 }}>
               <button
                 type="button"

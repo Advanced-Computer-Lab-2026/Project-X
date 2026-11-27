@@ -155,8 +155,17 @@ export async function createExtraHoursRequest(req, res, next) {
       return fail(res, 404, 'TERM_NOT_FOUND', 'Academic term not found.', 'Select an active academic term.');
     }
 
-    // Role check: Advisor can only request for their assigned students
-    if (req.user?.role === 'ADVISOR' && String(student.advisor) !== String(req.user.id)) {
+    // Role check: only the student's assigned Advisor can request extra hours
+    if (req.user?.role !== 'ADVISOR') {
+      return fail(
+        res,
+        403,
+        'FORBIDDEN',
+        'Only academic advisors can submit extra credit hours requests.',
+        'Ask the student\'s assigned academic advisor to submit this request for Coordinator review.'
+      );
+    }
+    if (String(student.advisor) !== String(req.user.id)) {
       return fail(
         res,
         403,

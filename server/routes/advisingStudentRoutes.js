@@ -70,7 +70,7 @@ router.get('/me/extra-hours-requests/:requestId', advisingStudentOnly, getMyExtr
 
 router.use(requireAuth, requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR, ROLES.ADMINISTRATOR), requireAdvisingMembership);
 // Req 83-87: Extra credit hours staff endpoints
-router.post('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), createExtraHoursRequest);
+router.post('/extra-hours-requests', requireRoles(ROLES.ADVISOR), createExtraHoursRequest);
 router.get('/extra-hours-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequests);
 router.get('/extra-hours-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getExtraHoursRequestById);
 router.post('/extra-hours-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideExtraHoursRequest);

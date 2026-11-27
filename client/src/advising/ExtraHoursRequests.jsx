@@ -39,6 +39,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   // Modal and Decision state
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [responseNote, setResponseNote] = useState('');
+  const [rejectionError, setRejectionError] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [toast, setToast] = useState(null);
   const [confirmWithdrawal, setConfirmWithdrawal] = useState(false);
@@ -105,10 +106,16 @@ export function ExtraHoursRequests({ onOpenStudent }) {
     setSettlementStatusFilter('All');
   };
 
+  useEffect(() => {
+    setRejectionError('');
+  }, [selectedRequest?._id]);
+
   const handleDecision = async (decision) => {
     if (!selectedRequest) return;
     if (decision === 'Rejected' && !responseNote.trim()) {
-      showToast('A response note is required when rejecting an extra-hours request.', 'error');
+      const msg = 'A response note is required when rejecting an extra-hours request.';
+      setRejectionError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -121,6 +128,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
       showToast(`Request ${decision.toLowerCase()} successfully.`);
       setSelectedRequest(null);
       setResponseNote('');
+      setRejectionError('');
       loadRequests();
     } catch (err) {
       showToast(err.message || `Failed to ${decision.toLowerCase()} request.`, 'error');
@@ -407,9 +415,21 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                     <textarea
                       placeholder="Enter optional feedback for approval, or required rationale if rejecting..."
                       value={responseNote}
-                      onChange={(e) => setResponseNote(e.target.value)}
+                      required
+                      aria-invalid={Boolean(rejectionError)}
+                      className={rejectionError ? 'is-invalid' : undefined}
+                      onChange={(e) => {
+                        setResponseNote(e.target.value);
+                        if (rejectionError) setRejectionError('');
+                      }}
                     />
                   </label>
+                  {rejectionError && (
+                    <div className="extra-hours-inline-error" role="alert">
+                      <AlertCircle size={16} aria-hidden="true" />
+                      <span>{rejectionError}</span>
+                    </div>
+                  )}
 
                   <div className="extra-hours-actions">
                     <button

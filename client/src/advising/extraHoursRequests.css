@@ -342,6 +342,9 @@
 .workspace-page.extra-hours-request-details-page .extra-hours-decision-copy { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .workspace-page.extra-hours-request-details-page .extra-hours-response-field { display: grid; gap: 7px; color: var(--ink); font-size: 13px; font-weight: 600; }
 .workspace-page.extra-hours-request-details-page .extra-hours-response-field textarea { width: 100%; min-height: 94px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 400 13px/1.55 'DM Sans', sans-serif; resize: vertical; }
+.workspace-page.extra-hours-request-details-page .extra-hours-response-field textarea.is-invalid { border-color: color-mix(in srgb, var(--red) 65%, var(--line)); }
+.workspace-page.extra-hours-request-details-page .extra-hours-inline-error { display: flex; align-items: center; gap: 9px; margin: 0; padding: 10px 13px; border: 1px solid color-mix(in srgb, var(--red) 35%, var(--line)); border-left: 3px solid var(--red); border-radius: 7px; background: color-mix(in srgb, var(--red) 7%, var(--surface)); color: var(--red); font-size: 13px; font-weight: 500; line-height: 1.5; }
+.workspace-page.extra-hours-request-details-page .extra-hours-inline-error svg { flex: none; }
 .workspace-page.extra-hours-request-details-page .extra-hours-status-box { border-top-color: var(--gold); background: color-mix(in srgb, var(--gold) 5%, var(--surface)); }
 .workspace-page.extra-hours-request-details-page .extra-hours-status-title { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 14px; }
 .workspace-page.extra-hours-request-details-page .extra-hours-status-meta { color: var(--muted); font-size: 12px; line-height: 1.55; }
