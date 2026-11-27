@@ -1,12 +1,12 @@
 import FilterToolbar from '../components/FilterToolbar.jsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Search, X, FileText, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { request } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import './graduation-drafts.css';
 import GraduationPlanDecision from './GraduationPlanDecision.jsx';
 
-const dateLabel = value => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' }) : 'Not recorded';
+const dateLabel = value => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Not recorded';
 const emptyFilters = { status: '', advisorId: '', submittedFrom: '', submittedTo: '' };
 const normalize = value => String(value || '').replace(/\s+/g, '').toUpperCase();
 
@@ -21,6 +21,9 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
   const [options, setOptions] = useState(null), [optionsError, setOptionsError] = useState(null);
   const [query, setQuery] = useState(''), [search, setSearch] = useState('');
   const [decision, setDecision] = useState(''), [decisionMessage, setDecisionMessage] = useState('');
+  const [decisionRefreshReady, setDecisionRefreshReady] = useState(false);
+  const heading = useRef(null), planButtons = useRef(new Map()), returnToPlan = useRef(null);
+  const decisionConfirmation = useRef(null), pendingDecisionFocus = useRef(false);
   const coordinator = user.role === 'COORDINATOR';
   const activeFilters = coordinator ? Object.values(filters).filter(Boolean).length : 0;
   const changeFilter = (key, value) => { setFilters(current => ({ ...current, [key]: value })); setPage(1); };
@@ -38,7 +41,12 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
     if (coordinator && search) query.set('q', search);
     request(`${base}?${query}`, { signal: controller.signal }).then(setResult)
       .catch(error => { if (error.name !== 'AbortError') setListError(error); })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          if (pendingDecisionFocus.current && !selectedId) setDecisionRefreshReady(true);
+        }
+      });
     return () => controller.abort();
   }, [page, studentId, attempt, user.id, coordinator, filters, search]);
   useEffect(() => {
@@ -56,21 +64,39 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
     setDetailLoading(true); setDetailError(null); setPlan(null);
     request(`${base}/${encodeURIComponent(selectedId)}`, { signal: controller.signal }).then(data => setPlan(data.plan))
       .catch(error => { if (error.name !== 'AbortError') setDetailError(error); })
-      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setDetailLoading(false);
+          if (pendingDecisionFocus.current) setDecisionRefreshReady(true);
+        }
+      });
     return () => controller.abort();
   }, [selectedId, attempt, user.id]);
+  useEffect(() => {
+    if (selectedId) heading.current?.focus();
+  }, [selectedId]);
+  useEffect(() => {
+    if (selectedId || loading || !returnToPlan.current) return;
+    (planButtons.current.get(returnToPlan.current) || heading.current)?.focus();
+    returnToPlan.current = null;
+  }, [selectedId, loading, result]);
+  useEffect(() => {
+    if (!decisionRefreshReady || !pendingDecisionFocus.current || !decisionMessage) return;
+    decisionConfirmation.current?.focus();
+    pendingDecisionFocus.current = false;
+  }, [decisionRefreshReady, decisionMessage]);
   const error = selectedId ? detailError : listError;
   const busy = selectedId ? detailLoading : loading;
   const rows = result?.plans || [];
   return <section className="advisor-panel graduation-drafts submitted-graduation-plans" aria-label="Submitted graduation plans" aria-busy={busy}>
-    <div className="advisor-panel-head"><h3>Submitted graduation plans</h3><span className="graduation-privacy"><ShieldCheck size={13}/>{coordinator ? 'Coordinator review' : 'Read-only'}</span></div>
+    <div className="advisor-panel-head"><h3 ref={heading} tabIndex={-1}>{selectedId ? 'Submitted graduation plan' : 'Submitted graduation plans'}</h3><span className="graduation-privacy"><ShieldCheck size={13}/>{coordinator ? 'Coordinator review' : 'Read-only'}</span></div>
     <div className="graduation-body">
       <div className="submitted-plan-heading">
         <p className="graduation-feedback">{user.role === 'COORDINATOR' ? 'All submitted plans are available for review. Private drafts are excluded.' : 'Only plans you submitted appear here. Your private drafts remain in Graduation drafts.'}</p>
         {selectedId ? <button type="button" className="subtle-button" onClick={() => setSelectedId('')}><ArrowLeft size={14}/>Back to submitted plans</button>
           : onBack && <button type="button" className="subtle-button" onClick={onBack}><ArrowLeft size={14}/>Advising students</button>}
       </div>
-      {decisionMessage && <p className="graduation-success" role="status">{decisionMessage}</p>}
+      {decisionMessage && <p ref={decisionConfirmation} tabIndex={-1} className="graduation-success" role="status">{decisionMessage}</p>}
       {coordinator && !selectedId && <>
         <FilterToolbar label="Search and filter submitted plans"
           search={{ value: query, onChange: setQuery, onClear: () => { setQuery(''); setSearch(''); setPage(1); }, maxLength: 120, label: 'Search submitted plans by student ID, Advisor name or GUC email', placeholder: 'Search student ID, Advisor name or GUC email' }}
@@ -106,11 +132,11 @@ export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
             : <div className="student-table-wrap"><table className="student-table"><thead><tr><th>Student</th><th>Advisor</th><th>Year</th><th>Status</th><th>Submitted</th><th>Details</th></tr></thead><tbody>{rows.map(item => <tr key={item._id}>
               <td><b>{item.student?.fullName || 'Student unavailable'}</b><small className="graduation-course-name">{item.student?.studentId || 'ID unavailable'}</small></td>
               <td>{item.advisor?.fullName || 'Advisor unavailable'}</td><td>{item.academicYear}</td><td><span className="workflow-label green">{item.status}</span></td><td>{dateLabel(item.submittedAt)}</td>
-              <td><button type="button" className="subtle-button" aria-label={`View submitted plan for ${item.student?.fullName || item.student?.studentId || 'student'}`} onClick={() => setSelectedId(item._id)}>View plan</button></td>
+              <td><button ref={element => { if (element) planButtons.current.set(item._id, element); else planButtons.current.delete(item._id); }} type="button" className="subtle-button" aria-label={`View submitted plan for ${item.student?.fullName || item.student?.studentId || 'student'}`} onClick={() => { returnToPlan.current = item._id; setSelectedId(item._id); }}>View plan</button></td>
             </tr>)}</tbody></table></div>}
           {result && <div className="graduation-footer"><p>{result.total} submitted {result.total === 1 ? 'plan' : 'plans'} · Page {result.page} of {result.pages}</p><button type="button" className="subtle-button" disabled={result.page <= 1} onClick={() => setPage(result.page - 1)}><ChevronLeft size={14}/>Previous</button><button type="button" className="subtle-button" disabled={result.page >= result.pages} onClick={() => setPage(result.page + 1)}>Next<ChevronRight size={14}/></button></div>}
         </> : null}
     </div>
-    {decision && plan && <GraduationPlanDecision plan={plan} decision={decision} onClose={() => setDecision('')} onReload={() => { setDecision(''); setSelectedId(''); setAttempt(value => value + 1); }} onSaved={saved => { setDecision(''); setDecisionMessage(saved === 'Accepted' ? 'Plan accepted. Its course placements remain read-only.' : 'Plan rejected and returned to its creating Advisor as a private draft.'); if (saved === 'Rejected') setSelectedId(''); setAttempt(value => value + 1); }}/>}
+    {decision && plan && <GraduationPlanDecision plan={plan} decision={decision} onClose={() => setDecision('')} onReload={() => { setDecision(''); setSelectedId(''); setAttempt(value => value + 1); }} onSaved={saved => { pendingDecisionFocus.current = true; setDecisionRefreshReady(false); setDecision(''); setDecisionMessage(saved === 'Accepted' ? 'Plan accepted. Its course placements remain read-only.' : 'Plan rejected and returned to its creating Advisor as a private draft.'); if (saved === 'Rejected') { returnToPlan.current = null; setSelectedId(''); } setAttempt(value => value + 1); }}/>}
   </section>;
 }

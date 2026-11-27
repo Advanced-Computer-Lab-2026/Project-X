@@ -15,6 +15,16 @@ const calendarConnectionSchema = new mongoose.Schema(
       default: 'google',
       required: true,
     },
+    mode: { type: String, enum: ['google', 'simulation'], default: 'google' },
+    authorizationVerifiedAt: { type: Date, default: null },
+    authorizationId: { type: String, default: null },
+    oauthStateHash: { type: String, default: null },
+    oauthExpiresAt: { type: Date, default: null },
+    oauthSessionTokenId: { type: String, default: null },
+    oauthSessionExpiresAt: { type: Date, default: null },
+    oauthAuthVersion: { type: Number, default: null },
+    syncLease: { token: String, expiresAt: Date },
+    termSyncs: [{ _id: false, term: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm' }, termName: String, lastSyncedAt: Date, syncedEventsCount: Number, syncStatus: String, lastSyncError: String }],
     connectedEmail: {
       type: String,
       trim: true,
@@ -75,6 +85,12 @@ const calendarConnectionSchema = new mongoose.Schema(
         delete ret.accessToken;
         delete ret.refreshToken;
         delete ret.__v;
+        delete ret.oauthStateHash;
+        delete ret.oauthExpiresAt;
+        delete ret.oauthSessionTokenId;
+        delete ret.oauthSessionExpiresAt;
+        delete ret.oauthAuthVersion;
+        delete ret.syncLease;
         return ret;
       },
     },

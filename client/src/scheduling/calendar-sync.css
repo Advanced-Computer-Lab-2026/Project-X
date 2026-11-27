@@ -1,0 +1,18 @@
+.calendar-sync-card .calendar-card-heading { display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 12px; }
+.calendar-sync-card .calendar-card-heading h3 { display:flex;align-items:center;gap:9px;margin:0; }
+.calendar-sync-card .calendar-card-heading .workflow-label { font-size:12px;line-height:1.4; }
+.calendar-sync-card .schedule-help { font-size:13px;line-height:1.6; }
+.calendar-sync-card .calendar-account { margin:10px 0;color:var(--ink);font-size:14px;overflow-wrap:anywhere; }
+.calendar-sync-card .calendar-demo-note { padding:12px 14px;border-left:3px solid var(--gold);background:var(--soft);font-size:13px;line-height:1.6; }
+.calendar-sync-card .calendar-feedback { display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere; }
+.calendar-sync-card .calendar-success { color:var(--teal); }
+.calendar-sync-card .calendar-sync-actions { margin-top:16px; }
+.calendar-sync-card .calendar-event-list { margin-top:18px;overflow-x:auto; }
+.calendar-sync-card .calendar-event-list th,.calendar-sync-card .calendar-event-list td { white-space:normal;overflow-wrap:anywhere; }
+.calendar-sync-card .calendar-action-dialog { position:fixed;inset:0;margin:auto;width:min(480px,calc(100vw - 48px));max-height:calc(100vh - 64px);overflow:auto;border:1px solid var(--line);border-radius:8px;color:var(--ink); }
+.calendar-sync-card .calendar-action-dialog::backdrop { background:rgba(8,20,18,.46);backdrop-filter:blur(3px); }
+.calendar-sync-card .calendar-action-dialog > p { font-size:13px;line-height:1.6; }
+.calendar-sync-card .calendar-email-field { display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:600; }
+.calendar-sync-card .calendar-email-field input { min-height:42px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit; }
+.calendar-sync-card .calendar-dialog-actions { display:flex;justify-content:flex-end;gap:10px;margin-top:24px; }
+.calendar-sync-card :is(button,input,summary):focus-visible { outline:2px solid var(--teal);outline-offset:3px; }
