@@ -16,7 +16,7 @@
 .course-catalogue-page .directory-toolbar { min-height:66px;padding:13px 16px; }
 .course-catalogue-page .search-input { width:min(100%,620px);min-height:44px;border-radius:8px; }
 .course-catalogue-page .search-input input { min-height:42px;font-size:14px; }
-.course-catalogue-page .student-table-wrap { max-width:100%;overflow:auto;overscroll-behavior-x:contain; }
+.course-catalogue-page .student-table-wrap { position:relative;max-width:100%;overflow:auto;overscroll-behavior-x:contain; }
 .course-catalogue-page .catalogue-table { min-width:1420px; }
 .course-catalogue-page .catalogue-table th { padding:13px 13px;background:var(--paper);color:var(--muted);font-size:11px;line-height:1.35;white-space:nowrap; }
 .course-catalogue-page .catalogue-table td { padding:12px 13px;font-size:13px;line-height:1.45;vertical-align:middle; }
@@ -84,7 +84,7 @@
 @media (max-width:700px) {
   .course-catalogue-page .section-heading { align-items:flex-start;flex-direction:column; }
   .course-catalogue-page .heading-actions { width:100%; }
-  .course-catalogue-page .heading-actions > button { flex:1 1 140px; }
+  .course-catalogue-page .heading-actions > button { flex:0 1 auto;min-height:44px; }
   .course-catalogue-page .directory-toolbar { align-items:flex-start;flex-direction:column;gap:12px;padding:13px; }
   .course-catalogue-page .search-input { width:100%; }
   .course-catalogue-page .catalogue-table { min-width:1190px; }

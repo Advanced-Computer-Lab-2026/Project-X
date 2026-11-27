@@ -63,9 +63,9 @@ body { font-size:14px;line-height:1.5; }
 .staff-student-row .account-label { white-space:nowrap;font-size:12px; }
 .dashboard-directory-link { margin-top:16px; }
 .workspace-breadcrumb { display:flex;align-items:center;flex-wrap:wrap;gap:20px;max-width:var(--workspace-width);width:100%;margin:0 auto;padding:20px var(--workspace-gutter) 24px; }
-.app .workspace-breadcrumb>.dashboard-back-button { min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:600;box-shadow:none; }
-.app .workspace-breadcrumb>.dashboard-back-button:is(:hover,:focus-visible) { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
-.app .workspace-breadcrumb>.dashboard-back-button:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button { min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;font-weight:600;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:is(:hover,:focus-visible) { border-color:var(--teal);background:var(--soft);filter:none;transform:none;box-shadow:none; }
+.app :is(.workspace-breadcrumb,.student-record-toolbar)>.dashboard-back-button:focus-visible { outline:2px solid var(--teal);outline-offset:2px; }
 .workspace-breadcrumb>span { border-left:1px solid var(--line);padding-left:20px;color:var(--muted); }
 body.workspace-page-open .workspace-breadcrumb { display:none; }
 .dashboard-content { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:64px;align-items:start; }

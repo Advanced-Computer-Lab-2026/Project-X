@@ -46,11 +46,18 @@ test('staff Students navigation shows both types and a styled dashboard return a
       assert.ok(await back.evaluate(button => parseFloat(getComputedStyle(button).borderRadius) >= 7));
       const buttonBox = await back.boundingBox(), banner = await page.locator('.campus-banner').boundingBox();
       assert.ok(banner.y - (buttonBox.y + buttonBox.height) >= 23, 'Desktop banner has breathing room below the button');
-      if (await page.getByRole('button', { name: 'Filters', exact: true }).isVisible()) await page.getByRole('button', { name: 'Filters', exact: true }).click();
-      await page.getByLabel('Filter by type').selectOption('Normal');
+      {
+        await page.getByRole('button', { name: /^Filter(?: \d+)?$/ }).click();
+        await page.getByRole('menuitem', { name: 'Student type', exact: true }).click();
+        await page.getByRole('menuitemradio', { name: 'Normal', exact: true }).click();
+      }
       await page.waitForFunction(() => document.querySelectorAll('.student-directory-table tbody tr').length === 1 && document.querySelector('.student-directory-table tbody')?.textContent.includes('Normal Test Student'));
       assert.equal(listQueries.at(-1), 'Normal');
-      await page.getByLabel('Filter by type').selectOption('Advising');
+      {
+        await page.getByRole('button', { name: /^Filter(?: \d+)?$/ }).click();
+        await page.getByRole('menuitem', { name: 'Student type', exact: true }).click();
+        await page.getByRole('menuitemradio', { name: 'Advising', exact: true }).click();
+      }
       await page.waitForFunction(() => document.querySelectorAll('.student-directory-table tbody tr').length === 1 && document.querySelector('.student-directory-table tbody')?.textContent.includes('Advising Test Student'));
       await back.click();
       await openStudents();

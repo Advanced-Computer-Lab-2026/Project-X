@@ -1,3 +1,4 @@
+import FilterToolbar from '../components/FilterToolbar.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import GraduationDrafts from './GraduationDrafts.jsx';
@@ -99,21 +100,13 @@ function Transcript({ studentId }) {
 
   return (
     <>
-      <div className="directory-panel print-hide-panel" style={{ marginBottom: 19, padding: '15px 20px' }}>
-         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--muted)' }}>ATTENDED ACADEMIC YEAR</span>
-                <label className="assignment-select" style={{ marginTop: 0, width: 220 }}>
-                    <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
-                        {data.years.map(year => <option key={year} value={year}>{year} Academic Year</option>)}
-                    </select>
-                    <ChevronDown size={13}/>
-                </label>
-             </div>
-             <button className="subtle-button print-hide" onClick={() => window.print()}>
-                <Download size={14}/> Download PDF
-             </button>
-         </div>
+      <div className="directory-panel print-hide-panel" style={{ marginBottom: 19 }}>
+        <FilterToolbar label="Filter transcript"
+          definitions={[{ key: 'year', label: 'Academic year', emptyValue: String(data.years[0]), emptyLabel: data.years[0] + ' Academic Year', options: data.years.slice(1).map(year => ({ value: year, label: year + ' Academic Year' })) }]}
+          filters={{ year: selectedYear }} onChange={(key, value) => setSelectedYear(value)} onClear={() => setSelectedYear(String(data.years[0]))}
+          count={currentRecords.length} countLabel="courses"
+          context={<span className="table-muted">Academic year: {selectedYear}</span>}
+          actions={<button className="subtle-button print-hide" onClick={() => window.print()}><Download size={14}/>Download PDF</button>}/>
       </div>
       <div className="transcript-heading" style={{ marginBottom: 15 }}>
         <div className="eyebrow">OFFICIAL TRANSCRIPT <span className="eyebrow-dot">·</span> {selectedYear}</div>

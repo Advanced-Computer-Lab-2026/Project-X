@@ -1,3 +1,4 @@
+import FilterToolbar from '../../components/FilterToolbar.jsx';
 import React from 'react';
 import { Search, SlidersHorizontal, ChevronDown, MoreHorizontal, ArrowRight, ShieldCheck, ArrowDownUp } from 'lucide-react';
 import StudentAvatar from '../../components/shared/StudentAvatar';
@@ -47,45 +48,10 @@ export default function StudentsPage({
         </div>
       </div>
       <div className="directory-panel">
-        <div className="directory-toolbar">
-          <label className="search-input">
-            <Search size={16}/>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, student ID, or GUC email" aria-label="Search students"/>
-            <kbd>⌘ K</kbd>
-          </label>
-          <div className="toolbar-side">
-            <span className="results-count">{filteredStudents.length} <span>results</span></span>
-            <button className="filter-toggle" onClick={() => document.getElementById('filters')?.classList.toggle('expanded')}>
-              <SlidersHorizontal size={15}/>Filters <ChevronDown size={13}/></button>
-          </div>
-        </div>
-        <div className="filterbar" id="filters">
-          <div className="filterbar-label">REFINE BY <span>{Object.values(filters).filter((value) => !value.startsWith('All ')).length || ''}</span></div>
-          {allFilterOptions.slice(0,5).map(([key,label,options]) => (
-            <label className="filter-select-wrap" key={key}>
-              <span className="sr-only">Filter by {key}</span>
-              <select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}>
-                <option>{label}</option>
-                {options.map((option) => <option key={option}>{option}</option>)}
-              </select>
-              <ChevronDown size={12}/>
-            </label>
-          ))}
-          <button className="more-filters" onClick={() => document.getElementById('extra-filters')?.classList.toggle('visible')}>More <MoreHorizontal size={15}/></button>
-          <button className="clear-filters" onClick={clearFilters}>Clear</button>
-        </div>
-        <div id="extra-filters" className="extra-filters">
-          {allFilterOptions.slice(5).map(([key,label,options]) => (
-            <label className="filter-select-wrap" key={key}>
-              <span className="sr-only">Filter by {key}</span>
-              <select className="filter-select" value={filters[key]} onChange={(event) => setFilter(key,event.target.value)}>
-                <option>{label}</option>
-                {options.map((option) => <option key={option}>{option}</option>)}
-              </select>
-              <ChevronDown size={12}/>
-            </label>
-          ))}
-        </div>
+        <FilterToolbar
+          search={{ value: query, onChange: setQuery, label: 'Search students', placeholder: 'Search name, student ID, or GUC email' }}
+          definitions={allFilterOptions.map(([key, emptyLabel, options]) => ({ key, emptyLabel, emptyValue: emptyLabel, label: ({ type: 'Student type', advisor: 'Advisor', major: 'Major', semester: 'Semester', workflow: 'Workflow status', account: 'Account status', standing: 'Academic standing', blocker: 'Blocking step' })[key], options }))}
+          filters={filters} onChange={setFilter} onClear={clearFilters} count={filteredStudents.length}/>
         <div className="student-table-wrap">
           <table className="student-table">
             <thead>
