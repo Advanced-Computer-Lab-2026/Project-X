@@ -166,7 +166,7 @@
   position: relative;
   align-items: center;
   min-height: 92px;
-  padding: 20px 24px;
+  padding: 22px 30px;
   border: 0;
   border-bottom: 3px solid var(--gold);
   background: radial-gradient(circle at 94% 0, rgba(217, 185, 113, .17), transparent 28%), linear-gradient(112deg, #153f39, #23695c);
@@ -208,6 +208,10 @@
   font-size: 13px;
 }
 .extra-hours-panel .extra-hours-toolbar select { padding-right: 32px; }
+.extra-hours-panel .extra-hours-toolbar .slot-request-search { position: relative; display: flex; align-items: center; width: 100%; }
+.extra-hours-panel .extra-hours-toolbar .slot-request-search > svg { position: absolute; z-index: 1; left: 13px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.extra-hours-panel .extra-hours-toolbar .slot-request-search input { min-width: 0; padding-left: 42px; padding-right: 40px; }
+.extra-hours-panel .extra-hours-toolbar .slot-request-search button { position: absolute; right: 6px; top: 50%; display: grid; width: 28px; min-height: 28px; padding: 0; place-items: center; transform: translateY(-50%); border: 0; background: transparent; color: var(--muted); }
 .extra-hours-panel .extra-hours-toolbar button { min-height: 42px; padding-inline: 18px; font-size: 13px; }
 .extra-hours-panel .extra-hours-cards { gap: 14px; padding: 22px; }
 .extra-hours-panel .extra-hours-card {
@@ -241,7 +245,8 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--teal) 5%, var(--surface));
 }
-.extra-hours-panel .extra-hours-grid dt { margin-bottom: 6px; font-size: 10px; letter-spacing: .07em; }
+.extra-hours-panel .extra-hours-grid dt { margin-bottom: 6px; color: var(--muted); font: 600 11px/1.4 'DM Sans', sans-serif; letter-spacing: .015em; text-transform: none; }
+.extra-hours-panel .extra-hours-grid > div:first-child dt { color: #a87835; }
 .extra-hours-panel .extra-hours-grid dd { font-size: 14px; line-height: 1.4; }
 .extra-hours-panel .extra-hours-grid dd small { font-size: 11px; }
 .extra-hours-panel .extra-hours-cost { color: #a87835 !important; font-size: 15px !important; }

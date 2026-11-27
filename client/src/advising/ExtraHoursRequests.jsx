@@ -262,19 +262,19 @@ export function ExtraHoursRequests({ onOpenStudent }) {
 
               <div className="extra-hours-grid">
                 <div>
-                  <dt>EXTRA HOURS</dt>
+                  <dt>Extra hours requested</dt>
                   <dd>+{item.requestedHours} hrs</dd>
                 </div>
                 <div>
-                  <dt>TOTAL HOURS</dt>
+                  <dt>Total hours</dt>
                   <dd>{item.totalHours} hrs <small style={{ color: 'var(--muted)', fontWeight: 400 }}>({item.standardAllowance}h base)</small></dd>
                 </div>
                 <div>
-                  <dt>COURSES COUNT</dt>
+                  <dt>Courses</dt>
                   <dd>{item.courses?.length || 0} course{item.courses?.length === 1 ? '' : 's'}</dd>
                 </div>
                 <div>
-                  <dt>TOTAL COST</dt>
+                  <dt>Total cost</dt>
                   <dd className="extra-hours-cost">EGP {item.totalCost?.toLocaleString()}</dd>
                 </div>
               </div>
