@@ -82,10 +82,10 @@ export const unpublishTermOfferings = (termId, signal) =>
   });
 
 // FR-24: Duplicate offerings from a previous Winter/Spring/Summer term into a target term
-export const duplicateTermOfferings = ({ sourceYear, sourceSeason, targetTermId }, signal) =>
+export const duplicateTermOfferings = ({ sourceYear, sourceSeason, targetTermId, previewOnly = false }, signal) =>
   request(`${API_URL}/api/offerings/duplicate`, {
     method: 'POST',
-    body: { sourceYear, sourceSeason, targetTermId },
+    body: { sourceYear, sourceSeason, targetTermId, ...(previewOnly ? { previewOnly: true } : {}) },
     signal,
   });
 

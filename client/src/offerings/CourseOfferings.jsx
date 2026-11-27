@@ -242,7 +242,7 @@ export default function CourseOfferings({ setToast, offeringRequest = null, onOf
             <RefreshCw size={15} /> Refresh
           </button>
           <button className="subtle-button" onClick={() => setDuplicateModalOpen(true)} title="Copy offerings from a previous Winter, Spring or Summer term">
-            <Copy size={15} /> Duplicate Term
+            <Copy size={15} /> Duplicate offerings
           </button>
           <button className="btn-primary" onClick={() => setCreateModalOpen(true)}>
             <Plus size={16} /> New Offering

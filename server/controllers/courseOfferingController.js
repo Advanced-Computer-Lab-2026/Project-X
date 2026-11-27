@@ -787,7 +787,7 @@ export const unpublishTermOfferings = async (req, res) => {
 export const duplicateTermOfferings = async (req, res) => {
   const fail = (status, message, hint) => res.status(status).json({ success: false, message, hint });
   try {
-    const { sourceYear, sourceSeason, targetTermId } = req.body || {};
+    const { sourceYear, sourceSeason, targetTermId, previewOnly } = req.body || {};
 
     const year = Number(sourceYear);
     if (sourceYear === undefined || sourceYear === null || String(sourceYear).trim() === '' || !Number.isInteger(year) || year < 1900 || year > 9999) {
@@ -825,6 +825,39 @@ export const duplicateTermOfferings = async (req, res) => {
     const existingTarget = await CourseOffering.find({ academicTerm: targetTerm._id }).populate('course', 'code name').populate('instructors', 'fullName email').populate('coordinator', 'fullName email');
 
     const { toCreate, skipped } = buildDuplicatePlan(sourceOfferings, existingTarget, targetTerm._id);
+
+    if (previewOnly) {
+      const planned = toCreate.map((item) => ({
+        sourceOfferingId: item.sourceOfferingId,
+        courseCode: item.courseCode,
+        courseName: item.courseName,
+        instructors: item.instructorRefs,
+        coordinator: item.coordinatorRef,
+        status: item.doc.status,
+        capacity: item.doc.capacity,
+        enrolledCount: 0,
+        slotCount: item.doc.scheduleSlots?.length || 0,
+        scheduleSlots: item.doc.scheduleSlots || [],
+      }));
+      const conflicts = findDuplicationConflicts(planned, existingTarget);
+      const instructorNotSet = findSlotsWithoutInstructor(planned);
+      return res.status(200).json({
+        success: true,
+        message: conflicts.length
+          ? `Found ${conflicts.length} timetable conflict warning(s) before duplicating ${planned.length} offering(s) into ${targetTerm.name}.`
+          : `Ready to duplicate ${planned.length} offering(s) into ${targetTerm.name} with no conflicts.`,
+        data: {
+          previewOnly: true,
+          sourceTerm: { _id: String(sourceTerm._id), name: sourceTerm.name, season, year },
+          targetTerm: { _id: String(targetTerm._id), name: targetTerm.name },
+          toCreateCount: planned.length,
+          skippedCount: skipped.length,
+          conflicts,
+          instructorNotSet,
+        },
+      });
+    }
+
     const created = [];
     const failed = [];
     for (const item of toCreate) {
