@@ -550,16 +550,8 @@ export async function getAdvisingRequestsStaff(req, res, next) {
         ],
       });
     } else if (advisorId) {
-      const advisorStudents = await Student.find({ advisor: advisorId }).select('_id').lean();
-      const advStudentIds = advisorStudents.map((s) => s._id);
-      andConditions.push({
-        $or: [
-          { requestedBy: advisorId },
-          ...(advStudentIds.length
-            ? [{ requestedBy: null, student: { $in: advStudentIds } }]
-            : []),
-        ],
-      });
+      // The filter identifies who submitted the request, not the student's current advisor.
+      andConditions.push({ requestedBy: advisorId });
     }
 
     // FR 66: Search by student ID, course code, or Advisor name/GUC email.
@@ -593,16 +585,6 @@ export async function getAdvisingRequestsStaff(req, res, next) {
       if (matchedAdvisors.length) {
         const advisorIds = matchedAdvisors.map((a) => a._id);
         searchOr.push({ requestedBy: { $in: advisorIds } });
-        // Legacy records without requestedBy fallback to student's assigned advisor
-        const legacyAdvStudents = await Student.find({ advisor: { $in: advisorIds } })
-          .select('_id')
-          .lean();
-        if (legacyAdvStudents.length) {
-          searchOr.push({
-            requestedBy: null,
-            student: { $in: legacyAdvStudents.map((s) => s._id) },
-          });
-        }
       }
       andConditions.push({ $or: searchOr });
     }
