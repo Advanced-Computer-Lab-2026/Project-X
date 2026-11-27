@@ -36,6 +36,7 @@ const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'nu
 const timeLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '';
 const roleLabel = (role) => ({ ADMINISTRATOR: 'Administrator', COORDINATOR: 'Coordinator', ADVISOR: 'Advisor', ADVISING_STUDENT: 'Advising Student', NORMAL_STUDENT: 'Normal Student' })[role] || role;
 const workflowTone = (status) => status === 'Processed' || status === 'Schedule Assigned' ? 'green' : status === 'Not Started' ? 'gray' : 'gold';
+const workflowSummary = (status) => ({ 'Change Request Pending': 'Request pending', 'Ready for Student Review': 'Ready for review', 'Pending Approval': 'Awaiting approval', 'Awaiting Payment Choice': 'Payment choice due', 'Deferred to Next Installment': 'Deferred' }[status] || status);
 const isDirectoryRole = (role) => ['COORDINATOR', 'ADMINISTRATOR'].includes(role);
 const canBrowseStudents = (role) => isDirectoryRole(role) || role === 'ADVISOR';
 
@@ -327,7 +328,22 @@ function RegistryApp({ user }) {
             search={{ value: query, onChange: value => { setPage(1); setQuery(value); }, label: 'Search students', placeholder: 'Search name, student ID, or GUC email' }}
             definitions={filtersConfig} filters={filters} onChange={setFilter} onClear={clearFilters} termId={targetTermId} count={total}/>
           {error && <div className="api-error" role="alert"><b>Could not load students.</b><span>{error}</span><button className="text-button" onClick={loadStudents}>Retry</button></div>}
-          {loading && <div className="empty-state"><Activity size={22}/><b>Loading live records…</b><span>Reading student data from MongoDB.</span></div>}{!loading && !error && students.length === 0 && <div className="empty-state"><Search size={22}/><b>No students match these filters</b><span>Try another search or clear the filters.</span><button className="text-button" onClick={clearFilters}>Clear filters</button></div>}</div>
+          {loading && students.length === 0 && <div className="empty-state" role="status"><Activity size={22}/><b>Loading live records…</b><span>Reading student data from MongoDB.</span></div>}
+          {!loading && !error && students.length === 0 && <div className="empty-state"><Search size={22}/><b>No students match these filters</b><span>Try another search or clear the filters.</span><button className="text-button" onClick={clearFilters}>Clear filters</button></div>}
+          {students.length > 0 && <div className="student-table-wrap"><table className="student-table student-directory-table" aria-label="Student directory" aria-busy={loading}>
+            <thead><tr><th scope="col">STUDENT</th><th scope="col">STUDENT ID</th><th scope="col">TYPE</th><th scope="col">MAJOR · SEM.</th><th scope="col">ASSIGNED ADVISOR</th><th scope="col">WORKFLOW STATUS</th><th scope="col">ACCOUNT</th><th scope="col">LAST UPDATE</th><th scope="col"><span className="sr-only">Open student record</span></th></tr></thead>
+            <tbody>{students.map((student) => <tr key={student.id} onClick={() => selectStudent(student)} tabIndex="0" onKeyDown={(event) => event.target === event.currentTarget && event.key === 'Enter' && selectStudent(student)} className={selected?.id === student.id ? 'row-selected' : ''}>
+              <td><div className="person-cell"><span className={`student-avatar avatar-${String(student.major || '').toLowerCase()}`} aria-hidden="true">{initials(student.fullName)}</span><span><b>{student.fullName}</b><small>{student.email}</small></span></div></td>
+              <td><span className="date-label">{student.studentId}</span></td>
+              <td><span className={`type-label ${String(student.type || '').toLowerCase()}`}>{student.type}</span></td>
+              <td>{student.major || '—'} <span className="table-muted">·</span> {student.semester ?? '—'}</td>
+              <td>{student.advisor?.fullName || <span className="table-muted">Unassigned</span>}</td>
+              <td>{student.workflowStatus ? <span className={`workflow-label ${workflowTone(student.workflowStatus)}`} title={student.blockingStep ? `${student.workflowStatus} · ${student.blockingStep}` : student.workflowStatus}><i/>{workflowSummary(student.workflowStatus)}</span> : <span className="table-muted">Select a term</span>}</td>
+              <td><span className={`account-label ${student.accountStatus === 'ACTIVE' ? 'active' : 'inactive'}`}><i/>{student.accountStatus === 'ACTIVE' ? 'Active' : 'Inactive'}</span></td>
+              <td>{student.lastUpdated ? <><span className="date-label">{dateLabel(student.lastUpdated)}</span><small className="blocker-label">{timeLabel(student.lastUpdated)}</small></> : <span className="table-muted">—</span>}</td>
+              <td><button type="button" className="row-open" aria-label={`Open ${student.fullName}`} onClick={(event) => { event.stopPropagation(); selectStudent(student); }}><ArrowRight size={15}/></button></td>
+            </tr>)}</tbody>
+          </table></div>}</div>
           <div className="table-footer"><span>Showing {students.length} of {total} records from MongoDB</span><div className="pagination"><button aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={15}/></button><span>{page} <i>/</i> {totalPages}</span><button aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)}><ChevronRight size={15}/></button></div></div>
          <p className="status-disclaimer"><ShieldCheck size={14}/> Student records load from MongoDB immediately. Select a target academic term only when you need term-specific schedule assignment status.</p></>
          </section>)}
