@@ -1,0 +1,33 @@
+.workspace-page.extra-hours-student-page { max-width:1280px;padding-top:22px; }
+.workspace-page.extra-hours-student-page > .back-button { min-height:42px;margin-bottom:18px;padding:0 15px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:14px;font-weight:600; }
+.workspace-page.extra-hours-student-page > .back-button:hover { border-color:var(--teal);background:var(--soft); }
+.workspace-page.extra-hours-student-page > .extra-hours-modal { width:100%;max-width:none;max-height:none;margin:0;border:1px solid var(--line);border-radius:11px;box-shadow:0 10px 28px rgba(21,45,40,.055); }
+.workspace-page.extra-hours-student-page .extra-hours-modal-head { align-items:center;padding:26px 32px;background:var(--surface); }
+.workspace-page.extra-hours-student-page .extra-hours-modal-head h3 { display:flex;align-items:center;gap:10px;margin:7px 0 0;color:var(--ink);font:600 clamp(23px,2.2vw,29px)/1.3 'DM Sans',sans-serif; }
+.workspace-page.extra-hours-student-page .extra-hours-modal-head .eyebrow { color:var(--teal);font-size:12px; }
+.workspace-page.extra-hours-student-page .extra-hours-modal-close { width:40px;height:40px; }
+.workspace-page.extra-hours-student-page .extra-hours-modal-body { gap:22px;padding:28px 32px 34px; }
+.workspace-page.extra-hours-student-page .extra-hours-modal-footer { padding:18px 32px;background:var(--surface); }
+.workspace-page.extra-hours-student-page .eh-sub { margin-top:10px;font-size:15px;line-height:1.5; }
+.workspace-page.extra-hours-student-page .eh-history { width:100%;display:grid;gap:20px; }
+.workspace-page.extra-hours-student-page .eh-history-summary { gap:24px;padding:20px 24px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--paper);font-size:14px; }
+.workspace-page.extra-hours-student-page .eh-history-summary small { margin-bottom:10px;font-size:12px; }
+.workspace-page.extra-hours-student-page .eh-history-summary .table-muted { font-size:13px;line-height:1.5; }
+.workspace-page.extra-hours-student-page .eh-history .drawer-section-title { margin:6px 0 0!important;padding:0 0 10px;border-bottom:1px solid var(--line);color:var(--teal);font-size:12px; }
+.workspace-page.extra-hours-student-page .eh-history .timeline { margin:0;padding:0 4px; }
+.workspace-page.extra-hours-student-page .eh-history .timeline-item { padding:10px 0;font-size:14px;line-height:1.55; }
+.workspace-page.extra-hours-student-page .eh-history .eh-note { font-size:13px;line-height:1.5; }
+.workspace-page.extra-hours-student-page .eh-history > .table-muted { margin:0 0 8px;font-size:14px; }
+.workspace-page.extra-hours-student-page .eh-steps { gap:12px;margin:0 0 4px; }
+.workspace-page.extra-hours-student-page .eh-steps li { padding:7px 13px 7px 7px;font-size:13px; }
+.workspace-page.extra-hours-student-page .eh-steps li span { width:24px;height:24px;font-size:11px; }
+.workspace-page.extra-hours-student-page .eh-fieldset { gap:14px;max-width:100%; }
+.workspace-page.extra-hours-student-page .eh-fieldset legend { margin-bottom:12px;font-size:18px; }
+.workspace-page.extra-hours-student-page .eh-fieldset > .eh-sub { margin:0 0 3px; }
+.workspace-page.extra-hours-student-page .eh-option { min-height:88px;align-items:center;gap:16px;padding:18px 20px;border-radius:8px; }
+.workspace-page.extra-hours-student-page .eh-option > span { gap:7px;font-size:14px; }
+.workspace-page.extra-hours-student-page .eh-option b { font-size:15px; }
+.workspace-page.extra-hours-student-page .eh-option small { font-size:13px;line-height:1.5; }
+.workspace-page.extra-hours-student-page .eh-result { padding:18px 20px;font-size:14px; }
+.workspace-page.extra-hours-student-page .eh-result b { font-size:16px; }
+@media (min-width:900px) { .workspace-page.extra-hours-settlement-page .eh-fieldset:has(> .eh-option) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); } .workspace-page.extra-hours-settlement-page .eh-fieldset:has(> .eh-option) > :is(legend,p,.eh-sub) { grid-column:1/-1; } }
