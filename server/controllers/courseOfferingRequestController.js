@@ -154,4 +154,3 @@ export async function getCourseOfferingRequestForAdministrator(req, res, next) {
     } } });
   } catch (error) { return next(error); }
 }
-

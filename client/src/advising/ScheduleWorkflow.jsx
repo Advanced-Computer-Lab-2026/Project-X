@@ -171,11 +171,12 @@ function ScheduleWorkflow({ student, termId, draft, validation, onChanged }) {
       {history.length > 0 && (
         <div className="student-table-wrap">
           <table className="student-table">
-            <thead><tr><th><History size={11}/> ACTION</th><th>BY</th><th>DATE</th><th>REASON</th></tr></thead>
+            <thead><tr><th><History size={11}/> ACTION</th><th>SCHEDULE VERSION</th><th>BY</th><th>DATE</th><th>REASON</th></tr></thead>
             <tbody>
               {history.map((item, index) => (
                 <tr key={`${item.at}-${index}`} style={{ cursor: 'default' }}>
                   <td><span className={`workflow-label ${item.action === 'Reopened' ? 'gold' : workflowTone(item.action)}`}><i/>{item.action}</span></td>
+                  <td>{item.scheduleVersion ?? <span className="table-muted">Not recorded</span>}</td>
                   <td><b>{item.byName || '—'}</b><span className="blocker-label">{[item.byRole, item.byEmail].filter(Boolean).join(' · ')}</span></td>
                   <td><span className="date-label">{stamp(item.at)}</span></td>
                   <td style={{ whiteSpace: 'normal' }}>{item.reason || <span className="table-muted">—</span>}</td>

@@ -2,18 +2,75 @@ import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
 import express from 'express';
 import { Notification } from '../models/Notification.js';
-import { listNotifications, markNotificationRead, markNotificationUnread, setNotificationStar } from '../controllers/notificationController.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import StudentSchedule from '../models/StudentSchedule.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import Student from '../models/Student.js';
+import { listNotifications, getNotificationContext, markNotificationRead, markNotificationUnread, setNotificationStar } from '../controllers/notificationController.js';
 import { createNotification } from '../services/notificationService.js';
 import notificationRoutes from '../routes/notificationRoutes.js';
 
 const id = '64b000000000000000000001';
 const notificationId = '64b000000000000000000002';
 const originals = [];
-function stub(key, fn) { originals.push([key, Notification[key]]); Notification[key] = fn; }
-afterEach(() => { for (const [key, value] of originals.splice(0)) Notification[key] = value; });
+function stub(key, fn, target = Notification) { originals.push([target, key, target[key]]); target[key] = fn; }
+afterEach(() => { for (const [target, key, value] of originals.splice(0)) target[key] = value; });
+const found = value => ({ select() { return this; }, lean: async () => value });
 const response = () => ({ statusCode: 200, set() {}, status(value) { this.statusCode = value; return this; }, json(value) { this.body = value; return this; } });
-const req = (identityType = 'Student') => ({ auth: { id, identityType }, query: {}, params: { id: notificationId } });
+const req = (identityType = 'Student') => ({ auth: { id, identityType, role: identityType === 'User' ? 'ADVISOR' : 'ADVISING_STUDENT' }, query: {}, params: { id: notificationId } });
 const rejectNext = (error) => { throw error; };
+
+test('owned notification context uses the persisted schedule term without exposing the schedule', async () => {
+  const termId = '64b000000000000000000003';
+  stub('findOne', filter => { assert.deepEqual(filter, { recipientId: id, recipientModel: 'Student', _id: notificationId }); return found({ type: 'ADVISING_SCHEDULE_PROCESSED', relatedEntityId: notificationId, sourceEventId: id, recipientModel: 'Student' }); });
+  stub('findById', eventId => { assert.equal(eventId, id); return found({ details: { scheduleVersion: 2 } }); }, ActivityEvent);
+  stub('findOne', filter => { assert.deepEqual(filter, { _id: notificationId, student: id }); return found({ academicTerm: termId }); }, StudentSchedule);
+  const res = response(); await getNotificationContext(req(), res, rejectNext);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { recordId: notificationId, academicTermId: termId });
+  assert.equal(res.body.student, undefined);
+});
+
+test('advisor slot-change context resolves the event request only for the linked student', async () => {
+  const requestId = '64b000000000000000000004', termId = '64b000000000000000000005';
+  stub('findOne', filter => { assert.equal(filter.recipientModel, 'User'); assert.equal(filter.recipientId, id); return found({ type: 'ADVISING_SLOT_CHANGE_WITHDRAWN', recipientModel: 'User', relatedEntityId: notificationId, sourceEventId: id }); });
+  stub('findById', () => found({ details: { requestId } }), ActivityEvent);
+  stub('findOne', filter => { assert.deepEqual(filter, { _id: notificationId, type: 'Advising', advisor: id, active: true, accountStatus: 'ACTIVE' }); return found({ _id: notificationId }); }, Student);
+  stub('findOne', filter => { assert.deepEqual(filter, { _id: requestId, student: notificationId }); return found({ academicTerm: termId }); }, AdvisingSlotChangeRequest);
+  const res = response(); await getNotificationContext(req('User'), res, rejectNext);
+  assert.deepEqual(res.body, { recordId: requestId, academicTermId: termId });
+});
+
+test('Advisor assignment context requires a current active assignment and safely falls back otherwise', async () => {
+  stub('findOne', () => found({ type: 'ADVISOR_STUDENT_ASSIGNED', recipientModel: 'User', relatedEntityId: notificationId, sourceEventId: id }));
+  stub('findById', () => found({ details: {} }), ActivityEvent);
+  let assignmentFilter;
+  stub('findOne', filter => { assignmentFilter = filter; return found({ _id: notificationId }); }, Student);
+  let res = response(); await getNotificationContext(req('User'), res, rejectNext);
+  assert.deepEqual(assignmentFilter, { _id: notificationId, type: 'Advising', advisor: id, active: true, accountStatus: 'ACTIVE' });
+  assert.deepEqual(res.body, { recordId: notificationId, academicTermId: null });
+
+  for (const unavailable of [null, null, null]) {
+    Student.findOne = filter => { assignmentFilter = filter; return found(unavailable); };
+    Notification.findOne = () => found({ type: 'ADVISOR_STUDENT_ASSIGNED', recipientModel: 'User', relatedEntityId: notificationId, sourceEventId: id });
+    res = response(); await getNotificationContext(req('User'), res, rejectNext);
+    assert.deepEqual(res.body, { recordId: null, academicTermId: null });
+  }
+});
+
+test('deleted, legacy and unowned notifications have safe context fallbacks', async () => {
+  stub('findOne', () => found(null));
+  const missing = response(); await getNotificationContext(req(), missing, rejectNext);
+  assert.equal(missing.statusCode, 404);
+  assert.equal(missing.body.error.code, 'NOTIFICATION_NOT_FOUND');
+  Notification.findOne = () => found({ type: 'ADVISING_SLOT_CHANGE_SUBMITTED', recipientModel: 'User', relatedEntityId: notificationId });
+  Student.findOne = () => found(null);
+  const legacy = response(); await getNotificationContext(req('User'), legacy, rejectNext);
+  assert.deepEqual(legacy.body, { recordId: null, academicTermId: null });
+  const invalid = req(); invalid.params.id = 'https://example.com';
+  const rejected = response(); await getNotificationContext(invalid, rejected, rejectNext);
+  assert.equal(rejected.statusCode, 400);
+});
 
 test('all five roles list only their collection and account, with stable bounded pagination', async () => {
   for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT', 'ADVISOR', 'COORDINATOR', 'ADMINISTRATOR']) {
@@ -198,6 +255,45 @@ test('internal helper saves validated fields and passes transaction session', as
   } finally { Notification.prototype.save = original; }
 });
 
+
+test('event-backed notifications use recipient-scoped identity and idempotent upsert', async () => {
+  const sourceEventId = '64b000000000000000000003';
+  const created = { _id: notificationId, sourceEventId };
+  let calls = 0;
+  stub('findOneAndUpdate', async (filter, update, options) => {
+    calls += 1;
+    assert.deepEqual(filter, { sourceEventId, recipientModel: 'User', recipientId: id });
+    assert.equal(update.$setOnInsert.sourceEventId, sourceEventId);
+    assert.equal(options.upsert, true); assert.equal(options.new, true); assert.equal(options.runValidators, true);
+    return created;
+  });
+  const fields = { recipientId: id, recipientModel: 'User', type: 'ADVISOR_STUDENT_ASSIGNED', title: 'Assigned', message: 'A student was assigned.', relatedEntityId: id, sourceEventId };
+  assert.equal(await createNotification(fields), created);
+  assert.equal(await createNotification(fields), created);
+  assert.equal(calls, 2);
+  assert.equal(Notification.schema.indexes().some(([keys, options]) => keys.sourceEventId === 1 && keys.recipientModel === 1 && keys.recipientId === 1 && options.unique && options.partialFilterExpression?.sourceEventId?.$type === 'objectId'), true);
+});
+
+test('one event can notify different recipients while legacy notices remain source-event optional', async () => {
+  const sourceEventId = '64b000000000000000000003';
+  const recipientIds = ['64b000000000000000000011', '64b000000000000000000012'];
+  const filters = [];
+  stub('findOneAndUpdate', async (filter, update) => {
+    filters.push(filter);
+    return { ...update.$setOnInsert };
+  });
+  const base = { recipientModel: 'User', type: 'TEST', title: 'Assigned', message: 'A student was assigned.', sourceEventId };
+  await createNotification({ ...base, recipientId: recipientIds[0] });
+  await createNotification({ ...base, recipientId: recipientIds[1] });
+  assert.deepEqual(filters.map(({ recipientId }) => recipientId), recipientIds);
+  const originalSave = Notification.prototype.save;
+  try {
+    Notification.prototype.save = async function () { await this.validate(); return this; };
+    const legacy = await createNotification({ recipientId: id, recipientModel: 'User', type: 'LEGACY', title: 'Legacy', message: 'No event id.' });
+    assert.equal(legacy.sourceEventId, undefined);
+  } finally { Notification.prototype.save = originalSave; }
+});
+
 test('all notification HTTP routes reject unauthenticated access', async () => {
   const app = express(); app.use('/api/notifications', notificationRoutes);
   const server = app.listen(0, '127.0.0.1');
@@ -205,6 +301,7 @@ test('all notification HTTP routes reject unauthenticated access', async () => {
   try {
     const base = `http://127.0.0.1:${server.address().port}/api/notifications`;
     assert.equal((await fetch(base)).status, 401);
+    assert.equal((await fetch(`${base}/${notificationId}/context`)).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/read`, { method: 'PATCH' })).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/unread`, { method: 'PATCH' })).status, 401);
     assert.equal((await fetch(`${base}/${notificationId}/star`, { method: 'PATCH' })).status, 401);

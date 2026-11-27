@@ -7,7 +7,13 @@ const activityEventSchema = new mongoose.Schema({
   actorId: { type: mongoose.Schema.Types.ObjectId, required: true },
   actorRole: { type: String, required: true },
   details: { type: mongoose.Schema.Types.Mixed, default: {} },
+  idempotencyKey: { type: String, trim: true, maxlength: 128, default: undefined },
+  notificationStatus: { type: String, enum: ['PENDING', 'SENT', 'SUPERSEDED', 'NO_RECIPIENTS'] },
 }, { timestamps: true });
 activityEventSchema.index({ targetType: 1, targetId: 1, createdAt: -1 });
+activityEventSchema.index({ targetType: 1, targetId: 1, idempotencyKey: 1 }, {
+  unique: true,
+  partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+});
 
 export const ActivityEvent = mongoose.models.ActivityEvent || mongoose.model('ActivityEvent', activityEventSchema);

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { checkGraduationPlan } from '../services/graduationPlanRules.js';
 import { evaluateGraduationPlan, submitGraduationPlan } from '../services/graduationSubmission.js';
 import { approvedExitExamForPlan } from '../services/approvedExitExam.js';
@@ -20,10 +21,12 @@ import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import ExitExamRequest from '../models/ExitExamRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import router from '../routes/graduationPlanRoutes.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const NOW = new Date('2026-11-12T12:00:00Z');
 const STUDENT = '000000000000000000000001', OWNER = '000000000000000000000002', OTHER = '000000000000000000000003', PLAN = '000000000000000000000004';
-const query = value => { const q = { select: () => q, sort: () => q, populate: () => q, lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) }; return q; };
+const query = value => { const q = { select: () => q, sort: () => q, populate: () => q, session: () => q, lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) }; return q; };
 const calendar = (year = 2026) => [
   { _id: `${year}-winter`, name: `Winter ${year}`, termStart: `${year}-09-01`, termEnd: `${year + 1}-01-31` },
   { _id: `${year}-spring`, name: `Spring ${year + 1}`, termStart: `${year + 1}-02-01`, termEnd: `${year + 1}-06-30` },
@@ -112,36 +115,72 @@ test('exit-exam exception requires a linked approved, decided request and exactl
 });
 
 test('submission checks ownership, writes a validation snapshot and rejects invalid plans without writes', async () => {
-  let persisted, filter;
+  let persisted, filter, noticeCount = 0, capturedSession;
   const plan = draft();
-  const plans = { findOne: value => { filter = value; return query(value.createdBy === OWNER ? plan : null); }, findOneAndUpdate: async (_filter, update) => { persisted = update.$set; return { ...plan, ...persisted }; } };
+  const plans = { findOne: value => { filter = value; return query(value.createdBy === OWNER ? plan : null); }, findOneAndUpdate: async (_filter, update, options) => { persisted = update.$set; capturedSession = options.session; return { ...plan, ...persisted, submissionVersion: 1 }; } };
   const request = { studentId: STUDENT, advisorId: OWNER, planId: PLAN };
-  assert.equal((await submitGraduationPlan({ ...request, advisorId: OTHER }, { plans })).status, 404);
-  const invalid = await submitGraduationPlan(request, { plans, evaluate: async () => ({ valid: false, issues: [{ code: 'UNASSIGNED_COURSE' }] }) });
+  const transact = work => work({ transaction: true });
+  const notify = async input => { noticeCount++; assert.equal(input.session.transaction, true); assert.equal(input.eventKey, `graduation-plan:${PLAN}:submission:1`); return { recipientCount: 1 }; };
+  assert.equal((await submitGraduationPlan({ ...request, advisorId: OTHER }, { plans, transact, notify })).status, 404);
+  const invalid = await submitGraduationPlan(request, { plans, transact, notify, evaluate: async () => ({ valid: false, issues: [{ code: 'UNASSIGNED_COURSE' }] }) });
   assert.equal(invalid.status, 422); assert.equal(persisted, undefined);
-  const valid = await submitGraduationPlan(request, { plans, evaluate: async () => ({ valid: true, terms: [] }) });
+  const valid = await submitGraduationPlan(request, { plans, transact, notify, evaluate: async () => ({ valid: true, terms: [] }) });
   assert.equal(valid.plan.status, 'Submitted'); assert.equal(persisted.submissionValidation.valid, true); assert.ok(persisted.submittedAt instanceof Date);
+  assert.equal(valid.plan.submissionVersion, 1); assert.equal(capturedSession.transaction, true); assert.equal(noticeCount, 1);
   assert.deepEqual(filter, { _id: PLAN, student: STUDENT, createdBy: OWNER });
 });
 test('repeated and racing submissions return the same persisted plan; changed drafts return 409', async () => {
   const request = { studentId: STUDENT, advisorId: OWNER, planId: PLAN };
   const submitted = { ...draft(), status: 'Submitted' };
-  assert.equal((await submitGraduationPlan(request, { plans: { findOne: () => query(submitted) }, evaluate: async () => { throw Error('must not validate retry'); } })).plan, submitted);
+  let notices = 0;
+  const notify = async () => { notices++; return { recipientCount: 1 }; };
+  const transact = work => work({ transaction: true });
+  assert.equal((await submitGraduationPlan(request, { plans: { findOne: () => query(submitted) }, transact, notify, evaluate: async () => { throw Error('must not validate retry'); } })).plan, submitted);
   let reads = 0;
-  const raced = await submitGraduationPlan(request, { plans: { findOne: () => query(++reads === 1 ? draft() : submitted), findOneAndUpdate: async () => null }, evaluate: async () => ({ valid: true }) });
+  const raced = await submitGraduationPlan(request, { plans: { findOne: () => query(++reads === 1 ? draft() : submitted), findOneAndUpdate: async () => null }, transact, notify, evaluate: async () => ({ valid: true }) });
   assert.equal(raced.plan, submitted);
-  const stale = await submitGraduationPlan(request, { plans: { findOne: () => query(draft()), findOneAndUpdate: async () => null }, evaluate: async () => ({ valid: true }) });
+  const stale = await submitGraduationPlan(request, { plans: { findOne: () => query(draft()), findOneAndUpdate: async () => null }, transact, notify, evaluate: async () => ({ valid: true }) });
   assert.equal(stale.status, 409);
+  assert.equal(notices, 0, 'retried or losing submissions must not create an event');
+});
+
+test('graduation submission rolls back its status transition when coordinator notification persistence fails', async () => {
+  let committed = draft();
+  const plans = {
+    findOne: () => query(committed),
+    findOneAndUpdate: async (_filter, update) => ({ ...committed, ...update.$set, submissionVersion: committed.submissionVersion + 1 }),
+  };
+  const transact = async work => {
+    const staged = { ...committed };
+    const result = await work({ transaction: true, staged });
+    committed = result.plan;
+    return result;
+  };
+  await assert.rejects(submitGraduationPlan({ studentId: STUDENT, advisorId: OWNER, planId: PLAN }, {
+    plans,
+    evaluate: async () => ({ valid: true }),
+    transact,
+    notify: async () => { throw new Error('notification persistence failed'); },
+  }), /notification persistence failed/);
+  assert.equal(committed.status, 'Draft');
+  assert.equal(committed.submissionVersion, undefined);
 });
 
 test('FR107 HTTP flow: role restrictions, persisted-data validation, submission lock and retry', async () => {
   let stored = draft(), remaining = [course('A')];
+  let submittedEvents = 0, submittedNotifications = 0;
   let allowanceRows = [], scheduleRows = [];
   const termCalendar = calendar(2035); stored.academicYear = '2035-2036';
   const match = filter => stored && Object.entries(filter).every(([key, value]) => String(stored[key]) === String(value));
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';
   mock.method(RevokedToken, 'exists', async () => null);
+  mock.method(mongoose, 'startSession', async () => ({ withTransaction: async work => work({ transaction: true }), endSession: async () => {} }));
   mock.method(User, 'findById', id => query({ _id: id, role: 'ADVISOR', email: 'advisor@guc.edu.eg', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' }));
+  mock.method(User, 'find', () => query([{ _id: '000000000000000000000099' }]));
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event]) => { submittedEvents++; return [{ ...event, _id: '000000000000000000000098' }]; });
+  mock.method(ActivityEvent, 'updateOne', async () => ({ matchedCount: 1 }));
+  mock.method(Notification, 'findOneAndUpdate', async (_filter, update) => { submittedNotifications++; return update.$setOnInsert; });
   mock.method(Student, 'findById', () => query({ ...student(), role: 'ADVISING_STUDENT', email: 'student@student.guc.edu.eg', accountStatus: 'ACTIVE' }));
   mock.method(Student, 'findOne', () => query(student())); mock.method(Student, 'exists', async () => ({ _id: STUDENT }));
   mock.method(Course, 'exists', async () => true);
@@ -182,8 +221,10 @@ test('FR107 HTTP flow: role restrictions, persisted-data validation, submission 
     assert.ok((await blocked.json()).validation.issues.some(issue => issue.courseCode === 'B'));
     remaining = [course('A')];
     assert.equal((await send()).status, 200); assert.equal(stored.status, 'Submitted');
+    assert.equal(submittedEvents, 1); assert.equal(submittedNotifications, 1);
     const firstSubmittedAt = stored.submittedAt;
     assert.equal((await send()).status, 200); assert.equal(stored.submittedAt, firstSubmittedAt);
+    assert.equal(submittedEvents, 1); assert.equal(submittedNotifications, 1);
     assert.equal((await send('ADVISOR', OWNER, 'drafts/' + PLAN, 'PATCH', { academicYear: stored.academicYear, assignments: [] })).status, 404);
     assert.equal((await send('ADVISOR', OWNER, 'drafts/' + PLAN, 'DELETE')).status, 404);
     // FR103 uses real history/allowance adapters on each Check plan request.

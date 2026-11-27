@@ -50,6 +50,7 @@ const extraHoursSettlementSchema = new mongoose.Schema({
     reason: { type: String, trim: true, default: '' },
     requestedAt: { type: Date, default: null },
     requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
+    requestVersion: { type: Number, min: 0, default: 0 },
     decidedAt: { type: Date, default: null },
     decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     decisionNote: { type: String, trim: true, default: '' },

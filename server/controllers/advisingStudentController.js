@@ -311,6 +311,7 @@ export const getAdvisingStudents = async (req, res) => {
                     ...student,
                     workflowStatus: derived.workflowStatus,
                     blockingStep: derived.blockingStep,
+                    blockingReasons: derived.blockingReasons || [],
                     // Last workflow update in this term; null when the student has no schedule in it.
                     updatedAt: derived.updatedAt || null,
                 };

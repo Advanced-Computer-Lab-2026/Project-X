@@ -6,9 +6,9 @@ import './graduation-drafts.css';
 
 const dateLabel = value => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Not recorded';
 const statusLabel = value => value === 'Pending' ? 'Pending review' : value;
-export default function StudentExitExamRequests() {
+export default function StudentExitExamRequests({ initialRecordId = '' }) {
   const { user } = useAuth();
-  const [page, setPage] = useState(1), [selectedId, setSelectedId] = useState('');
+  const [page, setPage] = useState(1), [selectedId, setSelectedId] = useState(initialRecordId);
   const [data, setData] = useState(null), [error, setError] = useState(null), [attempt, setAttempt] = useState(0);
   const heading = useRef(null), requestButtons = useRef(new Map()), returnToRequest = useRef(null);
   const refreshButton = useRef(null), restoreRefreshFocus = useRef(false);

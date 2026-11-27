@@ -228,13 +228,9 @@ export const getSummary = handle('load the advising summary', async (req, res) =
     const base = await loadBase(student, term);
     const { ctx, allowance, approvedExtraHours } = base;
     const hours = hoursSummary(allowance.allowedHours, approvedExtraHours, selectedHoursOf(schedule?.courses));
-    // Count the issues live (the stored list can be stale until the draft is next saved); only a Draft has issues.
-    const liveIssues = schedule?.status === 'Draft'
-        ? (await validateScheduleDetailed(schedule, { ...ctx, allowedHours: allowance.allowedHours, approvedExtraHours })).map(issueToString)
-        : [];
-    const issueCount = liveIssues.length;
-    // Same calculation as the admin directory, so every screen shows one status and blocking step.
-    const workflow = await deriveScheduleWorkflow(student, schedule ? { ...schedule, validationIssues: liveIssues } : null);
+    // The shared calculation includes live validation and completeness blockers, not stored status copies.
+    const workflow = await deriveScheduleWorkflow(student, schedule);
+    const issueCount = workflow.validationIssues?.length || 0;
     ok(res, {
         student: {
             _id: student._id, studentId: student.studentId, fullName: student.fullName, major: student.major,

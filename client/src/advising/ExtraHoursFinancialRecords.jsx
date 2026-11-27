@@ -52,7 +52,7 @@ function MethodIcon({ method }) {
   return <CalendarClock size={13} color="#c39a58" />;
 }
 
-export function ExtraHoursFinancialRecords({ onOpenStudent }) {
+export function ExtraHoursFinancialRecords({ onOpenStudent, initialRecordId = null }) {
   const [records, setRecords] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -150,11 +150,15 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
       const full = await getExtraHoursFinancialRecordById(rec.id);
       if (full?.record) setSelected(full);
     } catch (err) {
+      setSelected(null);
       showToast(err.message || 'Could not refresh record details.', 'error');
     } finally {
       setDetailLoading(false);
     }
   };
+  useEffect(() => {
+    if (initialRecordId) void openDetails({ id: initialRecordId });
+  }, [initialRecordId]);
 
   const handleReverse = async () => {
     if (!selected?.record) return;

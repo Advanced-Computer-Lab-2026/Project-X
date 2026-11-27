@@ -34,7 +34,13 @@ export async function withdrawExtraHours({ requestId, advisorId }, {
       if (!saved) return unavailable();
       // Preserve other open requests and unrelated student workflow markers.
       const pending = await requests.exists({ student: request.student, coordinatorDecision: 'Pending', withdrawnAt: null }).session(session);
-      if (!pending) await students.updateOne({ _id: request.student, pendingRequestType: 'Extra Hours' }, { $set: { pendingRequestType: 'None' } }, { session });
+      const revision = await students.updateOne({ _id: request.student }, { $inc: { workflowRevision: 1 } }, { session });
+      if (revision?.matchedCount === 0) throw new Error('The advising workflow revision could not be advanced.');
+      if (!pending) await students.updateOne(
+        { _id: request.student, pendingRequestType: 'Extra Hours' },
+        { $set: { pendingRequestType: 'None' } },
+        { session },
+      );
       return { request: saved };
     });
   } catch (error) {

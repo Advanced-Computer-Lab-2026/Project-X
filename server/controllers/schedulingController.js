@@ -387,7 +387,21 @@ async function readableSchedule(req, processedOnly = false) {
       : Number.isFinite(workbookTotalHours) && workbookTotalHours > 0 ? workbookTotalHours : null };
   });
   const viewRecord = { ...plainRecord, courses: coursesWithWorkbookCredits };
-  return { student, term, record, view: scheduleView(student, term, viewRecord) };
+  const view = scheduleView(student, term, viewRecord);
+  if (student.type === 'Advising') {
+    // FR60 stores the project on the draft where it was planned. The chosen project term can be later,
+    // so look up that plan when this term's readable schedule is opened.
+    const projectRecord = id => String(id?._id ?? id ?? '') === String(term._id);
+    const plan = projectRecord(plainRecord.bachelorProject?.academicTerm)
+      ? plainRecord.bachelorProject
+      : (await StudentSchedule.findOne({ student: student._id, 'bachelorProject.academicTerm': term._id }).lean())?.bachelorProject;
+    if (plan && projectRecord(plan.academicTerm)) view.bachelorProject = {
+      season: plan.season,
+      academicTermName: plan.academicTermName || term.name,
+      additionalCourses: (plan.additionalCourses || []).map(course => ({ courseCode: course.courseCode, courseName: course.courseName })),
+    };
+  }
+  return { student, term, record, view };
 }
 export const getStudentWeeklySchedule = handler(async (req, res) => res.json({ success: true, data: (await readableSchedule(req)).view }));
 export const getMySchedule = getStudentWeeklySchedule;

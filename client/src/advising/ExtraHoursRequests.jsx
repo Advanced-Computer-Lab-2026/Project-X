@@ -17,13 +17,13 @@ import {
   CircleDollarSign,
   Info,
 } from 'lucide-react';
-import { getExtraHoursRequests, decideExtraHoursRequest, getAdvisingStudentFilters, withdrawExtraHoursRequest } from './api.js';
+import { getExtraHoursRequests, getExtraHoursRequestById, decideExtraHoursRequest, getAdvisingStudentFilters, withdrawExtraHoursRequest } from './api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { dateLabel, timeLabel } from './format.js';
 import { ExtraHoursHistory, ApiErrorPanel, fullDateTime } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
 
-export function ExtraHoursRequests({ onOpenStudent }) {
+export function ExtraHoursRequests({ onOpenStudent, initialRequestId = null }) {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -39,6 +39,14 @@ export function ExtraHoursRequests({ onOpenStudent }) {
 
   // Modal and Decision state
   const [selectedRequest, setSelectedRequest] = useState(null);
+  useEffect(() => {
+    if (!initialRequestId) return undefined;
+    const controller = new AbortController();
+    getExtraHoursRequestById(initialRequestId, controller.signal)
+      .then((item) => { if (!controller.signal.aborted) setSelectedRequest(item); })
+      .catch((failure) => { if (!controller.signal.aborted) setError(failure.message || 'This request is no longer available.'); });
+    return () => controller.abort();
+  }, [initialRequestId]);
   const [responseNote, setResponseNote] = useState('');
   const [responseNoteError, setResponseNoteError] = useState('');
   const responseNoteRef = useRef(null);

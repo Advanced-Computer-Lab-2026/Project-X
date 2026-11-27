@@ -1,0 +1,52 @@
+.bachelor-project-heading { align-items: flex-start; gap: 18px; }
+.bachelor-project-heading h3 { font-size: 22px; }
+.bachelor-project-heading p { max-width: 760px; font-size: 14px; line-height: 1.55; }
+.bachelor-project-content { padding: 4px 22px 22px; }
+.bachelor-project-eligibility { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 4px 0 22px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.bachelor-project-eligibility .workflow-label,
+.bachelor-project-eligibility .account-label { font-size: 12px; white-space: nowrap; }
+.bachelor-project-term { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 22px; padding: 0 0 24px; border-bottom: 1px solid var(--line); }
+.bachelor-project-term > strong { min-width: 110px; font-size: 14px; }
+.bachelor-project-term label { display: flex; align-items: center; gap: 10px; min-width: 180px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-size: 14px; }
+.bachelor-project-term label.selected { border-color: var(--teal); background: color-mix(in srgb, var(--teal) 6%, var(--surface)); }
+.bachelor-project-term label:has(input:disabled) { cursor: default; }
+.bachelor-project-term small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.bachelor-project-section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 22px 0 14px; }
+.advisor-panel > .bachelor-project-section-head { margin: 0 22px; }
+.bachelor-project-section-head h4 { margin: 0 0 5px; font-size: 17px; }
+.bachelor-project-section-head p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.bachelor-project-count { flex-shrink: 0; padding-top: 3px; color: var(--teal); font-size: 12px; font-weight: 600; }
+.bachelor-project-table-wrap { margin: 0 22px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.bachelor-project-table-wrap .student-table { width: 100%; table-layout: fixed; }
+.bachelor-project-table-wrap .student-table th,
+.bachelor-project-table-wrap .student-table td { height: auto; padding: 13px 16px; font-size: 13px; white-space: normal; }
+.bachelor-project-table-wrap .student-table th { background: color-mix(in srgb, var(--teal) 8%, var(--surface)); font-size: 11px; }
+.bachelor-project-table-wrap .student-table th:first-child { width: 80px; }
+.bachelor-project-table-wrap .student-table th:nth-child(2) { width: 48%; }
+.bachelor-project-table-wrap .student-table th:last-child { width: 150px; }
+.bachelor-project-table-wrap .student-table td .date-label { font-size: 12px; }
+.bachelor-project-table-wrap .student-table td b { font-size: 13px; }
+.bachelor-project-table-wrap .student-table .workflow-label { font-size: 12px; }
+.bachelor-project-table-wrap .bachelor-project-course-row:not([aria-disabled="true"]) { cursor: pointer; }
+.bachelor-project-table-wrap .bachelor-project-course-row.selected { background: color-mix(in srgb, var(--teal) 9%, var(--surface)); }
+.bachelor-project-table-wrap .bachelor-project-course-row.selected td:first-child { box-shadow: inset 3px 0 0 var(--gold); }
+.bachelor-project-table-wrap .bachelor-project-course-row:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.bachelor-project-graduating { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 22px; padding: 15px 0 0; font-size: 13px; }
+.bachelor-project-graduating .table-muted { flex-basis: 100%; padding-left: 22px; font-size: 12px; }
+.bachelor-project-saved { margin: 0 22px; border-top: 1px solid var(--line); }
+.bachelor-project-saved .bachelor-project-section-head { align-items: center; }
+.bachelor-project-saved .workflow-label { font-size: 12px; }
+.bachelor-project-saved-facts { display: flex; flex-wrap: wrap; gap: 18px 40px; padding: 8px 0 14px; }
+.bachelor-project-saved-facts > span { display: grid; gap: 6px; min-width: 140px; font-size: 13px; }
+.bachelor-project-saved-facts small { color: var(--muted); font-size: 11px; }
+.bachelor-project-note,
+.bachelor-project-feedback,
+.bachelor-project-warning { margin: 12px 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.advisor-panel > :is(.bachelor-project-note,.bachelor-project-feedback,.bachelor-project-warning) { margin-left: 22px; margin-right: 22px; }
+.bachelor-project-feedback { color: var(--teal); }
+.bachelor-project-warning { color: var(--red); }
+.bachelor-project-content ~ .modal-buttons { gap: 10px; padding: 18px 22px !important; border-top: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .bachelor-project-section-head { flex-direction: column; gap: 8px; }
+  .bachelor-project-count { flex-shrink: 1; }
+}

@@ -10,4 +10,3 @@ router.post('/', requireRoles(ROLES.COORDINATOR), createCourseOfferingRequest);
 router.get('/:id', requireRoles(ROLES.ADMINISTRATOR), getCourseOfferingRequestForAdministrator);
 
 export default router;
-

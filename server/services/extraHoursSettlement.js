@@ -19,6 +19,7 @@ import { findNextInstallment, installmentPreview } from './tuitionInstallments.j
 import { getPaymentGateway } from './paymentGateway.js';
 import { getExtraHoursDisplayStatus, buildStatusEvents, historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
 import { SettlementError, ACTIVATION_NOT_POSSIBLE } from './extraHoursErrors.js';
+import { notifyExtraHoursSettlement } from './extraHoursNotifications.js';
 
 // ---- Money scale. 1 wallet unit = 1 EGP. This is the ONLY place that converts EGP to wallet units.
 export const WALLET_UNITS_PER_EGP = 1;
@@ -33,6 +34,8 @@ export const CHOICE_OPTIONS = Object.freeze({ PAY_NOW: 'Immediate Payment', DEFE
 const SETTLED_STATUSES = ['Settled', 'Deferred'];
 const CLOSED_ATTEMPT_STATUSES = ['FAILED', 'CANCELLED'];
 const STUDENT_ROLE = 'ADVISING_STUDENT';
+const isActiveSettlementKeyConflict = (error) => error?.code === 11000
+  && Object.prototype.hasOwnProperty.call(error.keyPattern || {}, 'activeKey');
 
 const err = (status, code, message, hint) => new SettlementError(status, code, message, hint);
 const isId = (value) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) && mongoose.isValidObjectId(value);
@@ -272,10 +275,11 @@ export async function payWithWallet(studentId, requestId, { now = new Date() } =
         session, settlementStatus: 'Settled', settlementOption: 'Immediate Payment', now, actor: actorOf(studentId),
         note: `Paid from wallet (${reference})`,
       });
+      await notifyExtraHoursSettlement({ settlement, session });
       return { settlement, balance: posted.balance };
     });
   } catch (error) {
-    if (error?.code === 11000) throw err(409, 'ALREADY_SETTLED', 'This request has already been paid or deferred.', 'Open your receipt or confirmation instead of paying again.');
+    if (isActiveSettlementKeyConflict(error)) throw err(409, 'ALREADY_SETTLED', 'This request has already been paid or deferred.', 'Open your receipt or confirmation instead of paying again.');
     throw walletError(error);
   }
   const settled = await loadOwnRequest(studentId, requestId);
@@ -391,13 +395,17 @@ async function completeGatewayPayment(attempt, { transactionId }, { now }) {
     return await runTransaction(async (session) => {
       const fresh = await ExtraHoursSettlement.findById(attempt._id).session(session).lean();
       if (!fresh) throw err(404, 'ATTEMPT_NOT_FOUND', 'Payment attempt not found.', 'Start the payment again.');
-      if (fresh.status === 'SUCCEEDED') return { attempt: fresh, activationPending: fresh.anomaly === 'ACTIVATION_PENDING' };
+      if (fresh.status === 'SUCCEEDED') {
+        await notifyExtraHoursSettlement({ settlement: fresh, session });
+        return { attempt: fresh, activationPending: fresh.anomaly === 'ACTIVATION_PENDING' };
+      }
       const request = await ExtraHoursRequest.findById(fresh.request).session(session).lean();
       const other = await ExtraHoursSettlement.findOne({ request: fresh.request, status: { $in: ACTIVE_SETTLEMENT_STATUSES }, _id: { $ne: fresh._id } }).session(session).lean();
       if (other || SETTLED_STATUSES.includes(request?.settlementStatus)) {
         // Settled another way while this card payment was open. Keep the record (the money was taken) and flag it.
         const flagged = await ExtraHoursSettlement.findOneAndUpdate({ _id: fresh._id },
           { $set: { status: 'SUCCEEDED', paidAt: now, gatewayTransactionId: transactionId, failureReason: null, anomaly: 'DUPLICATE_PAYMENT' } }, { new: true, session }).lean();
+        await notifyExtraHoursSettlement({ settlement: flagged, session });
         return { attempt: flagged, activationPending: false };
       }
       const succeeded = await ExtraHoursSettlement.findOneAndUpdate({ _id: fresh._id },
@@ -407,11 +415,12 @@ async function completeGatewayPayment(attempt, { transactionId }, { now }) {
         session, settlementStatus: 'Settled', settlementOption: 'Immediate Payment', now, actor: { id: fresh.student, role: STUDENT_ROLE },
         note: `Paid by card (${fresh.reference})`,
       });
+      await notifyExtraHoursSettlement({ settlement: succeeded, session });
       return { attempt: succeeded, activationPending: false };
     });
   } catch (error) {
     if (error instanceof SettlementError && error.code === ACTIVATION_NOT_POSSIBLE) return recordPaidActivationPending(attempt, { transactionId }, { now });
-    if (error?.code === 11000) return recordPaidActivationPending(attempt, { transactionId }, { now, duplicate: true });
+    if (isActiveSettlementKeyConflict(error)) return recordPaidActivationPending(attempt, { transactionId }, { now, duplicate: true });
     throw error;
   }
 }
@@ -423,26 +432,30 @@ async function recordPaidActivationPending(attempt, { transactionId }, { now, du
   const anomaly = duplicate ? 'DUPLICATE_PAYMENT' : 'ACTIVATION_PENDING';
   const set = { status: 'SUCCEEDED', paidAt: now, gatewayTransactionId: transactionId, failureReason: null, anomaly };
   if (!duplicate) set.activeKey = String(attempt.request);
-  let saved;
+  const persist = (values, isDuplicate) => runTransaction(async (session) => {
+    const saved = await ExtraHoursSettlement.findOneAndUpdate({ _id: attempt._id }, { $set: values }, { new: true, session }).lean();
+    if (!saved) throw err(404, 'ATTEMPT_NOT_FOUND', 'Payment attempt not found.', 'Start the payment again.');
+    if (!isDuplicate) {
+      await ExtraHoursRequest.updateOne(
+        { _id: attempt.request, settlementStatus: { $nin: SETTLED_STATUSES } },
+        {
+          $set: { settlementStatus: 'Pending' },
+          $push: { statusHistory: historyEntry(HISTORY_EVENTS.PAYMENT_RECEIVED_ACTIVATION_PENDING, { actorId: attempt.student, actorRole: STUDENT_ROLE, note: `Card payment received (${attempt.reference}); waiting for the Advisor to reopen the schedule`, at: now }) },
+        },
+        { session },
+      );
+    }
+    await notifyExtraHoursSettlement({ settlement: saved, session });
+    return { attempt: saved, activationPending: !isDuplicate };
+  });
   try {
-    saved = await ExtraHoursSettlement.findOneAndUpdate({ _id: attempt._id }, { $set: set }, { new: true }).lean();
+    return await persist(set, duplicate);
   } catch (error) {
-    if (error?.code !== 11000) throw error;
+    if (!isActiveSettlementKeyConflict(error) || duplicate) throw error;
     delete set.activeKey;
     set.anomaly = 'DUPLICATE_PAYMENT';
-    saved = await ExtraHoursSettlement.findOneAndUpdate({ _id: attempt._id }, { $set: set }, { new: true }).lean();
-    return { attempt: saved, activationPending: false };
+    return persist(set, true);
   }
-  if (!duplicate) {
-    await ExtraHoursRequest.updateOne(
-      { _id: attempt.request, settlementStatus: { $nin: SETTLED_STATUSES } },
-      {
-        $set: { settlementStatus: 'Pending' },
-        $push: { statusHistory: historyEntry(HISTORY_EVENTS.PAYMENT_RECEIVED_ACTIVATION_PENDING, { actorId: attempt.student, actorRole: STUDENT_ROLE, note: `Card payment received (${attempt.reference}); waiting for the Advisor to reopen the schedule`, at: now }) },
-      },
-    );
-  }
-  return { attempt: saved, activationPending: !duplicate };
 }
 
 // A SUCCEEDED attempt flagged ACTIVATION_PENDING: try the activation again (idempotent).
@@ -459,6 +472,7 @@ async function retryPendingActivation(attempt, { now }) {
         });
       }
       const cleared = await ExtraHoursSettlement.findOneAndUpdate({ _id: fresh._id }, { $set: { anomaly: null } }, { new: true, session }).lean();
+      await notifyExtraHoursSettlement({ settlement: cleared, session });
       return { attempt: cleared, activationPending: false };
     });
   } catch (error) {
@@ -586,10 +600,11 @@ export async function confirmDeferral(studentId, requestId, { now = new Date() }
         note: `Deferred to ${installment.label} (${reference})`,
         deferredNote: `Extra-hours payment is deferred to ${installment.label}`,
       });
+      await notifyExtraHoursSettlement({ settlement: created, session });
       return created;
     });
   } catch (error) {
-    if (error?.code === 11000) throw err(409, 'ALREADY_SETTLED', 'This request has already been paid or deferred.', 'Open your receipt or confirmation instead.');
+    if (isActiveSettlementKeyConflict(error)) throw err(409, 'ALREADY_SETTLED', 'This request has already been paid or deferred.', 'Open your receipt or confirmation instead.');
     throw error;
   }
   const settled = await loadOwnRequest(studentId, requestId);

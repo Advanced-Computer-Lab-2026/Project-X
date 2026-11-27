@@ -36,7 +36,7 @@ Use persisted schedule/request records as the source. Map an assigned schedule t
 
 ### Current academic term selection
 
-For FR-6, the user explicitly selects a target `academicTermId`. The Directory uses that ID to look up `StudentSchedule` for each student, matching both student ID and academic term. It does not infer a term from `termStart`/`termEnd`, and it does not fall back to the newest or first term. If no target is selected, the UI prompts the user to choose one and the API rejects a missing or invalid selection.
+For FR-6, the user explicitly selects a target `academicTermId`. The Directory uses that ID to look up `StudentSchedule` for each student, matching both student ID and academic term. It does not infer a term from `termStart`/`termEnd`, and it does not fall back to the newest or first term. If no target is selected, the directory still shows the student list and independent type, Advisor, major, semester, standing, and account-status filters. Advising workflow status and its timestamp are omitted and the row asks for a target term. Workflow-status/blocker filters return `TARGET_TERM_REQUIRED`, because AcademicTerm has no authoritative current/active marker and stored student-wide values may be stale. The advising-student list endpoint rejects a missing or invalid selection.
 
 FR-30 already accepts an explicit `academicTermId` and allows assignment before the term starts. Its assignment screen and the Directory must use the same shared client resolver and persisted selection key so the same explicit target is active in both places. No `StudentSchedule` schema change is needed for this selection rule.
 
@@ -61,30 +61,39 @@ The module that accepts a draft, validates it, marks it review-ready, processes 
 
 Expose the approval and settlement state of any requirement that blocks processing. A payment choice is `Awaiting Payment Choice` only after approval and before a payment/defer decision. A confirmed deferral is `Deferred to Next Installment`; a paid or confirmed deferred obligation is no longer awaiting a choice.
 
-## Suggested advising derivation
+## Implemented advising derivation
 
-This is an integration proposal to confirm with the module owners; source requirements remain the authority:
+`server/services/advisingWorkflowReadiness.js` is the shared read-only calculation used by the FR-6 term views, FR-81 processing guard, and FR-122 dashboard. It reads the selected term's schedule, pending slot changes, relevant approval records, and extra-hours settlement records, and reuses the FR-79 validation service. `Student.workflowStatus` is a legacy projection only; it is not evidence of current readiness or an unresolved request.
 
-1. No schedule/draft yet → `Not Started`.
-2. Incomplete draft or blocking validation issue → `Draft`.
-3. Reopened schedule → see the open specification issue below.
-4. One or more pending slot-change requests → `Change Request Pending`.
-5. A required approval is pending → `Pending Approval`.
-6. Approved extra-hours request still needs a pay/defer choice → `Awaiting Payment Choice`.
-7. A newly confirmed defer decision → `Deferred to Next Installment` until the next workflow action makes the schedule processable.
-8. A complete, valid schedule with all changes, approvals, and settlement decisions resolved → `Ready to Process`.
-9. A completed valid schedule explicitly made visible to the student for review → `Ready for Student Review`.
-10. Final processing action → `Processed`.
+`Ready to Process` means the FR-81 processing gates currently pass. It is derived; it is not persisted as a schedule state or triggered by a new student confirmation action. The underlying `StudentSchedule.status` remains `Ready for Student Review` until processing succeeds, preserving student visibility and slot-change access.
 
-The owners must agree the transition ordering for simultaneous conditions and whether `Ready for Student Review` remains the displayed status while an approved extra-hours decision is being settled. They should also supply the exact `blockingStep` and timestamp for the active blocker/state.
+The deterministic primary-status precedence is:
+
+1. A persisted `Processed` schedule → `Processed`.
+2. Pending slot changes on a review-ready schedule → `Change Request Pending`.
+3. A required, schedule-dependent approval → `Pending Approval`.
+4. A required, schedule-dependent extra-hours choice in `Unsettled`, `Pending`, `Failed`, or `Cancelled` state → `Awaiting Payment Choice`.
+5. A Draft whose latest history action is reopening → `Reopened`; otherwise a Draft → `Draft`.
+6. No term schedule → `Not Started`.
+7. A review-ready schedule with current validation issues/incompleteness → `Ready for Student Review`, with those issues in its blocker details.
+8. A complete, currently valid review-ready schedule with no required blockers → `Ready to Process`.
+
+All applicable blockers are retained in `blockingReasons` and summarized in `blockingStep`; the primary status does not discard simultaneous blockers. A confirmed `Deferred` choice is resolved for FR-81 and its hours are active under FR-92. The deferred charge remains visible as an informational settlement/request record and is not described as a processing blocker.
+
+An approval is considered required only where the current schedule depends on it: a pending mandatory-course removal matching a missing mandatory course, or an extra-hours request explicitly referenced by selected courses / matching selected courses that require hours beyond the student's allowance. Unrelated pending requests remain visible to FR-122 but do not automatically block processing. Legacy extra-hours records without a reliable course/schedule relationship are not guessed to be required; normal validation still blocks schedules exceeding currently active allowance.
+
+FR-81 rechecks this same calculation inside its existing MongoDB transaction. Schedule review/process/reopen, generic advising-request create/withdraw/decision, slot-change submit/withdraw/decision, extra-hours create/decision, extra-hours settlement activation, and FR-102 extra-hours revocation/refund or deferred-charge cancellation increment the same internal `Student.workflowRevision` write fence in their transactions. Reversal increments once even if the visible workflow status is unchanged or owned by another workflow. A schedule-linked pending slot-change record whose student or term disagrees with its schedule is surfaced as an integrity blocker, not silently treated as unrelated. These writes cause overlapping transactions to conflict and retry/re-read rather than relying on snapshot reads alone. `$inc` initializes the field for legacy students; the field is a concurrency token, not a new business status.
 
 ## Specification items to resolve
 
-1. FR-6 lists `Reopened`, but FR-82 says reopening returns the schedule to `Draft`. Decide whether `Reopened` is a temporary displayed state or an audit action while the current status is immediately `Draft`.
-   **Implemented (FR-82 owner, Nov 2026):** both. The schedule's own `status` becomes `Draft` (FR-82), and the displayed workflow status is `Reopened` while that Draft's latest `workflowHistory` action is `Reopened`, until it is marked Ready for Student Review again (FR-6). The blocking step is the normal Draft one. It is derived per term in `server/services/advisingStatus.js`; a stored `Student.workflowStatus` of `Reopened` or `Change Request Pending` is ignored (the latter is derived from Pending `AdvisingSlotChangeRequest` records). Approval and payment statuses still come from the stored value until their modules (FR-64–69, FR-83–95) persist their own records.
+1. FR-6 lists `Reopened`, while FR-82 stores the schedule itself as `Draft`. The displayed state is `Reopened` while the latest workflow history action is reopening, until the schedule is marked ready again.
 2. FR-6 lists five Normal-student states but no initial state before a schedule is assigned. Decide whether the directory should show `Not Started` for that case or whether every Normal student must already have a schedule.
 3. FR-38 lists `Expired`, but confirm how and when the swap request is persisted as expired after its deadline.
-4. Confirm whether `Deferred to Next Installment` is displayed until the schedule is processed or only until the defer action completes.
+4. The deferred settlement decision remains visible on the extra-hours request record; when all FR-81 gates pass, the primary schedule status is `Ready to Process` and the future charge is informational rather than a processing blocker.
+
+## Verification limits
+
+Offline tests exercise readiness decisions and transactional write-fence behavior through mocks. The transaction retry/write-conflict behavior and query/index performance still require verification on an isolated replica-set integration target; no shared Atlas database was contacted for this change.
 
 ## Directory API contract
 

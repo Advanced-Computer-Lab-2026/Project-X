@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { checkExitExamPlacement, exitExamCandidate } from '../services/exitExamEligibility.js';
 import { checkGraduationPlan } from '../services/graduationPlanRules.js';
 import { searchGraduationPlacements } from '../services/graduationPlacementSearch.js';
@@ -18,12 +19,14 @@ import CourseOffering from '../models/CourseOffering.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import router from '../routes/graduationPlanRoutes.js';
 
 const NOW = new Date('2026-11-13T12:00:00Z');
 const STUDENT = '000000000000000000000001', OWNER = '000000000000000000000002', OTHER = '000000000000000000000003', PLAN = '000000000000000000000004', COORD = '000000000000000000000005';
-const query = value => { const q = { select: () => q, sort: () => q, populate: () => q, lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) }; return q; };
+const query = value => { const q = { select: () => q, sort: () => q, populate: () => q, session: () => q, lean: async () => value, then: (resolve, reject) => Promise.resolve(value).then(resolve, reject) }; return q; };
 const calendar = (year = 2026) => [
   { _id: 'winter', name: `Winter ${year}`, termStart: `${year}-09-01`, termEnd: `${year + 1}-01-31` },
   { _id: 'spring', name: `Spring ${year + 1}`, termStart: `${year + 1}-02-01`, termEnd: `${year + 1}-06-30` },
@@ -138,11 +141,14 @@ test('Coordinator approval rechecks eligibility and refuses the previous rearran
 test('FR108 HTTP request enforces inputs, ownership, server eligibility, stale drafts, duplicates and safe errors', async () => {
   let catalogue = [course('A', 4, 'Winter', ['B']), course('B', 4, 'Summer')];
   let records = [failed('A')], active = false, stale = false, duplicateRace = false, storageFailure = false, saved;
+  const events = [], notices = [];
   const plan = { _id: PLAN, student: STUDENT, createdBy: OWNER, status: 'Draft', academicYear: '2035-2036', updatedAt: NOW, assignments: [{ courseCode: 'B', term: 'Summer' }] };
   const match = filter => Object.entries(filter).every(([key, value]) => String(plan[key]) === String(value));
   process.env.JWT_SECRET = randomBytes(32).toString('hex'); process.env.JWT_EXPIRES_IN = '1h';
+  mock.method(mongoose, 'startSession', async () => ({ withTransaction: async work => work({ transaction: true }), endSession: async () => {} }));
   mock.method(RevokedToken, 'exists', async () => null);
   mock.method(User, 'findById', id => query({ _id: id, role: id === COORD ? 'COORDINATOR' : 'ADVISOR', email: 'staff@guc.edu.eg', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' }));
+  mock.method(User, 'find', filter => { assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' }); return query([{ _id: COORD }]); });
   mock.method(Student, 'exists', async () => ({ _id: STUDENT }));
   mock.method(Student, 'findById', () => query({ _id: STUDENT, type: 'Advising', role: 'ADVISING_STUDENT', email: 'student@student.guc.edu.eg', accountStatus: 'ACTIVE', major: 'CS', faculty: 'MET', semester: 8, gpa: 2, standing: 'Good Academic Standing' }));
   mock.method(CourseRecord, 'find', filter => query(filter.status === 'passed' ? [] : records));
@@ -152,14 +158,19 @@ test('FR108 HTTP request enforces inputs, ownership, server eligibility, stale d
   mock.method(ExtraHoursRequest, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null)); mock.method(AcademicTerm, 'find', () => query(calendar(2035)));
   mock.method(GraduationPlan, 'findOne', filter => query(match(filter) ? plan : null));
-  mock.method(GraduationPlan, 'exists', async filter => !stale && match(filter) ? { _id: PLAN } : null);
-  mock.method(ExitExamRequest, 'exists', async () => active ? { _id: 'active' } : null);
+  mock.method(GraduationPlan, 'exists', filter => query(!stale && match(filter) ? { _id: PLAN } : null));
+  mock.method(ExitExamRequest, 'exists', () => query(active ? { _id: 'active' } : null));
   mock.method(ExitExamRequest, 'findOne', () => query(null));
-  mock.method(ExitExamRequest, 'create', async value => {
+  mock.method(ExitExamRequest, 'create', async ([value], options) => {
+    assert.ok(options.session);
     if (duplicateRace) throw Object.assign(new Error('index internals'), { code: 11000 });
     if (storageFailure) throw new Error('private database details');
-    saved = value; return { ...value, _id: 'request' };
+    saved = value; return [{ ...value, _id: '000000000000000000000099' }];
   });
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event], options) => { assert.ok(options.session); events.push(event); return [{ ...event, _id: '000000000000000000000098' }]; });
+  mock.method(ActivityEvent, 'updateOne', async (_filter, _update, options) => { assert.ok(options.session); return { matchedCount: 1 }; });
+  mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => { assert.ok(options.session); notices.push(update.$setOnInsert); return update.$setOnInsert; });
   const app = express(); app.use(express.json()); app.use('/graduation-plans', router);
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   const body = { courseCode: 'A', planId: PLAN, academicYear: plan.academicYear, reason: 'The prerequisite is available only after this course’s last possible term.' };
@@ -179,6 +190,11 @@ test('FR108 HTTP request enforces inputs, ownership, server eligibility, stale d
     assert.equal(response.status, 201); assert.equal(saved.status, 'Pending'); assert.equal(saved.requestedBy, OWNER); assert.equal(saved.student, STUDENT);
     assert.equal(saved.graduationPlan, PLAN); assert.equal(saved.courseCode, 'A'); assert.equal(saved.courseName, 'A course');
     assert.equal(saved.eligibilityEvidence.strategy, 'all-course-term-placements-v1');
+    assert.equal(events[0].action, 'EXIT_EXAM_REQUEST_SUBMITTED');
+    assert.equal(events[0].idempotencyKey, 'fr120:exit-exam-request:000000000000000000000099:' + STUDENT);
+    assert.equal(notices[0].recipientModel, 'User');
+    assert.equal(notices[0].recipientId, COORD);
+    assert.equal(notices[0].relatedEntityId, '000000000000000000000099');
     active = true; assert.equal((await send()).status, 409); active = false;
     duplicateRace = true; const duplicate = await send(); assert.equal(duplicate.status, 409); assert.equal((await duplicate.json()).error.code, 'EXIT_EXAM_ALREADY_REQUESTED'); duplicateRace = false;
     stale = true; assert.equal((await send()).status, 409); stale = false;

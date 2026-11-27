@@ -22,4 +22,3 @@ schema.index(
 
 export const CourseOfferingRequest = mongoose.models.CourseOfferingRequest
   || mongoose.model('CourseOfferingRequest', schema);
-

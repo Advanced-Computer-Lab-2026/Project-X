@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { request } from '../api.js';
 import './graduation-drafts.css';
 
-export default function ExitExamReview({ student }) {
+export default function ExitExamReview({ student, initialRecordId = null }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,9 @@ export default function ExitExamReview({ student }) {
     catch (failure) { setError(failure); }
     finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (initialRecordId) void open(initialRecordId, null);
+  }, [initialRecordId]);
   const send = async event => {
     event.preventDefault();
     if (busy || !decision || !note.trim()) return;
@@ -60,7 +63,7 @@ export default function ExitExamReview({ student }) {
       {message && <p className="graduation-success" role="status">{message}</p>}
       {busy && !selected && <p className="graduation-feedback" role="status">Opening request…</p>}
       {error && !selected && <div className="form-error" role="alert"><b>{error.message}</b><span>{error.hint}</span><button className="text-button" type="button" onClick={() => setAttempt(value => value + 1)}>Reload requests</button></div>}
-      {loading ? <p role="status">Loading exit-exam requests…</p> : !rows.length ? <p className="graduation-feedback">No exit-exam requests for this student.</p> : <div className="student-table-wrap"><table className="student-table"><thead><tr><th>Course</th><th>Advisor</th><th>Status</th><th>Requested</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{rows.map(item => <tr key={item._id}>
+      {loading ? <p role="status">Loading exit-exam requests…</p> : !rows.length ? <p className="graduation-feedback">No exit-exam requests for this student.</p> : <div className="student-table-wrap exit-exam-review-table-wrap"><table className="student-table exit-exam-review-table"><colgroup><col className="exit-exam-course"/><col className="exit-exam-advisor"/><col className="exit-exam-status"/><col className="exit-exam-requested"/><col className="exit-exam-action"/></colgroup><thead><tr><th>Course</th><th>Advisor</th><th>Status</th><th>Requested</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{rows.map(item => <tr key={item._id}>
         <td><b>{item.courseCode}</b><small className="graduation-course-name">{item.courseName}</small></td><td>{item.requestedBy?.fullName || 'Advisor'}</td><td>{item.status === 'Pending' ? 'Pending review' : item.status}</td><td>{new Date(item.createdAt).toLocaleDateString()}</td><td><button type="button" className="subtle-button" disabled={busy} onClick={event => open(item._id, event.currentTarget)}>{item.status === 'Pending' ? 'Review request' : 'View decision'}</button></td>
       </tr>)}</tbody></table></div>}
     </div>

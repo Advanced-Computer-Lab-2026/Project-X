@@ -10,10 +10,10 @@ const dateLabel = value => value ? new Date(value).toLocaleString('en-GB', { tim
 const emptyFilters = { status: '', advisorId: '', submittedFrom: '', submittedTo: '' };
 const normalize = value => String(value || '').replace(/\s+/g, '').toUpperCase();
 
-export default function SubmittedGraduationPlans({ studentId = '', onBack }) {
+export default function SubmittedGraduationPlans({ studentId = '', initialRecordId = '', onBack }) {
   const { user } = useAuth();
   const [page, setPage] = useState(1), [result, setResult] = useState(null);
-  const [selectedId, setSelectedId] = useState(''), [plan, setPlan] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialRecordId), [plan, setPlan] = useState(null);
   const [listError, setListError] = useState(null), [detailError, setDetailError] = useState(null);
   const [loading, setLoading] = useState(true), [detailLoading, setDetailLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);

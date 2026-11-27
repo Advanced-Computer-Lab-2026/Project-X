@@ -30,6 +30,12 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       <div><small>TERM / GROUP</small><b>{data.academicTerm.name} · {data.group.name}</b></div>
       <div><small>STATUS</small><b>{data.status}</b></div>
     </div></div>
+    {data.bachelorProject && <section className="directory-panel schedule-block" aria-label="Bachelor Project">
+      <h3>Bachelor Project · {data.bachelorProject.academicTermName}</h3>
+      <p className="schedule-help">Planned for {data.bachelorProject.season}. {data.bachelorProject.additionalCourses.length
+        ? `Courses planned with the project: ${data.bachelorProject.additionalCourses.map(course => course.courseCode).join(', ')}. Their extra-hours approval and settlement determine when they become usable.`
+        : 'No additional courses are planned with the project.'}</p>
+    </section>}
     {data.validationIssues?.length > 0 && <p role="status">Schedule incomplete: {data.validationIssues.join('; ')}</p>}
     {staffNotice && data.status !== 'Processed' && <p className="schedule-help" role="status">{!data.complete || data.validationIssues?.length
       ? 'This draft is not complete, so the student cannot see it yet. Resolve the issues above, then mark it Ready for Student Review.'
@@ -53,7 +59,7 @@ export function ScheduleDetails({ data, chooseCourse = false, staffNotice = fals
       <button className="subtle-button" onClick={() => setCourse('')}>Close course details</button></section>}
   </>;
 }
-export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
+export function ScheduleReader({ termId, studentId, role, attempt, onRetry, initialRecordId }) {
   const self = role.endsWith('_STUDENT');
   const [data, setData] = useState(null), [error, setError] = useState(''), [missing, setMissing] = useState(''), [loading, setLoading] = useState(false);
   const [printLoading, setPrintLoading] = useState(false);
@@ -91,20 +97,20 @@ export function ScheduleReader({ termId, studentId, role, attempt, onRetry }) {
       {self && <CalendarSyncCard termId={termId} scheduleStatus={data.status} />}
     </>}
     {role === 'ADVISING_STUDENT' && <>
-      <StudentSlotChangeRequests termId={termId} schedule={data}/>
-      <StudentAdvisingRequests termId={termId} schedule={data}/>
+      <StudentSlotChangeRequests termId={termId} schedule={data} initialRecordId={initialRecordId}/>
+      <StudentAdvisingRequests termId={termId} schedule={data} initialRecordId={initialRecordId}/>
     </>}
   </section>;
 }
-export default function ProcessedSchedule() {
+export default function ProcessedSchedule({ initialView = 'schedule', initialTermId = '', initialRecordId = null }) {
   const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
-  const [view, setView] = useState('schedule');
+  const [view, setView] = useState(initialView === 'eligible' || initialView === 'mine' ? 'destinations' : 'schedule');
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
   const [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {
     let current = true; setLoading(true); setError('');
-    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(''); } })
+    getAcademicTerms().then(list => { if (current) { setTerms(list); setTermId(list.some(term => term.id === initialTermId) ? initialTermId : ''); } })
       .catch(e => { if (current) setError(failureText(e)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [termAttempt]);
@@ -150,8 +156,8 @@ export default function ProcessedSchedule() {
     {termId && <>
       {!staff && user.role !== 'ADVISING_STUDENT' && <button className="subtle-button print-hide" onClick={() => setAttempt(v => v + 1)}>Refresh schedule</button>}
       {user.role === 'NORMAL_STUDENT' && view === 'destinations'
-        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId}/>
-        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt}/>}
+        ? <SwapDestinationGroups key={`${termId}:${attempt}`} termId={termId} initialView={initialView}/>
+        : (!staff || studentId) && <ScheduleReader key={`${termId}:${studentId}:${attempt}`} termId={termId} studentId={studentId} role={user.role} attempt={attempt} initialRecordId={initialRecordId}/>}
     </>}
     {termId && user.role === 'COORDINATOR' && <TemplateManager key={termId} termId={termId} onAssigned={id => { setStudentInput(id); setStudentId(id); setAttempt(v => v + 1); }}/>}
   </div>;

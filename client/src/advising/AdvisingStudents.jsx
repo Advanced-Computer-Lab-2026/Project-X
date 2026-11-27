@@ -18,7 +18,7 @@ import './advising-workspaces.css';
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
 
-function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
+function AdvisingStudents({ onBack, initialWorkspaceTab = 'students', initialStudentId = null, initialRecordId = null }) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
@@ -28,7 +28,7 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
   const [listError, setListError] = useState(null);
   const [optionsError, setOptionsError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(initialWorkspaceTab === 'students' ? initialStudentId : null);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState(initialWorkspaceTab);
   // The schedule status and blocking step belong to one academic term (schedules are per term).
   const [terms, setTerms] = useState(null);
@@ -120,19 +120,19 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students' }) {
       </div>
 
       {activeWorkspaceTab === 'slots' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <StaffSlotChangeRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <StaffSlotChangeRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'requests' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <StaffAdvisingRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <StaffAdvisingRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'extra-hours' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <ExtraHoursRequests onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <ExtraHoursRequests initialRequestId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'graduation-plans' && ['ADVISOR', 'COORDINATOR'].includes(user?.role) && (
-        <SubmittedGraduationPlans onBack={() => setActiveWorkspaceTab('students')}/>
+        <SubmittedGraduationPlans initialRecordId={initialRecordId} onBack={() => setActiveWorkspaceTab('students')}/>
         )}
       {activeWorkspaceTab === 'financial-records' && ['COORDINATOR', 'ADMINISTRATOR'].includes(user?.role) && (
-        <ExtraHoursFinancialRecords onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
+        <ExtraHoursFinancialRecords initialRecordId={initialRecordId} onOpenStudent={(studentId) => { setActiveWorkspaceTab('students'); setSelectedId(studentId); }}/>
       )}
       {activeWorkspaceTab === 'students' && <>
 

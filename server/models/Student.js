@@ -32,6 +32,9 @@ const studentSchema = new mongoose.Schema({
   advisor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   // Values are owned/calculated by scheduling, not by authentication.
   workflowStatus: { type: String, required: true },
+  // Internal write fence: request changes and schedule processing increment this
+  // in the same transaction so concurrent creation cannot race past readiness.
+  workflowRevision: { type: Number, default: 0, min: 0, select: false },
 }, {
   timestamps: true,
   toJSON: {
