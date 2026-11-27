@@ -183,7 +183,7 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
   };
 
   return (
-    <WorkspacePage title="Academic services" onBack={onClose}>
+    <WorkspacePage title="Academic services" pageClassName="slot-change-request-details-page" onBack={onClose}>
       <div
         className="slot-request-modal-container"
         role="region"

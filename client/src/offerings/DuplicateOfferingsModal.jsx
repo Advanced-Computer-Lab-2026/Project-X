@@ -32,6 +32,7 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
   const [targetTermId, setTargetTermId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [previewWarning, setPreviewWarning] = useState(null);
   const [result, setResult] = useState(null);
 
   const sourceMatches = useMemo(
@@ -53,6 +54,22 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
   const sameTerm = sourceTerm && String(sourceTerm._id) === String(targetTermId);
   const canSubmit = sourceYear && sourceSeason && targetTermId && sourceTerm && !sameTerm && !loading;
 
+  const executeDuplicate = async () => {
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const res = await duplicateTermOfferings({ sourceYear: Number(sourceYear), sourceSeason, targetTermId });
+      setPreviewWarning(null);
+      setResult({ ...res.data, message: res.message, hint: res.hint });
+      onDuplicated?.(res);
+    } catch (err) {
+      setError({ message: err.message || 'Failed to duplicate course offerings.', hint: err.hint });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!canSubmit) return;
@@ -60,7 +77,14 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
     setError(null);
     setResult(null);
     try {
+      const previewRes = await duplicateTermOfferings({ sourceYear: Number(sourceYear), sourceSeason, targetTermId, previewOnly: true });
+      const preview = previewRes?.data || {};
+      if ((preview.conflicts?.length || 0) > 0 || (preview.instructorNotSet?.length || 0) > 0) {
+        setPreviewWarning({ ...preview, message: previewRes.message });
+        return;
+      }
       const res = await duplicateTermOfferings({ sourceYear: Number(sourceYear), sourceSeason, targetTermId });
+      setPreviewWarning(null);
       setResult({ ...res.data, message: res.message, hint: res.hint });
       onDuplicated?.(res);
     } catch (err) {
@@ -100,6 +124,35 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
 
         {result ? (
           <DuplicationSummary result={result} />
+        ) : previewWarning ? (
+          <div style={{ marginBottom: '1.25rem' }} role="region" aria-label="Pre-duplication conflict warnings">
+            <div style={{ ...noticeStyle('245, 158, 11') }}>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontWeight: 600, color: '#f59e0b' }}>
+                <AlertTriangle size={15} /> Conflict warnings found before duplicating
+              </div>
+              <span style={{ fontSize: '0.85rem', opacity: 0.9 }}>
+                No offerings have been duplicated yet. Duplicating <b>{previewWarning.toCreateCount}</b> offering(s) from{' '}
+                <b>{previewWarning.sourceTerm?.name}</b> into <b>{previewWarning.targetTerm?.name}</b> will produce the following issues:
+              </span>
+              {previewWarning.conflicts?.length > 0 && (
+                <ul style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {previewWarning.conflicts.map((c, idx) => (
+                    <li key={idx}>
+                      <b>{c.type === 'room' ? `Room ${c.resource}` : `Instructor ${c.resource}`}</b>: {c.slot.label} overlaps {c.conflictsWith.label}
+                      {c.conflictsWith.isNew ? ' (also duplicated)' : ' (already in target term)'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {previewWarning.instructorNotSet?.length > 0 && (
+              <SummaryList
+                title="Instructor not set — conflicts not checked"
+                items={previewWarning.instructorNotSet.map((s) => s.label)}
+                tone="#f59e0b"
+              />
+            )}
+          </div>
         ) : (
           <form onSubmit={handleSubmit} id="duplicate-offerings-form">
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '0.75rem' }}>
@@ -141,15 +194,23 @@ export default function DuplicateOfferingsModal({ terms = [], onClose, onDuplica
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
           {result ? (
             <>
-              <button type="button" className="subtle-button" onClick={() => { setResult(null); setError(null); }}>Duplicate another term</button>
+              <button type="button" className="subtle-button" onClick={() => { setResult(null); setPreviewWarning(null); setError(null); }}>Duplicate another term</button>
               <button type="button" className="btn-primary" onClick={onClose}>Review drafts</button>
+            </>
+          ) : previewWarning ? (
+            <>
+              <button type="button" className="subtle-button" onClick={() => setPreviewWarning(null)} disabled={loading}>Back</button>
+              <button type="button" className="btn-primary" onClick={executeDuplicate} disabled={loading}>
+                <Copy size={14} style={{ marginRight: '6px' }} />
+                {loading ? 'Duplicating...' : 'Duplicate Anyway'}
+              </button>
             </>
           ) : (
             <>
               <button type="button" className="subtle-button" onClick={onClose} disabled={loading}>Cancel</button>
               <button type="submit" form="duplicate-offerings-form" className="btn-primary" disabled={!canSubmit}>
                 <Copy size={14} style={{ marginRight: '6px' }} />
-                {loading ? 'Duplicating...' : 'Duplicate Offerings'}
+                {loading ? 'Checking conflicts...' : 'Duplicate Offerings'}
               </button>
             </>
           )}

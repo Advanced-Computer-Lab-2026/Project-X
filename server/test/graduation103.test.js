@@ -20,13 +20,13 @@ const codes = value => checkGraduationPlan(input(value)).issues.map(issue => iss
 const request = (extra = {}) => ({ _id: 'request', student: student._id, academicTerm: 'w', coordinatorDecision: 'Approved', settlementStatus: 'Settled', settledAt: new Date('2026-11-01'), requestedHours: 4, courses: [{ courseCode: 'A', creditHours: 4 }], ...extra });
 const reader = rows => ({ requests: { find: () => query(rows) } });
 
-test('FR103 obligations exclude passed/removals/unselected electives but retain draft and processed courses', () => {
+test('FR103 obligations exclude passed/unselected electives but retain mandatory removals, draft and processed courses', () => {
   const catalogue = ['A','PASSED','REMOVED','DRAFT','PROCESSED'].map(code => catalogueCourse(code));
   catalogue.push(catalogueCourse('OPTION', { type: 'elective' }), catalogueCourse('SELECTED', { type: 'elective' }), catalogueCourse('FAILED-ELECTIVE', { type: 'elective' }));
   const records = [{ courseCode: 'PASSED', status: 'passed' }, { courseCode: 'REMOVED', status: 'failed', removalApproved: true }, { courseCode: 'FAILED-ELECTIVE', status: 'failed' }];
   const schedules = ['Draft','Processed'].map((status, index) => ({ status, courses: [{ courseCode: index ? 'PROCESSED' : 'DRAFT' }, { courseCode: 'SELECTED' }] }));
   const result = graduationAcademicHistory(student, catalogue, records, schedules);
-  assert.deepEqual(result.remaining.map(item => item.courseCode), ['A','DRAFT','FAILED-ELECTIVE','PROCESSED','SELECTED']);
+  assert.deepEqual(result.remaining.map(item => item.courseCode), ['A','DRAFT','FAILED-ELECTIVE','PROCESSED','REMOVED','SELECTED']);
   assert.deepEqual(result.requirementWarnings, []);
 });
 test('FR103 curriculum placement beats legacy major and attempted obligations survive a major change', () => {

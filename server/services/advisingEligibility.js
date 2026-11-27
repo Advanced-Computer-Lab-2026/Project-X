@@ -1,9 +1,8 @@
 // Req 63 (mandatory courses) and Req 70 (other eligible courses) for the advising draft schedule.
-// NOTE: the passed/removalApproved/elective semantics follow server/services/remainingCourses.js on
-// origin/graduation-plans (codes normalized by stripping whitespace and upper-casing, electives are options).
-// Unify with it once graduation-plans is merged; it is intentionally not imported because it is not on this branch.
+// Approved removal changes mandatory scheduling only; the course remains an unpassed graduation requirement.
 import CourseRecord from '../models/CourseRecord.js';
 import Course from '../models/Course.js';
+import { mandatoryCourseRecords } from './mandatoryRemoval.js';
 import CourseOffering from '../models/CourseOffering.js';
 import { resolveCreditHours } from './schedulingRules.js';
 import { isGermanCourse } from './germanCourses.js';
@@ -66,9 +65,8 @@ const hoursFor = (course, record) => {
 // Each carries whether a PUBLISHED (status Open) offering exists in the selected term, so the UI can flag it.
 export function getMandatoryCourses(ctx, draftCodes = new Set()) {
   const items = [];
-  for (const [code, record] of ctx.latestAttempts) {
-    if (!['failed', 'unattended'].includes(record.status) || record.removalApproved) continue;
-    if (ctx.passed.has(code)) continue;
+  for (const record of mandatoryCourseRecords(ctx.records)) {
+    const code = normalizeCode(record.courseCode);
     const course = ctx.courseByCode.get(code) || null;
     const offering = course ? ctx.offeringByCourseId.get(String(course._id)) || null : null;
     const published = offering?.status === 'Open';
@@ -109,8 +107,7 @@ export function evaluateCourseEligibility(course, ctx, draftCodes = new Set()) {
 
   if (ctx.passed.has(code)) return no('ALREADY_COMPLETED', `${course.code} is already passed.`, 'Choose a course the student has not completed.');
   const attempt = ctx.latestAttempts.get(code);
-  if (attempt?.removalApproved) return no('REMOVAL_APPROVED', `${course.code} was removed from this student's requirements.`, 'Choose a different course.');
-  if (attempt && ['failed', 'unattended'].includes(attempt.status)) {
+  if (attempt && !attempt.removalApproved && ['failed', 'unattended'].includes(attempt.status)) {
     return no('MANDATORY_COURSE', `${course.code} is a mandatory course for this student (${attempt.status}).`, 'Add it from the mandatory courses step instead.');
   }
   if (draftCodes.has(code)) return no('ALREADY_IN_DRAFT', `${course.code} is already in the draft.`, 'Pick a course that is not in the draft yet.');

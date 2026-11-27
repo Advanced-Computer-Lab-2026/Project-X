@@ -36,7 +36,7 @@ export function graduationAcademicHistory(student, catalogue, records, schedules
     if (byCode.has(code) && (matches(course) || latest.has(code) || selected.has(code))) warnings.push(`Duplicate catalogue code ${code}. Ask the Administrator to resolve it.`);
     byCode.set(code, course);
     const attempt = latest.get(code);
-    if (passed.has(code) || attempt?.removalApproved) continue;
+    if (passed.has(code)) continue;
     const obligation = Boolean(attempt) || selected.has(code);
     if (!matches(course) && !obligation) continue;
     if (course.type === 'elective' && !obligation) continue;
@@ -45,9 +45,9 @@ export function graduationAcademicHistory(student, catalogue, records, schedules
       prerequisites: course.prerequisites || [], offeringSeason: graduationOfferingSeasons(course, student.major) });
   }
   for (const [code, attempt] of latest) {
-    if (!byCode.has(code) && !passed.has(code) && !attempt.removalApproved) warnings.push(`Outstanding course ${code} is missing from the catalogue. Ask the Administrator to restore it.`);
+    if (!byCode.has(code) && !passed.has(code)) warnings.push(`Outstanding course ${code} is missing from the catalogue. Ask the Administrator to restore it.`);
   }
-  for (const code of selected) if (!byCode.has(code) && !passed.has(code) && !latest.get(code)?.removalApproved) warnings.push(`Selected course ${code} is missing from the catalogue. Ask the Administrator to restore it.`);
+  for (const code of selected) if (!byCode.has(code) && !passed.has(code)) warnings.push(`Selected course ${code} is missing from the catalogue. Ask the Administrator to restore it.`);
   if (!catalogue.some(matches)) warnings.push('No curriculum is configured for this student. Ask the Administrator to restore the catalogue.');
   if (!['CS', 'DMET'].includes(student.major)) warnings.push('The student major must be declared before graduation requirements can be confirmed. Ask the Administrator to correct it.');
   return { completed, current, remaining: remaining.sort((a, b) => a.courseCode.localeCompare(b.courseCode)), requirementWarnings: [...new Set(warnings)] };

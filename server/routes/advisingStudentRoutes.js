@@ -21,6 +21,7 @@ import {
 } from '../controllers/advisingSlotChangeController.js';
 import {
     createMandatoryRemovalRequest,
+    getMandatoryRemovalContext,
     getAdvisingRequestsStaff,
     getAdvisingRequestByIdStaff,
     decideAdvisingRequestStaff,
@@ -77,6 +78,7 @@ router.post('/extra-hours-requests/:requestId/withdraw', requireRoles(ROLES.ADVI
 
 // Req 64-69: Mandatory-course removal workflow (Advisor submits; Coordinator reviews and decides)
 router.post('/advising-requests', requireRoles(ROLES.ADVISOR), createMandatoryRemovalRequest);
+router.get('/advising-requests/student/:studentId/context', requireRoles(ROLES.ADVISOR), getMandatoryRemovalContext);
 router.get('/advising-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestsStaff);
 router.get('/advising-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingRequestByIdStaff);
 router.post('/advising-requests/:requestId/decision', requireRoles(ROLES.COORDINATOR), decideAdvisingRequestStaff);
