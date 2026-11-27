@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 
 const pageStack = [];
-export default function WorkspacePage({ children, onBack, label = 'Back', title = 'Workspace page' }) {
+export default function WorkspacePage({ children, onBack, label = 'Back', title = 'Workspace page', pageClassName = '' }) {
   const top = useRef(null);
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -23,7 +23,7 @@ export default function WorkspacePage({ children, onBack, label = 'Back', title 
       if (previousFocus?.isConnected) previousFocus.focus();
     };
   }, []);
-  return createPortal(<main className="workspace-page" aria-label={title}>
+  return createPortal(<main className={`workspace-page ${pageClassName}`.trim()} aria-label={title}>
     <button ref={top} type="button" className="back-button" onClick={onBack}><ArrowLeft size={17}/>{label}</button>
     {children}
   </main>, document.body);

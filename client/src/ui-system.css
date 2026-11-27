@@ -189,6 +189,55 @@ body.workspace-page-open #root .app { min-height:72px; }
 .workspace-page :is(.advising-modal-footer,.slot-request-modal-footer,.extra-hours-modal-footer,.drawer-actions) { display:flex;justify-content:flex-end;gap:12px;padding:16px 0;border-top:1px solid var(--line); }
 .workspace-page :is(.advising-modal-header,.extra-hours-modal-head,.slot-request-modal-header) { padding:0 0 16px; }
 .page-form.notifications-page { max-height:none;overflow:visible; }
+.workspace-page.profile-workspace-page { padding-top:12px; }
+.workspace-page.profile-workspace-page>.back-button { margin-bottom:12px; }
+.workspace-page .profile-page-card { width:100%;max-width:none;max-height:none;overflow:visible;margin:0 auto 40px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none; }
+.profile-page-heading { margin-bottom:18px; }
+.profile-page-heading .eyebrow { margin:0 0 6px;color:var(--teal);font:11px 'DM Mono',monospace;letter-spacing:.1em; }
+.workspace-page .profile-page-heading h1 { margin:0;color:var(--ink);font:500 30px/1.2 'Playfair Display',Georgia,serif;letter-spacing:-.02em; }
+.profile-page-identity { position:relative;isolation:isolate;min-height:218px;display:flex;align-items:center;gap:22px;overflow:hidden;padding:36px clamp(24px,4vw,52px);border:1px solid rgba(255,255,255,.13);border-bottom:4px solid var(--gold);border-radius:12px;background:radial-gradient(circle at 91% 22%,rgba(213,179,103,.16),transparent 24%),radial-gradient(circle at 86% 100%,rgba(255,255,255,.08),transparent 28%),linear-gradient(116deg,#153f39,#23695c);color:#fbfaf5;box-shadow:0 14px 32px rgba(17,56,49,.13); }
+.profile-page-identity::after { content:'';position:absolute;z-index:-1;right:8%;top:-110px;width:300px;aspect-ratio:1;border:1px solid rgba(222,190,120,.25);border-radius:50%;box-shadow:0 0 0 20px rgba(222,190,120,.04),0 0 0 42px rgba(222,190,120,.035),0 0 0 68px rgba(222,190,120,.025);pointer-events:none; }
+.profile-page-avatar { width:82px;height:82px;flex:none;display:grid;place-items:center;border:2px solid #dfbd73;border-radius:50%;background:#f5f3e8;color:#174b43;font:600 27px 'Playfair Display',Georgia,serif;box-shadow:0 6px 20px rgba(8,31,27,.22); }
+.profile-page-identity-copy { min-width:0;display:grid;justify-items:start;gap:7px; }
+.workspace-page .profile-page-identity h2 { margin:0;color:#fffdf8;font:500 clamp(28px,3vw,38px)/1.15 'Playfair Display',Georgia,serif;overflow-wrap:anywhere; }
+.profile-role-pill { display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid rgba(237,212,153,.5);border-radius:999px;background:rgba(255,255,255,.1);color:#f5d994;font-size:12px;font-weight:600; }
+.profile-page-email { display:inline-flex;align-items:center;gap:8px;margin-top:3px;color:#f6e7c2;font-size:14px;font-weight:500;overflow-wrap:anywhere;text-decoration:none; }
+.profile-page-email:hover { color:white;text-decoration:underline;text-underline-offset:3px; }
+.profile-details-section { margin-top:20px;padding:22px 26px;border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:10px;background:var(--surface); }
+.workspace-page .profile-details-section h2,.workspace-page .profile-schedule-section h2 { margin:0 0 10px;color:var(--ink);font:600 15px/1.4 'DM Sans',sans-serif; }
+.page-form .identity-profile-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;margin:0; }
+.page-form .identity-profile-grid>div { min-width:0;padding:13px 0;border-bottom:1px solid var(--line); }
+.page-form .identity-profile-grid dt { margin:0 0 5px;color:var(--muted);font-size:12px; }
+.page-form .identity-profile-grid dd { display:block;margin:0;color:var(--ink);font-size:14px;line-height:1.5;font-weight:550;overflow-wrap:anywhere; }
+.profile-advisor-detail dd span { color:var(--muted);font-size:13px;font-weight:400; }
+.profile-schedule-section { margin-top:22px!important;padding:17px;border:1px solid var(--line);border-radius:9px;background:var(--paper); }
+.profile-schedule-heading { display:flex;align-items:center;justify-content:space-between;gap:20px; }
+.workspace-page .profile-schedule-heading h2 { margin-bottom:3px; }
+.profile-schedule-heading p { margin:0;color:var(--muted);font-size:12px; }
+.profile-schedule-heading>label { min-width:220px;margin:0;color:var(--muted);font-size:12px;font-weight:500; }
+.workspace-page .profile-schedule-heading select { min-height:40px;width:100%;margin-top:5px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:13px 'DM Sans',sans-serif; }
+.profile-schedule-status { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px; }
+.profile-inline-error { display:flex;align-items:center;gap:12px;margin-top:12px; }
+.profile-inline-error p { margin:0;color:var(--red);font-size:13px; }
+.profile-readonly-note { margin:18px 0 0;color:var(--muted);font-size:12px;line-height:1.5; }
+.profile-state { min-height:130px;display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);color:var(--muted); }
+.profile-state p { margin:0;font-size:14px; }
+.profile-loading-mark { width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:var(--soft);color:var(--teal); }
+.profile-error-state { flex-wrap:wrap; }
+.student-record .record-advisor-section { padding:17px; }
+.student-record .record-advisor-section h2 { margin:0 0 13px;color:var(--ink);font:600 15px/1.4 'DM Sans',sans-serif; }
+@media(max-width:640px) {
+  .workspace-page .profile-page-card { margin:0 auto 28px; }
+  .workspace-page .profile-page-heading h1 { font-size:26px; }
+  .profile-page-identity { min-height:190px;gap:15px;padding:24px 18px;border-radius:9px; }
+  .profile-page-avatar { width:62px;height:62px;font-size:21px; }
+  .workspace-page .profile-page-identity h2 { font-size:25px; }
+  .profile-page-email { font-size:12px; }
+  .profile-details-section { padding:17px; }
+  .page-form .identity-profile-grid { grid-template-columns:1fr; }
+  .profile-schedule-heading { align-items:stretch;flex-direction:column;gap:12px; }
+  .profile-schedule-heading>label { min-width:0; }
+}
 @media(min-width:1100px) {
   .app .nav-drawer.pinned { top:0;transform:none;box-shadow:none;z-index:90;max-width:none; }
   .app.navigation-pinned>main,.app.navigation-pinned>.portal-content { width:calc(100% - 256px);margin-left:256px; }

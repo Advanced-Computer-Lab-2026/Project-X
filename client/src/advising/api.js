@@ -26,6 +26,11 @@ export const createMySlotChangeRequest = (requestData) => request('/me/slot-chan
 export const withdrawMySlotChangeRequest = (requestId) => request(`/me/slot-change-requests/${encodeURIComponent(requestId)}/withdraw`, { method: 'POST', body: {} });
 // FR43-45: staff inbox is role-scoped and supports request search and filters.
 export const getAdvisingSlotChangeRequests = (filters = {}, signal) => request('/slot-change-requests', { params: filters, signal });
+export const createCourseOfferingRequest = (payload) => apiRequest('/course-offering-requests', { method: 'POST', body: payload });
+export const getMyCourseOfferingRequests = (filters = {}, signal) => {
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== undefined && value !== null && value !== '').map(([key, value]) => [key, String(value)]));
+  return apiRequest(`/course-offering-requests/mine?${query.toString()}`, { signal });
+};
 // FR46: view details of a specific advising-student slot-change request.
 export const getAdvisingSlotChangeRequestById = (requestId, signal) => request(`/slot-change-requests/${encodeURIComponent(requestId)}`, { signal });
 // FR47: compare current slot with available alternatives, remaining seats and timetable clashes.

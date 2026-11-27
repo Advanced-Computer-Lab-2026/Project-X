@@ -901,15 +901,16 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
   const tab = pageTabs.find((item) => item.id === currentTab) || pageTabs[0];
 
   return (
-    <section className="directory-section" aria-labelledby="advising-details-title" ref={top}>
+    <section className="directory-section academic-record-page" aria-labelledby="advising-details-title" ref={top}>
       {onBack && <button className="back-button" onClick={onBack}><ArrowLeft size={15}/>{backLabel}</button>}
-      <div className="section-heading" style={{ marginTop: 14 }}>
-        <div>
-          {!self && <div className="eyebrow">ADVISING DETAILS <span className="eyebrow-dot">·</span> FR-53 · FR-61</div>}
-          <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}<span className="title-period">.</span></h2>
-          <p>{student ? `${student.studentId} · ${student.email}` : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
+      <div className="academic-record-identity">
+        <div className="academic-record-avatar" aria-hidden="true">{student ? initials(student.fullName) : '—'}</div>
+        <div className="academic-record-person">
+          {!self && <div className="eyebrow">STUDENT ACADEMIC RECORD <span className="eyebrow-dot">·</span> ADVISING</div>}
+          <h2 id="advising-details-title">{student ? student.fullName : self ? 'My academic record' : 'Advising student'}</h2>
+          <p>{student ? <><span>{student.studentId}</span><span className="academic-record-separator" aria-hidden="true">·</span><span>{student.email}</span></> : self ? 'Your academic history, transcript and scheduling preferences.' : 'Advising details for the selected student.'}</p>
         </div>
-        {student && <div className="heading-actions">{self && user?.role === 'ADVISING_STUDENT' && currentTab === 'history' && <button type="button" className="subtle-button" onClick={() => setFinancialHistoryOpen(true)}>Extra-hours financial history</button>}<span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
+        {student && <div className="academic-record-actions">{self && user?.role === 'ADVISING_STUDENT' && currentTab === 'history' && <button type="button" className="subtle-button" onClick={() => setFinancialHistoryOpen(true)}>Extra-hours financial history</button>}<span className={`account-label ${student.active ? 'active' : 'inactive'}`}><i/>{student.active ? 'Active account' : 'Inactive account'}</span></div>}
       </div>
 
       {error ? (
@@ -922,9 +923,18 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
         </div>
       ) : (
         <>
-          {!hideTabs && <div role="tablist" aria-label={self ? 'My academic record sections' : 'Advising details sections'} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          {!hideTabs && <div className="academic-record-tabs" role="tablist" aria-label={self ? 'My academic record sections' : 'Advising details sections'} onKeyDown={(event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const tabButtons = [...event.currentTarget.querySelectorAll('[role="tab"]')];
+            const selectedIndex = tabButtons.findIndex((button) => button.getAttribute('aria-selected') === 'true');
+            const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? tabButtons.length - 1 : (selectedIndex + (event.key === 'ArrowRight' ? 1 : -1) + tabButtons.length) % tabButtons.length;
+            tabButtons[nextIndex]?.focus();
+            const nextId = tabButtons[nextIndex]?.dataset.tabId;
+            if (nextId) setTabId(nextId);
+          }}>
             {pageTabs.map((item) => (
-              <button key={item.id} role="tab" aria-selected={item.id === tabId} className={item.id === tabId ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
+              <button key={item.id} id={`academic-record-tab-${item.id}`} data-tab-id={item.id} role="tab" aria-controls="academic-record-panel" aria-selected={item.id === currentTab} tabIndex={item.id === currentTab ? 0 : -1} className={item.id === currentTab ? 'btn-primary' : 'subtle-button'} onClick={() => setTabId(item.id)}>{item.label}</button>
             ))}
           </div>}
           {self && currentTab === 'history' && <label className="academic-record-term">
@@ -932,7 +942,9 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
             <span className="academic-record-term-select"><select aria-label="Academic term" value={termId} onChange={event => setTermId(event.target.value)}><option value="">Current / latest assigned term</option>{terms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={20} aria-hidden="true"/></span>
           </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
-          <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          <div className="academic-record-panel" role="tabpanel" id="academic-record-panel" aria-labelledby={`academic-record-tab-${currentTab}`} tabIndex={0}>
+            <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+          </div>
           {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}
         </>
       )}

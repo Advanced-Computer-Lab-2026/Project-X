@@ -19,7 +19,7 @@ import OfferingStatusModal from './OfferingStatusModal.jsx';
 import CreateOfferingModal from './CreateOfferingModal.jsx';
 import DuplicateOfferingsModal from './DuplicateOfferingsModal.jsx';
 
-export default function CourseOfferings({ setToast }) {
+export default function CourseOfferings({ setToast, offeringRequest = null, onOfferingRequestHandled }) {
   const [germanPage, setGermanPage] = useState(false);
   const [offerings, setOfferings] = useState([]);
   const [meta, setMeta] = useState({ courses: [], terms: [], staff: [] });
@@ -42,6 +42,17 @@ export default function CourseOfferings({ setToast }) {
   const [actionLoading, setActionLoading] = useState(false);
   const [banner, setBanner] = useState(null);
   const [toastNotification, setToastNotification] = useState(null);
+  const [courseRequestPrefill, setCourseRequestPrefill] = useState(null);
+
+  useEffect(() => {
+    if (!offeringRequest?.id) return;
+    setCourseRequestPrefill(offeringRequest);
+    setQuery(offeringRequest.course?.code || '');
+    setTermFilter(offeringRequest.academicTermId || 'All');
+    setStatusFilter('All');
+    setCreateModalOpen(true);
+    onOfferingRequestHandled?.();
+  }, [offeringRequest?.id]);
 
   useEffect(() => {
     if (!toastNotification) return undefined;
@@ -549,8 +560,11 @@ export default function CourseOfferings({ setToast }) {
           courses={meta.courses}
           terms={meta.terms}
           staff={meta.staff}
-          onClose={() => setCreateModalOpen(false)}
-          onCreated={handleCreated}
+          initialCourseId={courseRequestPrefill?.courseId}
+          initialAcademicTermId={courseRequestPrefill?.academicTermId}
+          initialStatus={courseRequestPrefill ? 'Draft' : 'Open'}
+          onClose={() => { setCreateModalOpen(false); setCourseRequestPrefill(null); }}
+          onCreated={(created) => { handleCreated(created); setCourseRequestPrefill(null); }}
         />
       )}
 
