@@ -7,12 +7,14 @@ import mongoose from 'mongoose';
 import router from '../routes/advisingStudentRoutes.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingRequest from '../models/AdvisingRequest.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import CourseOffering from '../models/CourseOffering.js';
 import CourseRecord from '../models/CourseRecord.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import User from '../models/User.js';
 import { RevokedToken } from '../models/RevokedToken.js';
-import { getApprovedExtraHours } from '../services/advisingAllowance.js';
+import { removeCourseFromUnprocessedDrafts } from '../controllers/advisingRequestController.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
 const STUDENT_1 = id(1);
@@ -22,7 +24,10 @@ const ADVISOR_2 = id(4);
 const COORDINATOR = id(5);
 const TERM = id(6);
 const REQUEST_1 = id(7);
-const SCHEDULE_1 = id(8);
+const SCHEDULE_DRAFT = id(8);
+const SCHEDULE_READY = id(9);
+const OFFERING_1 = id(10);
+const SLOT_1 = id(11);
 
 const query = (value) => {
   const q = {
@@ -60,20 +65,47 @@ const student2Doc = {
   accountStatus: 'ACTIVE',
   authVersion: 0,
   type: 'Advising',
-  studentId: '64-54321',
-  fullName: 'Hana Mostafa',
-  email: 'hana.mostafa@student.guc.edu.eg',
+  studentId: '64-99999',
+  fullName: 'Omar Tarek',
+  email: 'omar.tarek@student.guc.edu.eg',
   major: 'CS',
   semester: 6,
-  gpa: 3.1,
-  standing: 'Good Standing',
+  gpa: 2.4,
+  standing: 'Probation',
   advisor: ADVISOR_2,
   pendingRequestType: 'None',
 };
 
+const advisor1User = {
+  _id: ADVISOR_1,
+  role: 'ADVISOR',
+  fullName: 'Noura Hassan',
+  email: 'noura.hassan@guc.edu.eg',
+  accountStatus: 'ACTIVE',
+  authVersion: 0,
+};
+
+const advisor2User = {
+  _id: ADVISOR_2,
+  role: 'ADVISOR',
+  fullName: 'Karim Mansour',
+  email: 'karim.mansour@guc.edu.eg',
+  accountStatus: 'ACTIVE',
+  authVersion: 0,
+};
+
+const coordinatorUser = {
+  _id: COORDINATOR,
+  role: 'COORDINATOR',
+  fullName: 'Mona El-Sayed',
+  email: 'mona.elsayed@guc.edu.eg',
+  accountStatus: 'ACTIVE',
+  authVersion: 0,
+};
+
 const termDoc = {
   _id: TERM,
-  name: 'Winter 2026',
+  name: 'Winter 2027',
   termStart: new Date('2026-10-01'),
   termEnd: new Date('2027-02-01'),
 };
@@ -89,29 +121,27 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
   process.env.JWT_EXPIRES_IN = '7d';
 
   mock.method(RevokedToken, 'exists', async () => null);
-  mock.method(mongoose, 'startSession', async () => ({
-    startTransaction: () => {},
-    commitTransaction: async () => {},
-    abortTransaction: async () => {},
-    endSession: () => {},
-  }));
+  mock.method(mongoose, 'startSession', async () => null);
 
   if (userObj.role === 'ADVISING_STUDENT' || userObj.role === 'NORMAL_STUDENT') {
     mock.method(Student, 'findById', (reqId) => {
-      const match = String(reqId) === STUDENT_2 ? student2Doc : student1Doc;
-      return query({ ...match, authVersion: 0 });
+      const key = String(reqId?._id || reqId);
+      if (key === String(STUDENT_1)) return query(student1Doc);
+      if (key === String(STUDENT_2)) return query(student2Doc);
+      return query(null);
     });
   } else {
     mock.method(User, 'findById', (reqId) => {
-      const role = String(reqId) === COORDINATOR ? 'COORDINATOR' : 'ADVISOR';
-      const email = String(reqId) === COORDINATOR ? 'coordinator@guc.edu.eg' : 'advisor@guc.edu.eg';
+      const key = String(reqId?._id || reqId);
+      if (key === String(COORDINATOR)) return query(coordinatorUser);
+      if (key === String(ADVISOR_2)) return query(advisor2User);
+      if (key === String(ADVISOR_1)) return query(advisor1User);
       return query({
-        _id: reqId,
-        fullName: 'Staff User',
-        email,
-        role,
+        _id: userObj._id || userObj.id,
+        fullName: userObj.fullName || 'Staff User',
+        email: userObj.email || 'staff@guc.edu.eg',
+        role: userObj.role,
         accountStatus: 'ACTIVE',
-        advisingStatus: 'ACTIVE',
         authVersion: 0,
       });
     });
@@ -134,14 +164,17 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
   );
 
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/advising-students${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/advising-students${path}`,
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }
+    );
     return { status: response.status, body: await response.json() };
   } finally {
     await new Promise((resolve) => server.close(resolve));
@@ -152,435 +185,561 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
   }
 }
 
-// ---------------------------------------------------------------- FR64: Mandatory Course Removal
-test('FR64: student can request mandatory course removal if course was failed or unattended', async () => {
-  let createdDoc = null;
-  const res = await withApi(student1Doc, '/me/advising-requests', {
+// ---------------------------------------------------------------- FR 64: Access Control & Submission
+
+test('FR 64: Student cannot submit mandatory-course removal via /advising-requests or legacy /me/advising-requests', async () => {
+  const newPath = await withApi(student1Doc, '/advising-requests', {
     method: 'POST',
     body: {
-      academicTermId: TERM,
+      studentId: STUDENT_1,
+      courseCode: 'CSEN 301',
+      reason: 'Attempting student submission.',
+    },
+  });
+  assert.equal(newPath.status, 403);
+
+  const legacyPath = await withApi(student1Doc, '/me/advising-requests', {
+    method: 'POST',
+    body: {
       requestType: 'Mandatory Course Removal',
       courseCode: 'CSEN 301',
-      reason: 'Need prerequisite course first',
+      reason: 'Legacy route removed.',
+    },
+  });
+  assert.equal(legacyPath.status, 403);
+});
+
+test('FR 64: Coordinator cannot submit mandatory-course removal requests (Advisor-only)', async () => {
+  const res = await withApi(coordinatorUser, '/advising-requests', {
+    method: 'POST',
+    body: {
+      studentId: STUDENT_1,
+      courseCode: 'CSEN 301',
+      reason: 'Coordinator should review, not submit.',
+    },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'FORBIDDEN');
+});
+
+test('FR 64: Advisor cannot submit mandatory-course removal for an unassigned student', async () => {
+  const res = await withApi(advisor1User, '/advising-requests', {
+    method: 'POST',
+    body: {
+      studentId: STUDENT_2,
+      academicTermId: TERM,
+      courseCode: 'CSEN 301',
+      reasonCategory: 'Incorrect Mandatory Designation (First Makeup Eligibility)',
+      reason: 'Student is assigned to another advisor.',
     },
     setup: () => {
+      mock.method(Student, 'findById', () => query(student2Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(CourseRecord, 'findOne', () =>
-        query({
-          _id: id(20),
-          student: STUDENT_1,
-          courseCode: 'CSEN 301',
-          courseName: 'Data Structures and Algorithms',
-          status: 'failed',
-          removalApproved: false,
-        })
-      );
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
-        createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
-      });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
     },
   });
 
-  assert.equal(res.status, 201);
-  assert.equal(res.body.success, true);
-  assert.equal(createdDoc.requestType, 'Mandatory Course Removal');
-  assert.equal(createdDoc.courseCode, 'CSEN 301');
-  assert.equal(createdDoc.status, 'Pending');
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'FORBIDDEN');
 });
 
-test('FR64: mandatory course removal is rejected with 422 if course was never failed or unattended', async () => {
-  const res = await withApi(student1Doc, '/me/advising-requests', {
+test('FR 64: Rejects Second Makeup request when student has 3 unresolved failed courses (rule allows 1 or 2)', async () => {
+  const res = await withApi(advisor1User, '/advising-requests', {
     method: 'POST',
     body: {
+      studentId: STUDENT_1,
       academicTermId: TERM,
-      requestType: 'Mandatory Course Removal',
-      courseCode: 'CSEN 401',
-      reason: 'Course is too hard',
+      courseCode: 'CSEN 301',
+      reasonCategory: 'Incorrect Mandatory Designation (Second Makeup Eligibility)',
+      reason: 'Checking second makeup eligibility with 3 failed courses.',
     },
     setup: () => {
+      mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(CourseRecord, 'findOne', () => query(null));
+      mock.method(CourseRecord, 'find', () =>
+        query([
+          { courseCode: 'CSEN 301', courseName: 'Data Structures', status: 'failed', term: 'Spring', academicYear: 2026 },
+          { courseCode: 'MATH 301', courseName: 'Linear Algebra', status: 'failed', term: 'Spring', academicYear: 2026 },
+          { courseCode: 'PHYS 201', courseName: 'Mechanics', status: 'failed', term: 'Fall', academicYear: 2025 },
+        ])
+      );
     },
   });
 
   assert.equal(res.status, 422);
-  assert.equal(res.body.error.code, 'NOT_A_FAILED_COURSE');
+  assert.equal(res.body.error.code, 'SECOND_MAKEUP_INELIGIBLE');
 });
 
-test('FR64: mandatory course removal is rejected with 409 if removal was already approved', async () => {
-  const res = await withApi(student1Doc, '/me/advising-requests', {
+test('FR 64: Rejects non-mandatory course and duplicate pending removal request', async () => {
+  const nonMandatory = await withApi(advisor1User, '/advising-requests', {
     method: 'POST',
     body: {
-      academicTermId: TERM,
-      requestType: 'Mandatory Course Removal',
+      studentId: STUDENT_1,
+      courseCode: 'CSEN 102',
+      reasonCategory: 'Other Academic Justification',
+      reason: 'Course was already passed.',
+    },
+    setup: () => {
+      mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(CourseRecord, 'find', () =>
+        query([
+          { courseCode: 'CSEN 102', courseName: 'Intro to CS', status: 'passed', grade: 'B', term: 'Spring', academicYear: 2026 },
+        ])
+      );
+    },
+  });
+  assert.equal(nonMandatory.status, 422);
+  assert.equal(nonMandatory.body.error.code, 'NOT_A_MANDATORY_COURSE');
+
+  mock.restoreAll();
+
+  const duplicate = await withApi(advisor1User, '/advising-requests', {
+    method: 'POST',
+    body: {
+      studentId: STUDENT_1,
       courseCode: 'CSEN 301',
-      reason: 'Remove again',
+      reasonCategory: 'Incorrect Mandatory Designation (First Makeup Eligibility)',
+      reason: 'Duplicate request test.',
     },
     setup: () => {
-      mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(CourseRecord, 'findOne', () =>
-        query({
-          _id: id(20),
-          student: STUDENT_1,
-          courseCode: 'CSEN 301',
-          status: 'failed',
-          removalApproved: true,
-        })
+      mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(CourseRecord, 'find', () =>
+        query([
+          { courseCode: 'CSEN 301', courseName: 'Data Structures', status: 'failed', term: 'Spring', academicYear: 2026 },
+        ])
+      );
+      mock.method(AdvisingRequest, 'findOne', () =>
+        query({ _id: REQUEST_1, status: 'Pending', requestType: 'Mandatory Course Removal' })
       );
     },
   });
-
-  assert.equal(res.status, 409);
-  assert.equal(res.body.error.code, 'REMOVAL_ALREADY_APPROVED');
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error.code, 'DUPLICATE_PENDING_REQUEST');
 });
 
-// ---------------------------------------------------------------- FR65: Extra Credit Hours
-test('FR65: student can submit an extra credit hours request with valid hours (1-12)', async () => {
-  let createdDoc = null;
-  const res = await withApi(student1Doc, '/me/advising-requests', {
+test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal request when student has 2 failed courses', async () => {
+  let createdPayload = null;
+  let updatedStudentStatus = null;
+
+  const res = await withApi(advisor1User, '/advising-requests', {
     method: 'POST',
     body: {
+      studentId: STUDENT_1,
       academicTermId: TERM,
-      requestType: 'Extra Hours',
-      requestedHours: 3,
-      reason: 'Graduating next semester',
+      courseCode: 'csen301',
+      reasonCategory: 'Incorrect Mandatory Designation (Second Makeup Eligibility)',
+      reason: 'Student has only 2 failed courses and qualifies for a second makeup.',
     },
     setup: () => {
+      mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
-        createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+      mock.method(CourseRecord, 'find', () =>
+        query([
+          { courseCode: 'CSEN 301', courseName: 'Data Structures', status: 'failed', term: 'Spring', academicYear: 2026 },
+          { courseCode: 'MATH 301', courseName: 'Linear Algebra', status: 'failed', term: 'Spring', academicYear: 2026 },
+        ])
+      );
+      let findOneCalls = 0;
+      mock.method(AdvisingRequest, 'findOne', () => {
+        findOneCalls += 1;
+        if (findOneCalls === 1) return query(null); // duplicate check
+        return query({ _id: REQUEST_1, requestType: 'Mandatory Course Removal', status: 'Pending' });
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
-    },
-  });
-
-  assert.equal(res.status, 201);
-  assert.equal(createdDoc.requestType, 'Extra Hours');
-  assert.equal(createdDoc.requestedHours, 3);
-  assert.equal(createdDoc.currentAllowedHours, 30);
-  assert.equal(createdDoc.status, 'Pending');
-});
-
-test('FR65: extra hours request rejects invalid hours (< 1 or > 12) with 400', async () => {
-  const res = await withApi(student1Doc, '/me/advising-requests', {
-    method: 'POST',
-    body: {
-      academicTermId: TERM,
-      requestType: 'Extra Hours',
-      requestedHours: 15,
-      reason: 'Want more classes',
-    },
-    setup: () => {
-      mock.method(AcademicTerm, 'findById', () => query(termDoc));
-    },
-  });
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.error.code, 'INVALID_HOURS');
-});
-
-// ---------------------------------------------------------------- FR66: Exit Exam Request
-test('FR66: student can request exit exam for a course and records Pending status', async () => {
-  let createdDoc = null;
-  const res = await withApi(student1Doc, '/me/advising-requests', {
-    method: 'POST',
-    body: {
-      academicTermId: TERM,
-      requestType: 'Exit Exam',
-      courseCode: 'CSEN 202',
-      reason: 'Need 1 course to complete graduation requirements',
-    },
-    setup: () => {
-      mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
-        createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+      mock.method(AdvisingRequest, 'create', async (docs) => {
+        createdPayload = docs[0];
+        return [{ _id: REQUEST_1, ...docs[0] }];
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
-    },
-  });
-
-  assert.equal(res.status, 201);
-  assert.equal(createdDoc.requestType, 'Exit Exam');
-  assert.equal(createdDoc.courseCode, 'CSEN 202');
-  assert.equal(createdDoc.status, 'Pending');
-});
-
-// ---------------------------------------------------------------- FR67: Graduation Plan
-test('FR67: student can submit a graduation plan with terms and expected completion', async () => {
-  let createdDoc = null;
-  const res = await withApi(student1Doc, '/me/advising-requests', {
-    method: 'POST',
-    body: {
-      academicTermId: TERM,
-      requestType: 'Graduation Plan',
-      graduationPlan: {
-        expectedGraduationTerm: 'Spring 2027',
-        termsPlan: [
-          { termName: 'Term 1', courses: [{ courseCode: 'CSEN 501', creditHours: 4 }] },
-        ],
-      },
-      reason: 'Proposed roadmap to finish degree',
-    },
-    setup: () => {
-      mock.method(AcademicTerm, 'findById', () => query(termDoc));
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(AdvisingRequest, 'create', async (doc) => {
-        createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+      mock.method(Student, 'findByIdAndUpdate', async (_id, update) => {
+        updatedStudentStatus = update;
+        return student1Doc;
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
-    },
-  });
-
-  assert.equal(res.status, 201);
-  assert.equal(createdDoc.requestType, 'Graduation Plan');
-  assert.equal(createdDoc.graduationPlan.expectedGraduationTerm, 'Spring 2027');
-  assert.equal(createdDoc.status, 'Pending');
-});
-
-// ---------------------------------------------------------------- FR68: List & Withdraw
-test('FR68: student can view their requests and withdraw a Pending request', async () => {
-  const mockRequest = {
-    _id: REQUEST_1,
-    student: STUDENT_1,
-    requestType: 'Extra Hours',
-    status: 'Pending',
-    save: async () => mockRequest,
-  };
-
-  const res = await withApi(student1Doc, `/me/advising-requests/${REQUEST_1}/withdraw`, {
-    method: 'POST',
-    setup: () => {
-      mock.method(AdvisingRequest, 'findOne', () => query(mockRequest));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
-    },
-  });
-
-  assert.equal(res.status, 200);
-  assert.equal(mockRequest.status, 'Withdrawn');
-  assert.ok(mockRequest.withdrawnAt instanceof Date);
-});
-
-test('FR68: student cannot withdraw an already resolved request (Approved/Rejected)', async () => {
-  const mockApproved = {
-    _id: REQUEST_1,
-    student: STUDENT_1,
-    requestType: 'Extra Hours',
-    status: 'Approved',
-  };
-
-  const res = await withApi(student1Doc, `/me/advising-requests/${REQUEST_1}/withdraw`, {
-    method: 'POST',
-    setup: () => {
-      mock.method(AdvisingRequest, 'findOne', () => query(mockApproved));
-    },
-  });
-
-  assert.equal(res.status, 400);
-  assert.equal(res.body.error.code, 'CANNOT_WITHDRAW');
-});
-
-// ---------------------------------------------------------------- FR69: Staff Review, Scoping & Decisions
-test('FR69 & FR43: Advisor can only view requests from their assigned students', async () => {
-  const advisorUser = { _id: ADVISOR_1, role: 'ADVISOR', id: ADVISOR_1, email: 'advisor@guc.edu.eg' };
-
-  // 1. Viewing assigned student's request succeeds (200)
-  const resAssigned = await withApi(advisorUser, `/advising-requests/${REQUEST_1}`, {
-    setup: () => {
       mock.method(AdvisingRequest, 'findById', () =>
         query({
           _id: REQUEST_1,
+          ...createdPayload,
           student: student1Doc,
-          requestType: 'Mandatory Course Removal',
-          courseCode: 'CSEN 301',
-          status: 'Pending',
+          requestedBy: advisor1User,
+          academicTerm: termDoc,
         })
       );
     },
   });
-  assert.equal(resAssigned.status, 200);
 
-  // 2. Viewing other advisor's student returns 403 Forbidden
-  const resOther = await withApi(advisorUser, `/advising-requests/${REQUEST_1}`, {
-    setup: () => {
-      mock.method(AdvisingRequest, 'findById', () =>
-        query({
-          _id: REQUEST_1,
-          student: student2Doc, // Assigned to ADVISOR_2
-          requestType: 'Mandatory Course Removal',
-          courseCode: 'CSEN 301',
-          status: 'Pending',
-        })
-      );
-    },
-  });
-  assert.equal(resOther.status, 403);
-  assert.equal(resOther.body.error.code, 'FORBIDDEN');
+  assert.equal(res.status, 201);
+  assert.equal(createdPayload.requestType, 'Mandatory Course Removal');
+  assert.equal(createdPayload.courseCode, 'CSEN 301');
+  assert.equal(String(createdPayload.requestedBy), String(ADVISOR_1));
+  assert.equal(
+    createdPayload.reasonCategory,
+    'Incorrect Mandatory Designation (Second Makeup Eligibility)'
+  );
+  assert.equal(updatedStudentStatus.pendingRequestType, 'Mandatory Course Removal');
 });
 
-test('FR69: Coordinator can view requests across all advising students', async () => {
-  const coordUser = { _id: COORDINATOR, role: 'COORDINATOR', id: COORDINATOR, email: 'coordinator@guc.edu.eg' };
+// ---------------------------------------------------------------- FR 65–67: Search & Filtering
 
-  const res = await withApi(coordUser, `/advising-requests/${REQUEST_1}`, {
-    setup: () => {
-      mock.method(AdvisingRequest, 'findById', () =>
-        query({
-          _id: REQUEST_1,
-          student: student2Doc,
-          requestType: 'Extra Hours',
-          status: 'Pending',
-        })
-      );
-    },
-  });
+test('FR 65–67: Coordinator searches by student ID, course code, or Advisor email and filters by status, advisorId, and date range', async () => {
+  let capturedFindQuery = null;
+
+  const res = await withApi(
+    coordinatorUser,
+    `/advising-requests?q=${encodeURIComponent('noura.hassan@guc.edu.eg')}&status=Pending&advisorId=${ADVISOR_1}&submittedFrom=2026-11-01&submittedTo=2026-11-30`,
+    {
+      setup: () => {
+        mock.method(Student, 'find', () => query([student1Doc]));
+        mock.method(User, 'find', () => query([{ _id: ADVISOR_1 }]));
+        mock.method(AdvisingRequest, 'find', (mongoQuery) => {
+          capturedFindQuery = mongoQuery;
+          return query([
+            {
+              _id: REQUEST_1,
+              requestType: 'Mandatory Course Removal',
+              courseCode: 'CSEN 301',
+              status: 'Pending',
+              student: student1Doc,
+              requestedBy: advisor1User,
+              createdAt: new Date('2026-11-16T10:00:00Z'),
+            },
+          ]);
+        });
+      },
+    }
+  );
+
   assert.equal(res.status, 200);
+  assert.equal(res.body.count, 1);
+  assert.equal(res.body.data[0].requestedBy.email, 'noura.hassan@guc.edu.eg');
+
+  const clauses = capturedFindQuery.$and;
+  assert.ok(clauses.some((c) => c.requestType === 'Mandatory Course Removal'));
+  assert.ok(clauses.some((c) => c.status === 'Pending'));
+  const dateClause = clauses.find((c) => c.createdAt);
+  assert.equal(dateClause.createdAt.$gte.toISOString(), '2026-11-01T00:00:00.000Z');
+  assert.equal(dateClause.createdAt.$lt.toISOString(), '2026-12-01T00:00:00.000Z');
+
+  const advisorFilterClause = clauses.find(
+    (c) => Array.isArray(c.$or) && c.$or.some((part) => String(part.requestedBy) === String(ADVISOR_1))
+  );
+  assert.ok(advisorFilterClause, 'Expected advisorId filter clause on requestedBy/legacy advisor');
+
+  const searchClause = clauses.find(
+    (c) => Array.isArray(c.$or) && c.$or.some((part) => part.courseCode instanceof RegExp)
+  );
+  assert.ok(searchClause, 'Expected FR 66 search clause matching courseCode, student, and advisor');
+  assert.ok(searchClause.$or.some((part) => part.requestedBy?.$in?.includes(ADVISOR_1)));
 });
 
-test('FR69: Advisor approving Mandatory Course Removal updates CourseRecord removalApproved=true', async () => {
-  const advisorUser = { _id: ADVISOR_1, role: 'ADVISOR', id: ADVISOR_1, email: 'advisor@guc.edu.eg' };
-  let courseRecordUpdated = false;
+test('FR 67: Validates bad status and inverted submission date range', async () => {
+  const badStatus = await withApi(coordinatorUser, '/advising-requests?status=Archived');
+  assert.equal(badStatus.status, 400);
+  assert.equal(badStatus.body.error.code, 'INVALID_STATUS');
 
-  const mockReq = {
+  const badDates = await withApi(
+    coordinatorUser,
+    '/advising-requests?submittedFrom=2026-11-20&submittedTo=2026-11-10'
+  );
+  assert.equal(badDates.status, 400);
+  assert.equal(badDates.body.error.code, 'INVALID_DATE_RANGE');
+});
+
+test('FR 65: Advisor sees only own/assigned requests read-only', async () => {
+  let capturedFindQuery = null;
+
+  const res = await withApi(advisor1User, '/advising-requests', {
+    setup: () => {
+      mock.method(Student, 'find', () => query([{ _id: STUDENT_1 }]));
+      mock.method(AdvisingRequest, 'find', (mongoQuery) => {
+        capturedFindQuery = mongoQuery;
+        return query([]);
+      });
+    },
+  });
+
+  assert.equal(res.status, 200);
+  const scopeClause = capturedFindQuery.$and.find(
+    (c) => Array.isArray(c.$or) && c.$or.some((p) => String(p.requestedBy) === String(ADVISOR_1))
+  );
+  assert.ok(scopeClause);
+});
+
+// ---------------------------------------------------------------- FR 68: View Selected Request Details
+
+test('FR 68: Coordinator opens request details and sees unprocessed draft impact', async () => {
+  const res = await withApi(coordinatorUser, `/advising-requests/${REQUEST_1}`, {
+    setup: () => {
+      mock.method(AdvisingRequest, 'findById', () =>
+        query({
+          _id: REQUEST_1,
+          requestType: 'Mandatory Course Removal',
+          courseCode: 'CSEN 301',
+          courseName: 'Data Structures',
+          reasonCategory: 'Deferral (Completed > 157 Credit Hours)',
+          reason: 'Completed 160 hours and deferring retake.',
+          status: 'Pending',
+          student: student1Doc,
+          requestedBy: advisor1User,
+        })
+      );
+      mock.method(StudentSchedule, 'find', () =>
+        query([
+          {
+            _id: SCHEDULE_DRAFT,
+            status: 'Draft',
+            academicTerm: { _id: TERM, name: 'Winter 2027' },
+            courses: [{ courseCode: 'CSEN301' }, { courseCode: 'CSEN 401' }],
+          },
+        ])
+      );
+    },
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(res.body.data.courseCode, 'CSEN 301');
+  assert.equal(res.body.data.unprocessedDrafts.length, 1);
+  assert.equal(res.body.data.unprocessedDrafts[0].termName, 'Winter 2027');
+  assert.equal(res.body.data.unprocessedDrafts[0].status, 'Draft');
+});
+
+test('FR 68: Advisor cannot open details for another advisor request', async () => {
+  const res = await withApi(advisor1User, `/advising-requests/${REQUEST_1}`, {
+    setup: () => {
+      mock.method(AdvisingRequest, 'findById', () =>
+        query({
+          _id: REQUEST_1,
+          requestType: 'Mandatory Course Removal',
+          courseCode: 'CSEN 301',
+          status: 'Pending',
+          student: student2Doc,
+          requestedBy: advisor2User,
+        })
+      );
+    },
+  });
+
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'FORBIDDEN');
+});
+
+// ---------------------------------------------------------------- FR 69: Coordinator Approve / Reject
+
+test('FR 69: Advisor cannot approve or reject mandatory-course removal requests (Coordinator-only)', async () => {
+  const res = await withApi(advisor1User, `/advising-requests/${REQUEST_1}/decision`, {
+    method: 'POST',
+    body: { decision: 'Approved', responseNote: 'Advisor should not decide own request.' },
+  });
+
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error.code, 'FORBIDDEN');
+});
+
+test('FR 69: Coordinator must provide a non-empty responseNote for both approval and rejection', async () => {
+  const res = await withApi(coordinatorUser, `/advising-requests/${REQUEST_1}/decision`, {
+    method: 'POST',
+    body: { decision: 'Rejected', responseNote: '   ' },
+  });
+
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.code, 'NOTE_REQUIRED');
+});
+
+test('FR 69: Rejecting leaves mandatory CourseRecord and unprocessed drafts untouched', async () => {
+  let courseUpdateCalled = false;
+  let scheduleFindCalled = false;
+
+  const requestDoc = {
     _id: REQUEST_1,
     student: STUDENT_1,
-    academicTerm: TERM,
+    requestedBy: ADVISOR_1,
     requestType: 'Mandatory Course Removal',
     courseCode: 'CSEN 301',
     status: 'Pending',
-    save: async () => mockReq,
+    async save() {
+      return this;
+    },
   };
 
-  const res = await withApi(advisorUser, `/advising-requests/${REQUEST_1}/decision`, {
+  const res = await withApi(coordinatorUser, `/advising-requests/${REQUEST_1}/decision`, {
     method: 'POST',
-    body: {
-      decision: 'Approved',
-      responseNote: 'Approved. You can take this next year.',
-    },
+    body: { decision: 'Rejected', responseNote: 'Student has 3 failed courses so no 2nd makeup.' },
     setup: () => {
-      mock.method(AdvisingRequest, 'findById', () => query(mockReq));
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(Student, 'findById', () => query(student1Doc));
-      mock.method(CourseRecord, 'updateMany', async (filter, update) => {
-        if (update.$set?.removalApproved === true) courseRecordUpdated = true;
-        return { acknowledged: true };
+      mock.method(CourseRecord, 'updateMany', async () => {
+        courseUpdateCalled = true;
+        return { modifiedCount: 0 };
       });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(StudentSchedule, 'find', () => {
+        scheduleFindCalled = true;
+        return query([]);
+      });
+      let findByIdCount = 0;
+      mock.method(AdvisingRequest, 'findById', () => {
+        findByIdCount += 1;
+        if (findByIdCount === 1) return query(requestDoc);
+        return query({
+          ...requestDoc,
+          student: student1Doc,
+          requestedBy: advisor1User,
+          respondedBy: coordinatorUser,
+        });
+      });
+      mock.method(AdvisingRequest, 'findOne', () => query(null));
+      mock.method(Student, 'findByIdAndUpdate', async () => student1Doc);
     },
   });
 
   assert.equal(res.status, 200);
-  assert.equal(mockReq.status, 'Approved');
-  assert.equal(courseRecordUpdated, true);
+  assert.equal(res.body.data.status, 'Rejected');
+  assert.equal(res.body.removedFromDraftCount, 0);
+  assert.equal(courseUpdateCalled, false);
+  assert.equal(scheduleFindCalled, false);
 });
 
-test('FR69: Advisor approving Extra Hours sets approvedHours and updates schedule remaining allowance', async () => {
-  const advisorUser = { _id: ADVISOR_1, role: 'ADVISOR', id: ADVISOR_1, email: 'advisor@guc.edu.eg' };
-  let scheduleUpdated = false;
+test('FR 69: Approving marks CourseRecord.removalApproved, removes course from unprocessed drafts, and releases seats', async () => {
+  let courseUpdateArgs = null;
+  let scheduleFilter = null;
+  let offeringSaved = false;
 
-  const mockReq = {
+  const requestDoc = {
     _id: REQUEST_1,
     student: STUDENT_1,
-    academicTerm: TERM,
-    requestType: 'Extra Hours',
-    requestedHours: 3,
+    requestedBy: ADVISOR_1,
+    requestType: 'Mandatory Course Removal',
+    courseCode: 'CSEN 301',
     status: 'Pending',
-    save: async () => mockReq,
-  };
-
-  const mockSched = {
-    _id: SCHEDULE_1,
-    extraAllowedHours: 0,
-    totalAllowedHours: 30,
-    remainingHours: 12,
-    save: async () => {
-      scheduleUpdated = true;
-      return mockSched;
+    async save() {
+      return this;
     },
   };
 
-  const res = await withApi(advisorUser, `/advising-requests/${REQUEST_1}/decision`, {
+  const offeringDoc = {
+    _id: OFFERING_1,
+    enrolledCount: 5,
+    scheduleSlots: [
+      { _id: SLOT_1, day: 'Sunday', slotNumber: 1, slotType: 'Lecture', capacity: 30, enrolledCount: 5 },
+    ],
+    async save() {
+      offeringSaved = true;
+      return this;
+    },
+  };
+
+  const draftScheduleDoc = {
+    _id: SCHEDULE_DRAFT,
+    student: STUDENT_1,
+    academicTerm: TERM,
+    status: 'Draft',
+    complete: false,
+    courses: [
+      {
+        courseCode: 'CSEN 301',
+        courseName: 'Data Structures',
+        creditHours: 4,
+        mandatory: true,
+        offeringId: OFFERING_1,
+        slots: [{ slotId: SLOT_1 }],
+      },
+      {
+        courseCode: 'CSEN 401',
+        courseName: 'Computer Architecture',
+        creditHours: 4,
+        mandatory: false,
+        offeringId: null,
+        slots: [],
+      },
+    ],
+    async save() {
+      return this;
+    },
+  };
+
+  const res = await withApi(coordinatorUser, `/advising-requests/${REQUEST_1}/decision`, {
     method: 'POST',
     body: {
       decision: 'Approved',
-      approvedHours: 3,
-      responseNote: 'Granted for graduation requirements.',
+      responseNote: 'Approved for deferral after verifying 160 completed credit hours.',
     },
     setup: () => {
-      mock.method(AdvisingRequest, 'findById', () => query(mockReq));
+      let findByIdCount = 0;
+      mock.method(AdvisingRequest, 'findById', () => {
+        findByIdCount += 1;
+        if (findByIdCount === 1) return query(requestDoc);
+        return query({
+          ...requestDoc,
+          student: student1Doc,
+          requestedBy: advisor1User,
+          respondedBy: coordinatorUser,
+        });
+      });
+      mock.method(CourseRecord, 'updateMany', async (filter, update) => {
+        courseUpdateArgs = { filter, update };
+        return { modifiedCount: 1 };
+      });
+      mock.method(StudentSchedule, 'find', (filter) => {
+        scheduleFilter = filter;
+        return query([draftScheduleDoc]);
+      });
+      mock.method(CourseOffering, 'findById', () => query(offeringDoc));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(Student, 'findById', () => query(student1Doc));
-      mock.method(StudentSchedule, 'find', () => query([mockSched]));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(Student, 'findByIdAndUpdate', async () => student1Doc);
     },
   });
 
   assert.equal(res.status, 200);
-  assert.equal(mockReq.status, 'Approved');
-  assert.equal(mockReq.approvedHours, 3);
-  assert.equal(scheduleUpdated, true);
-  assert.equal(mockSched.extraAllowedHours, 3);
-  assert.equal(mockSched.totalAllowedHours, 33);
-  assert.equal(mockSched.remainingHours, 15);
+  assert.equal(res.body.data.status, 'Approved');
+  assert.equal(res.body.removedFromDraftCount, 1);
+
+  assert.deepEqual(courseUpdateArgs.update, { $set: { removalApproved: true } });
+  assert.deepEqual(scheduleFilter.status, { $in: ['Draft', 'Ready for Student Review'] });
+  assert.deepEqual(
+    draftScheduleDoc.courses.map((c) => c.courseCode),
+    ['CSEN 401']
+  );
+  assert.equal(offeringSaved, true);
+  assert.equal(offeringDoc.enrolledCount, 4);
+  assert.equal(offeringDoc.scheduleSlots[0].enrolledCount, 4);
 });
 
-test('FR69: rejecting a request requires a responseNote and records Rejection', async () => {
-  const advisorUser = { _id: ADVISOR_1, role: 'ADVISOR', id: ADVISOR_1, email: 'advisor@guc.edu.eg' };
+test('FR 69 helper: Removing course from Ready-for-Student-Review draft closes slot requests and reverts invalid draft', async () => {
+  let slotCloseCalled = false;
+  let scheduleSaved = false;
 
-  // Missing note -> 400
-  const resNoNote = await withApi(advisorUser, `/advising-requests/${REQUEST_1}/decision`, {
-    method: 'POST',
-    body: {
-      decision: 'Rejected',
-      responseNote: '',
-    },
-  });
-  assert.equal(resNoNote.status, 400);
-  assert.equal(resNoNote.body.error.code, 'NOTE_REQUIRED');
-
-  // With note -> 200
-  const mockReq = {
-    _id: REQUEST_1,
+  const readySchedule = {
+    _id: SCHEDULE_READY,
     student: STUDENT_1,
     academicTerm: TERM,
-    requestType: 'Extra Hours',
-    status: 'Pending',
-    save: async () => mockReq,
+    status: 'Ready for Student Review',
+    complete: true,
+    validationIssues: [],
+    courses: [
+      { courseCode: 'CSEN301', offeringId: null, slots: [] },
+      { courseCode: 'CSEN401', offeringId: null, slots: [] },
+    ],
+    async save() {
+      scheduleSaved = true;
+      return this;
+    },
   };
 
-  const resWithNote = await withApi(advisorUser, `/advising-requests/${REQUEST_1}/decision`, {
-    method: 'POST',
-    body: {
-      decision: 'Rejected',
-      responseNote: 'GPA too low for extra credit hours this term.',
-    },
-    setup: () => {
-      mock.method(AdvisingRequest, 'findById', () => query(mockReq));
-      mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(Student, 'findById', () => query(student1Doc));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
-    },
+  mock.method(StudentSchedule, 'find', () => query([readySchedule]));
+  mock.method(AdvisingSlotChangeRequest, 'updateMany', async () => {
+    slotCloseCalled = true;
+    return { modifiedCount: 1 };
   });
 
-  assert.equal(resWithNote.status, 200);
-  assert.equal(mockReq.status, 'Rejected');
-  assert.equal(mockReq.responseNote, 'GPA too low for extra credit hours this term.');
-});
+  const removed = await removeCourseFromUnprocessedDrafts({
+    studentId: STUDENT_1,
+    courseCode: 'CSEN 301',
+    validateSchedule: async () => [
+      { code: 'SLOT_REQUIRED', message: 'Missing slots for CSEN401', hint: 'Choose slots.' },
+    ],
+  });
 
-test('FR69: getApprovedExtraHours service dynamically aggregates approved extra hours from AdvisingRequest', async () => {
-  mock.method(AdvisingRequest, 'find', () =>
-    query([
-      { approvedHours: 3 },
-      { approvedHours: 2 },
-    ])
+  assert.equal(removed, 1);
+  assert.equal(slotCloseCalled, true);
+  assert.equal(scheduleSaved, true);
+  assert.equal(readySchedule.status, 'Draft');
+  assert.equal(readySchedule.complete, false);
+  assert.deepEqual(readySchedule.validationIssues, ['Missing slots for CSEN401 Choose slots.']);
+  assert.deepEqual(
+    readySchedule.courses.map((c) => c.courseCode),
+    ['CSEN401']
   );
-
-  const extra = await getApprovedExtraHours(STUDENT_1, TERM);
-  assert.equal(extra, 5);
 });

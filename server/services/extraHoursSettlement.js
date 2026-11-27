@@ -25,6 +25,8 @@ export const WALLET_UNITS_PER_EGP = 1;
 export const egpToWalletUnits = (totalCost) => Math.round(Number(totalCost) * WALLET_UNITS_PER_EGP);
 
 export const CURRENCY = 'EGP';
+export const CANCELLED_WHILE_PENDING_REASON = 'You cancelled this payment before the payment provider finished processing it.';
+export const CANCELLED_WHILE_PENDING_NOTE = "Your earlier payment was cancelled. If Paymob still completes it, we'll match it to your request automatically; do not pay twice unless the first fails.";
 export const WALLET_SOURCE_TYPE = 'EXTRA_HOURS_PAYMENT';
 export const walletEventId = (requestId) => `extra-hours:${requestId}:payment`;
 export const CHOICE_OPTIONS = Object.freeze({ PAY_NOW: 'Immediate Payment', DEFER: 'Next Installment' });
@@ -108,6 +110,7 @@ export const attemptView = (settlement) => ({
   installmentLabel: settlement.installmentLabel ?? null,
   installmentDeadline: settlement.installmentDeadline ?? null,
   activationPending: settlement.anomaly === 'ACTIVATION_PENDING',
+  cancelledWhilePending: Boolean(settlement.cancelledWhilePending && settlement.status === 'CANCELLED'),
 });
 
 export async function requestSummary(request) {
@@ -214,6 +217,8 @@ export async function getSettlementSummary(studentId, requestId, { now = new Dat
     activationPossible,
     reason,
     hint,
+    cancelledWhilePending: Boolean(latest && latest.status === 'CANCELLED' && latest.cancelledWhilePending && !active),
+    ...(latest && latest.status === 'CANCELLED' && latest.cancelledWhilePending && !active ? { note: CANCELLED_WHILE_PENDING_NOTE } : {}),
     paymentInProgress: Boolean(openAttempt),
     openAttemptId: openAttempt ? String(openAttempt._id) : null,
     retryAllowed: open && Boolean(latest) && CLOSED_ATTEMPT_STATUSES.includes(latest.status),
@@ -362,10 +367,10 @@ export const startGatewayPayment = (studentId, requestId, { now = new Date(), ga
 // Req 93: a retry is a NEW attempt document (attempt + 1); earlier attempts stay as they are.
 export const retryGatewayPayment = (studentId, requestId, { now = new Date(), gateway } = {}) => createGatewayAttempt(studentId, requestId, { now, gateway, retry: true });
 
-async function markAttemptClosed(attempt, status, failureReason, { now, transactionId = null }) {
+async function markAttemptClosed(attempt, status, failureReason, { now, transactionId = null, cancelledWhilePending = false }) {
   const closed = await ExtraHoursSettlement.findOneAndUpdate(
     { _id: attempt._id, status: 'PENDING' },
-    { $set: { status, failureReason: failureReason || null, ...(transactionId ? { gatewayTransactionId: transactionId } : {}) } },
+    { $set: { status, failureReason: failureReason || null, ...(transactionId ? { gatewayTransactionId: transactionId } : {}), ...(cancelledWhilePending ? { cancelledWhilePending: true } : {}) } },
     { new: true },
   ).lean();
   if (!closed) return (await ExtraHoursSettlement.findById(attempt._id).lean()) || attempt; // somebody else finished it first
@@ -471,7 +476,9 @@ export async function reconcileAttempt(attempt, { gateway, now = new Date(), stu
   if (attempt.status === 'SUCCEEDED') {
     return attempt.anomaly === 'ACTIVATION_PENDING' ? retryPendingActivation(attempt, { now }) : { attempt, activationPending: false };
   }
-  if (attempt.method !== 'GATEWAY' || (attempt.status !== 'PENDING' && !(recheckClosed && CLOSED_ATTEMPT_STATUSES.includes(attempt.status)))) {
+  // A CANCELLED attempt flagged cancelledWhilePending is always watched for a late success.
+  const watched = attempt.status === 'CANCELLED' && attempt.cancelledWhilePending;
+  if (attempt.method !== 'GATEWAY' || (attempt.status !== 'PENDING' && !watched && !(recheckClosed && CLOSED_ATTEMPT_STATUSES.includes(attempt.status)))) {
     return { attempt, activationPending: false };
   }
   const gw = requireGateway(gateway);
@@ -489,6 +496,10 @@ export async function reconcileAttempt(attempt, { gateway, now = new Date(), stu
       }
       return { attempt, activationPending: false };
     default: // PENDING: the provider is still processing
+      if (attempt.status === 'PENDING' && studentCancelled) {
+        // The student may leave a stuck checkout: cancel, but keep watching for a late success.
+        return { attempt: await markAttemptClosed(attempt, 'CANCELLED', CANCELLED_WHILE_PENDING_REASON, { now, transactionId: result.transactionId, cancelledWhilePending: true }), activationPending: false };
+      }
       return { attempt, activationPending: false };
   }
 }
@@ -510,6 +521,7 @@ async function attemptResult(studentId, requestId, attempt, activationPending) {
     status: attempt.status,
     ...(attempt.failureReason ? { failureReason: attempt.failureReason } : {}),
     activationPending: Boolean(activationPending),
+    ...(attempt.status === 'CANCELLED' && attempt.cancelledWhilePending ? { cancelledWhilePending: true, note: CANCELLED_WHILE_PENDING_NOTE } : {}),
     request: await requestSummary(request),
     retryAllowed: retryAllowedFor(request, latest, active),
   };

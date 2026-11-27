@@ -1,7 +1,7 @@
 import { Notification } from '../models/Notification.js';
 
 const owner = (req) => ({ recipientId: req.auth.id, recipientModel: req.auth.identityType });
-const publicFields = '_id type title message readAt createdAt';
+const publicFields = '_id type title message relatedEntityId readAt createdAt';
 const fail = (res, status, code, message, hint) => res.status(status).json({ success: false, error: { code, message, hint } });
 
 export async function listNotifications(req, res, next) {
@@ -12,9 +12,12 @@ export async function listNotifications(req, res, next) {
   }
   try {
     const pageSize = 20;
-    const rows = await Notification.find(owner(req)).select(publicFields)
-      .sort({ createdAt: -1, _id: -1 }).skip((Number(page) - 1) * pageSize).limit(pageSize + 1).lean();
-    return res.json({ notifications: rows.slice(0, pageSize), page: Number(page), hasMore: rows.length > pageSize });
+    const [rows, unreadCount] = await Promise.all([
+      Notification.find(owner(req)).select(publicFields)
+        .sort({ createdAt: -1, _id: -1 }).skip((Number(page) - 1) * pageSize).limit(pageSize + 1).lean(),
+      Notification.countDocuments({ ...owner(req), readAt: null }),
+    ]);
+    return res.json({ notifications: rows.slice(0, pageSize), unreadCount, page: Number(page), hasMore: rows.length > pageSize });
   } catch (error) { return next(error); }
 }
 

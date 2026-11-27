@@ -1,6 +1,7 @@
 import WorkspacePage from '../components/ui/WorkspacePage.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   SlidersHorizontal,
@@ -15,10 +16,10 @@ import {
   CircleDollarSign,
   Info,
 } from 'lucide-react';
-import { getExtraHoursRequests, decideExtraHoursRequest, getAdvisingStudentFilters } from './api.js';
+import { getExtraHoursRequests, decideExtraHoursRequest, getAdvisingStudentFilters, withdrawExtraHoursRequest } from './api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { dateLabel, timeLabel } from './format.js';
-import { ExtraHoursHistory } from './ExtraHoursHistory.jsx';
+import { ExtraHoursHistory, ApiErrorPanel, fullDateTime } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
 
 export function ExtraHoursRequests({ onOpenStudent }) {
@@ -40,6 +41,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
   const [responseNote, setResponseNote] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [toast, setToast] = useState(null);
+  const [confirmWithdrawal, setConfirmWithdrawal] = useState(false);
 
   const { user } = useAuth();
   const isCoordinator = user?.role === 'COORDINATOR' || user?.role === 'ADMINISTRATOR';
@@ -131,7 +133,6 @@ export function ExtraHoursRequests({ onOpenStudent }) {
     <div className="directory-panel extra-hours-panel">
       <div className="advisor-panel-head">
         <div>
-          <div className="eyebrow">EXTRA CREDIT HOURS · FR83–88</div>
           <h3>Extra-hours requests</h3>
           <p>Review advisor-submitted extra credit hour requests with itemized costs and eligibility verification.</p>
         </div>
@@ -173,12 +174,13 @@ export function ExtraHoursRequests({ onOpenStudent }) {
         )}
 
         <label>
-          COORDINATOR DECISION
+          REVIEW STATUS
           <select value={decisionFilter} onChange={(e) => setDecisionFilter(e.target.value)}>
             <option value="All">All decisions</option>
             <option value="Pending">Pending</option>
             <option value="Approved">Approved</option>
             <option value="Rejected">Rejected</option>
+            <option value="Withdrawn">Withdrawn</option>
           </select>
         </label>
 
@@ -249,8 +251,8 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   </p>
                 </div>
                 <div className="extra-hours-badges">
-                  <span className={`extra-hours-badge badge-${item.coordinatorDecision.toLowerCase()}`}>
-                    {item.coordinatorDecision}
+                  <span className={`extra-hours-badge badge-${item.withdrawnAt ? 'withdrawn' : item.coordinatorDecision.toLowerCase()}`}>
+                    {item.withdrawnAt ? 'Withdrawn' : item.coordinatorDecision}
                   </span>
                   <span className="extra-hours-badge">
                     Settlement: {item.settlementStatus}
@@ -391,7 +393,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
               )}
 
               {/* Coordinator Decision Box (Req 87) */}
-              {isCoordinator && selectedRequest.coordinatorDecision === 'Pending' ? (
+              {isCoordinator && !selectedRequest.withdrawnAt && selectedRequest.coordinatorDecision === 'Pending' ? (
                 <div className="extra-hours-decision-box">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Info size={14} color="#c39a58" />
@@ -432,7 +434,8 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                 </div>
               ) : (
                 <div className="extra-hours-eligibility-box" style={{ background: 'var(--paper)' }}>
-                  <b>Decision Status: <span className={`extra-hours-badge badge-${selectedRequest.coordinatorDecision.toLowerCase()}`}>{selectedRequest.coordinatorDecision}</span></b>
+                  <b>Request status: <span className={`extra-hours-badge badge-${selectedRequest.withdrawnAt ? 'withdrawn' : selectedRequest.coordinatorDecision.toLowerCase()}`}>{selectedRequest.withdrawnAt ? 'Withdrawn' : selectedRequest.coordinatorDecision}</span></b>
+                  {selectedRequest.withdrawnAt && <span>Withdrawn by the submitting Advisor on {fullDateTime(selectedRequest.withdrawnAt)}. This request is closed and cannot receive a Coordinator decision.</span>}
                   {selectedRequest.responseNote && (
                     <span style={{ marginTop: 4 }}>Note: {selectedRequest.responseNote}</span>
                   )}
@@ -444,12 +447,23 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                 </div>
               )}
 
+              {user?.role === 'ADVISOR' && selectedRequest.canWithdraw && <div className="extra-hours-actions">
+                <button type="button" className="subtle-button" onClick={() => setConfirmWithdrawal(true)}>Withdraw request</button>
+              </div>}
+
               {/* Req 95: status events, decision and payment attempts (403 is shown by the history panel) */}
-              <ExtraHoursHistory key={selectedRequest._id} requestId={selectedRequest._id} staff collapsible />
+              <ExtraHoursHistory key={`${selectedRequest._id}-${selectedRequest.withdrawnAt || ''}`} requestId={selectedRequest._id} staff collapsible />
             </div>
           </div>
         </WorkspacePage>
       )}
+
+      {confirmWithdrawal && selectedRequest && <WithdrawalConfirmation request={selectedRequest} onClose={() => setConfirmWithdrawal(false)} onSaved={updated => {
+        setConfirmWithdrawal(false);
+        setSelectedRequest(current => ({ ...current, ...updated }));
+        showToast('Request withdrawn. Its details and history have been retained.');
+        loadRequests();
+      }} />}
 
       {/* Toast */}
       {toast && (
@@ -463,3 +477,25 @@ export function ExtraHoursRequests({ onOpenStudent }) {
 }
 
 export default ExtraHoursRequests;
+
+function WithdrawalConfirmation({ request, onClose, onSaved }) {
+  const dialog = useRef(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(null);
+  useEffect(() => { const element = dialog.current; element.showModal(); return () => element.close(); }, []);
+  const withdraw = async () => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try { onSaved(await withdrawExtraHoursRequest(request._id)); }
+    catch (failure) { setError(failure); }
+    finally { setBusy(false); }
+  };
+  return createPortal(<dialog ref={dialog} className="extra-hours-modal eh-withdraw-dialog" aria-labelledby="extra-hours-withdraw-title" aria-describedby="extra-hours-withdraw-description" aria-busy={busy} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <div className="extra-hours-modal-head"><h3 id="extra-hours-withdraw-title">Withdraw extra-hours request?</h3></div>
+    <div className="extra-hours-modal-body">
+      <p id="extra-hours-withdraw-description">Withdraw the pending request for {request.student?.fullName} ({request.student?.studentId}) in {request.academicTerm?.name}? It will be closed before Coordinator review. Its details and history will remain available.</p>
+      <p>You can submit a new request later. Approved, rejected, paid or deferred requests cannot be withdrawn.</p>
+      <ApiErrorPanel error={error}/>
+    </div>
+    <div className="extra-hours-modal-footer"><button type="button" autoFocus className="subtle-button" disabled={busy} onClick={onClose}>Keep request</button><button type="button" className="danger-button" disabled={busy} onClick={withdraw}>{busy ? 'Withdrawing…' : 'Withdraw request'}</button></div>
+  </dialog>, document.body);
+}

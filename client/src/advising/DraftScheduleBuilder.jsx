@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, CheckCircle2, ClipboardList, LoaderCircle, Lock, Plus, Save, ShieldAlert, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth.js';
 import { getAcademicTerms } from '../api.js';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import ScheduleSlots from './ScheduleSlots.jsx';
 import ScheduleWorkflow from './ScheduleWorkflow.jsx';
+import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
 import {
-  addDraftCourse, addMandatoryCourses, createDraft, getAdvisingSummary, getDraft, getDraftValidation,
-  getEligibleCourses, removeDraftCourse, saveDraft,
+  addDraftCourse, addMandatoryCourses, createDraft, createCourseOfferingRequest, getAdvisingRequestsStaff, getAdvisingSummary,
+  getDraft, getDraftValidation, getEligibleCourses, getMyCourseOfferingRequests, removeDraftCourse, saveDraft,
 } from './api.js';
 import { dateLabel, timeLabel } from './format.js';
 import './extraHoursRequests.css';
@@ -101,7 +103,9 @@ function PreferencesPanel({ preferences }) {
   );
 }
 
-function MandatoryStep({ mandatory, editable, busy, onAdd }) {
+const normalizeCourseCode = (code) => String(code || '').replace(/\s+/g, '').toUpperCase();
+
+function MandatoryStep({ mandatory, editable, busy, onAdd, canRequestRemoval = false, canRequestOffering = false, offeringRequests = [], requestingOfferingCode = '', onRequestOffering, pendingRemovalCodes = new Set(), onRequestRemoval }) {
   const [chosen, setChosen] = useState([]);
   const candidates = mandatory?.candidates || [];
   const selectable = candidates.filter((item) => !item.selected && item.hasPublishedOffering);
@@ -131,10 +135,17 @@ function MandatoryStep({ mandatory, editable, busy, onAdd }) {
           <StatePanel icon={<CheckCircle2 size={22}/>} title="No mandatory courses" text="This student has no failed or unattended courses to retake."/>
         ) : (
           <table className="student-table">
-            <thead><tr><th></th><th>COURSE</th><th>CREDIT HOURS</th><th>REASON</th><th>LAST ATTEMPT</th><th>STATE</th></tr></thead>
+            <thead>
+              <tr>
+                <th></th><th>COURSE</th><th>CREDIT HOURS</th><th>REASON</th><th>LAST ATTEMPT</th><th>STATE</th>
+                {(canRequestRemoval || pendingRemovalCodes.size > 0) && <th>REMOVAL</th>}
+              </tr>
+            </thead>
             <tbody>
               {candidates.map((item) => {
                 const canPick = !item.selected && item.hasPublishedOffering;
+                const isPendingRemoval = pendingRemovalCodes.has(normalizeCourseCode(item.courseCode));
+                const offeringRequest = offeringRequests.find((request) => normalizeCourseCode(request.courseCode || request.course?.code) === normalizeCourseCode(item.courseCode));
                 return (
                   <tr key={item.courseCode} style={{ cursor: 'default' }}>
                     <td>
@@ -147,9 +158,38 @@ function MandatoryStep({ mandatory, editable, busy, onAdd }) {
                     <td><span className="table-muted">{[item.term, item.academicYear].filter(Boolean).join(' ') || '—'}</span></td>
                     <td>
                       {item.selected ? <span className="workflow-label green"><i/>In draft</span>
-                        : !item.hasPublishedOffering ? <span className="table-muted">{item.noOfferingReason || 'No published offering this term.'}</span>
+                        : !item.hasPublishedOffering ? <div className="missing-offering-action">
+                          {offeringRequest?.status === 'Pending'
+                            ? <span className="workflow-label gold"><i/>Administrator notified · Waiting for review</span>
+                            : <span className="table-muted">{item.noOfferingReason || 'No published offering this term.'}</span>}
+                          {canRequestOffering && (!offeringRequest || offeringRequest.status === 'Pending') && <button type="button" className="subtle-button offering-request-button" disabled={!editable || busy || requestingOfferingCode === item.courseCode} onClick={() => onRequestOffering?.(item)}>
+                            {requestingOfferingCode === item.courseCode
+                              ? <><LoaderCircle size={13} className="spin"/>{offeringRequest ? 'Checking notification…' : 'Sending request…'}</>
+                              : offeringRequest ? <><Plus size={13}/>Resend Administrator notification</> : <><Plus size={13}/>Ask administrator to create a course offering</>}
+                          </button>}
+                          {offeringRequest?.status === 'Fulfilled' && <span className="workflow-label green"><i/>Offering is open · Refreshing course list</span>}
+                        </div>
                           : <span className="workflow-label"><i/>Pending</span>}
                     </td>
+                    {(canRequestRemoval || pendingRemovalCodes.size > 0) && (
+                      <td>
+                        {isPendingRemoval ? (
+                          <span className="workflow-label gold"><i/>Pending review</span>
+                        ) : canRequestRemoval ? (
+                          <button
+                            type="button"
+                            className="subtle-button"
+                            style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                            disabled={busy}
+                            onClick={() => onRequestRemoval?.(item)}
+                          >
+                            Request removal
+                          </button>
+                        ) : (
+                          <span className="table-muted">—</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -220,7 +260,7 @@ function EligibleCourses({ eligible, error, onRetry, editable, busy, busyCode, o
 
 const LOCKED_HINT = 'Paid for or deferred through an extra-hours request — can only be removed by a refund or cancellation.';
 
-function DraftCourses({ draft, editable, busy, onRemove }) {
+function DraftCourses({ draft, editable, busy, onRemove, canRequestRemoval = false, pendingRemovalCodes = new Set(), onRequestRemoval }) {
   const courses = draft.courses || [];
   return (
     <div className="advisor-panel" style={{ marginTop: 19 }}>
@@ -245,8 +285,27 @@ function DraftCourses({ draft, editable, busy, onRemove }) {
                   <td>{course.mandatory ? <span className="account-label inactive"><i/>Mandatory</span> : <span className="workflow-label"><i/>Added by advisor</span>}
                     {course.extraHoursLocked && <span className="eh-lock" title={LOCKED_HINT}><Lock size={10}/> Extra hours</span>}</td>
                   <td>
-                    {course.extraHoursLocked ? <span className="table-muted" title={LOCKED_HINT}>Locked: {LOCKED_HINT}</span> : course.mandatory ? <span className="table-muted">Mandatory: removal needs an approved removal request</span>
-                      : editable && <button className="danger-button" disabled={busy} aria-label={`Remove ${course.courseCode}`} onClick={() => onRemove(course)}><Trash2 size={13}/> Remove</button>}
+                    {course.extraHoursLocked ? <span className="table-muted" title={LOCKED_HINT}>Locked: {LOCKED_HINT}</span>
+                      : course.mandatory ? (
+                        pendingRemovalCodes.has(normalizeCourseCode(course.courseCode)) ? (
+                          <span className="workflow-label gold"><i/>Removal pending Coordinator review</span>
+                        ) : canRequestRemoval ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="table-muted">Mandatory course</span>
+                            <button
+                              type="button"
+                              className="subtle-button"
+                              style={{ padding: '4px 10px', fontSize: 10, whiteSpace: 'nowrap' }}
+                              disabled={busy}
+                              onClick={() => onRequestRemoval?.(course)}
+                            >
+                              Request removal
+                            </button>
+                          </span>
+                        ) : (
+                          <span className="table-muted">Mandatory: removal needs an approved removal request</span>
+                        )
+                      ) : editable && <button className="danger-button" disabled={busy} aria-label={`Remove ${course.courseCode}`} onClick={() => onRemove(course)}><Trash2 size={13}/> Remove</button>}
                   </td>
                 </tr>
               ))}
@@ -298,7 +357,11 @@ function ValidationPanel({ validation, error, onRetry }) {
 }
 
 function DraftScheduleBuilder({ student }) {
+  const { user } = useAuth();
   const studentId = student._id;
+  const advisorId = student?.advisor?._id || student?.advisor;
+  const isStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
+  const isAssignedAdvisor = user?.role === 'ADVISOR' && Boolean(advisorId) && String(advisorId) === String(user.id);
   const [terms, setTerms] = useState([]);
   const [termId, setTermId] = useState('');
   const [termsError, setTermsError] = useState(null);
@@ -313,6 +376,10 @@ function DraftScheduleBuilder({ student }) {
   const [eligibleError, setEligibleError] = useState(null);
   const [validation, setValidation] = useState(null);
   const [validationError, setValidationError] = useState(null);
+  const [removalRequests, setRemovalRequests] = useState([]);
+  const [offeringRequests, setOfferingRequests] = useState([]);
+  const [requestingOfferingCode, setRequestingOfferingCode] = useState('');
+  const [requestingRemoval, setRequestingRemoval] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [busy, setBusy] = useState(false);
@@ -331,7 +398,7 @@ function DraftScheduleBuilder({ student }) {
     return () => { current = false; };
   }, [termAttempt]);
 
-  // Eligible courses and validation depend on the draft; refresh them after every change.
+  // Eligible courses, removal request state, and validation depend on the draft; refresh them after every change.
   const loadSide = useCallback(async (signal) => {
     const eligibleCall = getEligibleCourses(studentId, termId, signal)
       .then((value) => { setEligible(value); setEligibleError(null); })
@@ -339,15 +406,25 @@ function DraftScheduleBuilder({ student }) {
     const validationCall = getDraftValidation(studentId, termId, signal)
       .then((value) => { setValidation(value); setValidationError(null); })
       .catch((failure) => { if (failure.name !== 'AbortError') setValidationError(failure); });
-    await Promise.all([eligibleCall, validationCall]);
-  }, [studentId, termId]);
+    const requestsCall = isStaff
+      ? getAdvisingRequestsStaff({ studentId }, signal)
+          .then((list) => { setRemovalRequests(Array.isArray(list) ? list : []); })
+          .catch((failure) => { if (failure.name !== 'AbortError') setRemovalRequests([]); })
+      : Promise.resolve();
+    const offeringRequestsCall = user?.role === 'COORDINATOR'
+      ? getMyCourseOfferingRequests({ studentId, academicTermId: termId }, signal)
+          .then((list) => { setOfferingRequests(Array.isArray(list) ? list : []); })
+          .catch((failure) => { if (failure.name !== 'AbortError') setActionError(failure); })
+      : Promise.resolve();
+    await Promise.all([eligibleCall, validationCall, requestsCall, offeringRequestsCall]);
+  }, [studentId, termId, isStaff, user?.role]);
 
   useEffect(() => {
     if (!termId) return undefined;
     const controller = new AbortController();
     setDraftView(null); setNoDraft(false); setLoadError(null); setAllowedHint(null);
     setEligible(null); setValidation(null); setEligibleError(null); setValidationError(null);
-    setActionError(null); setReadOnly(false);
+    setActionError(null); setReadOnly(false); setOfferingRequests([]);
     getDraft(studentId, termId, controller.signal)
       .then((view) => { setDraftView(view); loadSide(controller.signal); })
       .catch((failure) => {
@@ -383,6 +460,24 @@ function DraftScheduleBuilder({ student }) {
   };
 
   const create = () => mutate(() => createDraft(studentId, termId), { message: 'Draft created. Add the mandatory courses first.' });
+  const requestOffering = async (course) => {
+    if (requestingOfferingCode || !termId) return;
+    setRequestingOfferingCode(course.courseCode);
+    setActionError(null); setToast('');
+    try {
+      const result = await createCourseOfferingRequest({ courseCode: course.courseCode, academicTermId: termId, studentId });
+      const request = result.request || {};
+      setOfferingRequests((current) => [
+        ...current.filter((item) => normalizeCourseCode(item.courseCode || item.course?.code) !== normalizeCourseCode(course.courseCode)),
+        { ...request, courseCode: course.courseCode, status: request.status || 'Pending' },
+      ]);
+      setToast(result.message || 'Administrator notified. This request is pending review.');
+    } catch (failure) {
+      setActionError(failure);
+    } finally {
+      setRequestingOfferingCode('');
+    }
+  };
   const save = () => mutate(() => saveDraft(studentId, termId).then((view) => {
     const at = view.savedAt ? timeLabel(view.savedAt) : timeLabel(new Date());
     setToast(`Draft saved at ${at}`);
@@ -397,6 +492,26 @@ function DraftScheduleBuilder({ student }) {
   };
   const closeRemove = useCallback(() => setRemoving(null), []);
 
+  useEffect(() => {
+    if (user?.role !== 'COORDINATOR' || !termId || !offeringRequests.some((request) => request.status === 'Pending')) return undefined;
+    let active = true;
+    const timer = setInterval(async () => {
+      try {
+        const updated = await getMyCourseOfferingRequests({ studentId, academicTermId: termId });
+        if (!active || !Array.isArray(updated)) return;
+        const fulfilled = updated.some((request) => request.status === 'Fulfilled')
+          && offeringRequests.some((request) => request.status === 'Pending');
+        setOfferingRequests(updated);
+        if (fulfilled) {
+          const view = await getDraft(studentId, termId);
+          if (active) setDraftView(view);
+          if (active) await loadSide();
+        }
+      } catch { /* Keep the pending state visible; the next poll or manual page refresh can retry. */ }
+    }, 8000);
+    return () => { active = false; clearInterval(timer); };
+  }, [user?.role, offeringRequests, studentId, termId, loadSide]);
+
   // Slot changes come from ScheduleSlots: refresh hours and validation (it already holds the new schedule).
   const slotsChanged = async () => {
     setToast('');
@@ -404,6 +519,11 @@ function DraftScheduleBuilder({ student }) {
     await loadSide();
   };
 
+  const pendingRemovalCodes = new Set(
+    removalRequests
+      .filter((item) => item.status === 'Pending')
+      .map((item) => normalizeCourseCode(item.courseCode))
+  );
   const draft = draftView?.draft;
   const editable = Boolean(draft) && isEditable(draft) && !readOnly;
   const hours = draftView || allowedHint || {};
@@ -414,10 +534,10 @@ function DraftScheduleBuilder({ student }) {
 
   return (
     <>
-      <div className="section-heading" style={{ marginTop: 0 }}>
+      <div className="section-heading draft-schedule-heading" style={{ marginTop: 0 }}>
         <div>
           <div className="eyebrow">COURSE PLANNING <span className="eyebrow-dot">·</span> DRAFT SCHEDULE</div>
-          <label className="assignment-select">Academic term
+          <label className="assignment-select draft-term-select">Academic term
             <select value={termId} onChange={(event) => changeTerm(event.target.value)} disabled={!terms.length || busy}>
               <option value="">Choose term</option>
               {terms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}
@@ -443,7 +563,7 @@ function DraftScheduleBuilder({ student }) {
         <div className="directory-panel"><StatePanel icon={<LoaderCircle size={22}/>} title="Loading draft schedule" text="Fetching the draft, preferences and allowed hours."/></div>
       ) : (
         <>
-          <section className="overview-strip" aria-label="Credit hours">
+          <section className="overview-strip credit-hours-strip" aria-label="Credit hours">
             <div className="overview-label"><span className="section-index">01</span><span>CREDIT HOURS<br/><b>This term</b></span></div>
             <div className="stat"><span className="stat-value">{value(draftView?.selectedHours)}</span><span className="stat-label">SELECTED</span></div>
             <div className="stat"><span className="stat-value">{value(hours.allowedHours)}</span><span className="stat-label">ALLOWED{draftView?.probation || allowedHint?.allowance?.probation ? ' (PROBATION)' : ''}</span></div>
@@ -486,9 +606,31 @@ function DraftScheduleBuilder({ student }) {
 
           {draftView && (
             <>
-              <MandatoryStep mandatory={draftView.mandatory} editable={editable} busy={busy} onAdd={addMandatory}/>
+              <MandatoryStep
+                mandatory={draftView.mandatory}
+                editable={editable}
+                busy={busy}
+                onAdd={addMandatory}
+                canRequestRemoval={isAssignedAdvisor}
+                canRequestOffering={user?.role === 'COORDINATOR'}
+                offeringRequests={offeringRequests}
+                requestingOfferingCode={requestingOfferingCode}
+                onRequestOffering={requestOffering}
+                termName={terms.find((term) => term.id === termId)?.name || 'the selected term'}
+                student={student}
+                pendingRemovalCodes={pendingRemovalCodes}
+                onRequestRemoval={setRequestingRemoval}
+              />
               <EligibleCourses eligible={eligible} error={eligibleError} onRetry={() => loadSide()} editable={editable} busy={busy} busyCode={busyCode} onAdd={addCourse}/>
-              <DraftCourses draft={draft} editable={editable} busy={busy} onRemove={setRemoving}/>
+              <DraftCourses
+                draft={draft}
+                editable={editable}
+                busy={busy}
+                onRemove={setRemoving}
+                canRequestRemoval={isAssignedAdvisor}
+                pendingRemovalCodes={pendingRemovalCodes}
+                onRequestRemoval={setRequestingRemoval}
+              />
               <div style={{ marginTop: 19 }}>
                 <ScheduleSlots key={`${studentId}:${termId}`} student={student} termId={termId} reloadKey={reloadKey} onScheduleChanged={slotsChanged}/>
               </div>
@@ -499,6 +641,20 @@ function DraftScheduleBuilder({ student }) {
         </>
       )}
 
+      {requestingRemoval && (
+        <MandatoryCourseRemovalModal
+          student={student}
+          course={requestingRemoval}
+          termId={termId}
+          onClose={() => setRequestingRemoval(null)}
+          onSubmitted={() => {
+            const code = requestingRemoval.courseCode;
+            setRequestingRemoval(null);
+            setToast(`Removal request submitted for ${code}.`);
+            loadSide();
+          }}
+        />
+      )}
       {removing && <RemoveDialog course={removing} busy={busy} onConfirm={confirmRemove} onCancel={closeRemove}/>}
       {toast && <div className="toast" role="status"><Check size={16}/><span>{toast}</span><button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
     </>

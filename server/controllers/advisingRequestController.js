@@ -1,20 +1,102 @@
 import mongoose from 'mongoose';
-import AdvisingRequest from '../models/AdvisingRequest.js';
+import AdvisingRequest, {
+  MANDATORY_REMOVAL_REASON_CATEGORIES,
+  REQUEST_STATUSES,
+} from '../models/AdvisingRequest.js';
 import Student from '../models/Student.js';
+import User from '../models/User.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import CourseRecord from '../models/CourseRecord.js';
-import Course from '../models/Course.js';
+import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { calculateAllowance } from '../services/advisingAllowance.js';
+import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import { ROLES } from '../constants/identity.js';
+import {
+  latestAttemptsByCode,
+  normalizeCode,
+  passedCodeSet,
+} from '../services/advisingAllowance.js';
+import { validateScheduleDetailed, issueToString } from '../services/advisingValidation.js';
+import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
 
-const VALID_REQUEST_TYPES = [
-  'Mandatory Course Removal',
-  'Extra Hours',
-  'Exit Exam',
-  'Graduation Plan',
-];
+const MAX_REASON_LENGTH = 2000;
+const MAX_SEARCH_LENGTH = 100;
 
-// Helper to keep student pendingRequestType in sync
+const fail = (res, status, code, message, hint) =>
+  res.status(status).json({ success: false, error: { code, message, hint } });
+
+const isObjectId = (value) =>
+  typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) && mongoose.isValidObjectId(value);
+
+const escapeRegex = (value = '') => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function buildCourseCodeRegex(rawCode = '', { exact = true } = {}) {
+  const clean = String(rawCode).trim();
+  const match = clean.match(/^([A-Za-z]+)\s*(\d.*)$/);
+  const pattern = match
+    ? `${escapeRegex(match[1])}\\s*${escapeRegex(match[2])}`
+    : escapeRegex(clean).replace(/\s+/g, '\\s*');
+  return new RegExp(exact ? `^${pattern}$` : pattern, 'i');
+}
+
+function parseDate(value, label, endOfDay = false) {
+  if (!value) return { date: null };
+  const raw = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return { error: `Choose a valid ${label} date in YYYY-MM-DD format.` };
+  }
+  const date = new Date(`${raw}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) {
+    return { error: `Choose a valid ${label} date in YYYY-MM-DD format.` };
+  }
+  if (endOfDay) date.setUTCDate(date.getUTCDate() + 1);
+  return { date };
+}
+
+function isTransactionUnsupported(error) {
+  return (
+    error?.code === 20 ||
+    error?.codeName === 'IllegalOperation' ||
+    /transaction numbers are only allowed|transactions are not supported|replica set|sessions are not supported/i.test(
+      error?.message || ''
+    )
+  );
+}
+
+async function runInTransaction(work) {
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+  } catch {
+    session = null;
+  }
+
+  if (!session || typeof session.withTransaction !== 'function') {
+    return work(null);
+  }
+
+  try {
+    let result;
+    await session.withTransaction(async () => {
+      result = await work(session);
+    });
+    return result;
+  } catch (error) {
+    if (isTransactionUnsupported(error)) {
+      return work(null);
+    }
+    throw error;
+  } finally {
+    if (typeof session.endSession === 'function') {
+      try {
+        await session.endSession();
+      } catch {
+        // Session cleanup error should not mask transaction outcome.
+      }
+    }
+  }
+}
+
 async function syncStudentPendingStatus(studentId, session = null) {
   let query = AdvisingRequest.findOne({
     student: studentId,
@@ -26,7 +108,6 @@ async function syncStudentPendingStatus(studentId, session = null) {
   }
 
   const pending = await query;
-
   await Student.findByIdAndUpdate(
     studentId,
     { pendingRequestType: pending ? pending.requestType : 'None' },
@@ -34,296 +115,500 @@ async function syncStudentPendingStatus(studentId, session = null) {
   );
 }
 
-// ---------------------------------------------------------------- Student Endpoints
+async function releaseCourseEntrySeats(entry, session = null) {
+  if (!entry?.offeringId) return;
+  let findQuery = CourseOffering.findById(entry.offeringId);
+  if (session && typeof findQuery.session === 'function') {
+    findQuery = findQuery.session(session);
+  }
+  const offering = await findQuery;
+  if (!offering) return;
 
-export async function createMyAdvisingRequest(req, res, next) {
-  try {
-    const studentId = req.auth.id;
-    const {
-      academicTermId,
-      requestType,
-      courseCode,
-      courseName,
-      requestedHours,
-      graduationPlan,
-      reason,
-    } = req.body;
+  for (const assigned of entry.slots || []) {
+    const slot = offering.scheduleSlots?.id
+      ? offering.scheduleSlots.id(assigned.slotId)
+      : (offering.scheduleSlots || []).find((s) => String(s._id) === String(assigned.slotId));
+    if (slot && (slot.enrolledCount || 0) > 0) {
+      slot.enrolledCount -= 1;
+    }
+  }
+  if ((offering.enrolledCount || 0) > 0) {
+    offering.enrolledCount -= 1;
+  }
+  await offering.save(session ? { session } : {});
+}
 
-    if (!academicTermId || !mongoose.isValidObjectId(academicTermId)) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'INVALID_TERM', message: 'A valid academicTermId is required.' },
-      });
+// FR 69: Approval removes the course from the mandatory list and any unprocessed draft schedule.
+export async function removeCourseFromUnprocessedDrafts({
+  studentId,
+  courseCode,
+  session = null,
+  validateSchedule = null,
+} = {}) {
+  const targetCode = normalizeCode(courseCode);
+  let findQuery = StudentSchedule.find({
+    student: studentId,
+    status: { $in: ['Draft', 'Ready for Student Review'] },
+  });
+  if (session && typeof findQuery.session === 'function') {
+    findQuery = findQuery.session(session);
+  }
+
+  const schedules = (await findQuery) || [];
+  let removedCount = 0;
+
+  for (const schedule of schedules) {
+    const matchingEntries = (schedule.courses || []).filter(
+      (entry) => normalizeCode(entry.courseCode) === targetCode && !entry.extraHoursRequest
+    );
+    if (!matchingEntries.length) continue;
+
+    for (const entry of matchingEntries) {
+      await releaseCourseEntrySeats(entry, session);
     }
 
-    if (!VALID_REQUEST_TYPES.includes(requestType)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_REQUEST_TYPE',
-          message: `requestType must be one of: ${VALID_REQUEST_TYPES.join(', ')}.`,
+    schedule.courses = (schedule.courses || []).filter(
+      (entry) => !(normalizeCode(entry.courseCode) === targetCode && !entry.extraHoursRequest)
+    );
+
+    if (schedule.status === 'Ready for Student Review') {
+      await AdvisingSlotChangeRequest.updateMany(
+        {
+          schedule: schedule._id,
+          courseCode: buildCourseCodeRegex(courseCode, { exact: true }),
+          status: 'Pending',
         },
-      });
+        {
+          $set: {
+            status: 'Rejected',
+            responseNote: 'Closed automatically because the mandatory course was approved for removal.',
+            respondedAt: new Date(),
+          },
+        },
+        session ? { session } : {}
+      ).catch(() => {});
     }
 
-    if (!reason || !reason.trim()) {
-      return res.status(400).json({
-        success: false,
-        error: { code: 'REASON_REQUIRED', message: 'A reason for the request is required.' },
-      });
+    // Recompute draft validation issues when DB context (or an injected validator) is available.
+    const validator =
+      validateSchedule || (mongoose.connection?.readyState === 1 ? validateScheduleDetailed : null);
+    if (validator) {
+      try {
+        const detailed = await validator(schedule);
+        schedule.validationIssues = detailed.map(issueToString);
+        if (
+          schedule.status === 'Ready for Student Review' &&
+          (!schedule.courses.length || detailed.length > 0)
+        ) {
+          schedule.status = 'Draft';
+          schedule.complete = false;
+        }
+      } catch {
+        if (schedule.status === 'Ready for Student Review' && !schedule.courses.length) {
+          schedule.status = 'Draft';
+          schedule.complete = false;
+        }
+      }
+    } else if (schedule.status === 'Ready for Student Review' && !schedule.courses.length) {
+      schedule.status = 'Draft';
+      schedule.complete = false;
+    }
+
+    await schedule.save(session ? { session } : {});
+    removedCount += 1;
+
+    if (mongoose.connection?.readyState === 1) {
+      try {
+        const studentDoc = await Student.findById(studentId)
+          .select('workflowStatus blockingStep')
+          .session(session || undefined)
+          .lean();
+        if (studentDoc && ['Not Started', 'Draft', 'Ready for Student Review', 'Change Request Pending'].includes(studentDoc.workflowStatus)) {
+          const derived = await deriveScheduleWorkflow(studentDoc, schedule);
+          await Student.updateOne(
+            { _id: studentId },
+            { $set: { workflowStatus: derived.workflowStatus, blockingStep: derived.blockingStep } },
+            session ? { session } : {}
+          );
+        }
+      } catch {
+        // Non-fatal workflow projection refresh.
+      }
+    }
+  }
+
+  return removedCount;
+}
+
+const populateRequestQuery = (query) =>
+  query
+    .populate('student', 'studentId fullName email major semester gpa standing advisor')
+    .populate('requestedBy', 'fullName email role')
+    .populate('academicTerm', 'name termStart termEnd')
+    .populate('respondedBy', 'fullName email role');
+
+// ---------------------------------------------------------------- FR 64: Advisor submits removal request
+
+export async function createMandatoryRemovalRequest(req, res, next) {
+  try {
+    if (req.user?.role !== ROLES.ADVISOR) {
+      return fail(
+        res,
+        403,
+        'FORBIDDEN',
+        'Only an Advisor can submit a mandatory-course removal request.',
+        'Sign in as the student’s assigned Advisor to submit this request.'
+      );
+    }
+
+    const { studentId, academicTermId, courseCode, reasonCategory = '', reason } = req.body || {};
+
+    if (!isObjectId(studentId)) {
+      return fail(
+        res,
+        400,
+        'INVALID_STUDENT_ID',
+        'A valid studentId is required.',
+        'Select an advising student from your roster.'
+      );
+    }
+
+    if (academicTermId !== undefined && academicTermId !== null && academicTermId !== '') {
+      if (!isObjectId(academicTermId)) {
+        return fail(
+          res,
+          400,
+          'INVALID_TERM_ID',
+          'The selected academicTermId is invalid.',
+          'Choose a valid academic term.'
+        );
+      }
+    }
+
+    if (typeof courseCode !== 'string' || !courseCode.trim()) {
+      return fail(
+        res,
+        400,
+        'COURSE_CODE_REQUIRED',
+        'Course code is required for a mandatory course removal request.',
+        'Select one of the student’s mandatory (failed or unattended) courses.'
+      );
+    }
+
+    const trimmedReasonCategory = typeof reasonCategory === 'string' ? reasonCategory.trim() : '';
+    if (
+      trimmedReasonCategory &&
+      !MANDATORY_REMOVAL_REASON_CATEGORIES.includes(trimmedReasonCategory)
+    ) {
+      return fail(
+        res,
+        400,
+        'INVALID_REASON_CATEGORY',
+        'Choose a valid mandatory course removal reason category.',
+        'Select one of the valid makeup or deferral cases.'
+      );
+    }
+
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!trimmedReason) {
+      return fail(
+        res,
+        400,
+        'REASON_REQUIRED',
+        'A reason explaining why this mandatory course should be removed is required.',
+        'Describe the makeup eligibility or deferral case.'
+      );
+    }
+    if (trimmedReason.length > MAX_REASON_LENGTH) {
+      return fail(
+        res,
+        400,
+        'REASON_TOO_LONG',
+        `Reason cannot exceed ${MAX_REASON_LENGTH} characters.`,
+        'Shorten the explanation and try again.'
+      );
     }
 
     const [student, term] = await Promise.all([
       Student.findById(studentId),
-      AcademicTerm.findById(academicTermId),
+      academicTermId ? AcademicTerm.findById(academicTermId) : Promise.resolve(null),
     ]);
 
-    if (!student) {
-      return res.status(404).json({ success: false, error: { message: 'Student not found.' } });
+    if (!student || student.type !== 'Advising') {
+      return fail(
+        res,
+        404,
+        'ADVISING_STUDENT_NOT_FOUND',
+        'Advising student not found.',
+        'Select a registered advising student.'
+      );
     }
-    if (!term) {
-      return res.status(404).json({ success: false, error: { message: 'Academic term not found.' } });
+
+    if (String(student.advisor) !== String(req.user.id)) {
+      return fail(
+        res,
+        403,
+        'FORBIDDEN',
+        'You can only request mandatory course removal for your assigned advising students.',
+        'Open a student assigned to you.'
+      );
     }
 
-    let normalizedCourse = null;
-    let resolvedCourseName = courseName || '';
+    if (academicTermId && !term) {
+      return fail(
+        res,
+        404,
+        'ACADEMIC_TERM_NOT_FOUND',
+        'Academic term not found.',
+        'Select a valid academic term.'
+      );
+    }
 
-    // Specific validation per request type
-    if (requestType === 'Mandatory Course Removal') {
-      if (!courseCode || !courseCode.trim()) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'COURSE_CODE_REQUIRED', message: 'courseCode is required for Mandatory Course Removal.' },
-        });
-      }
+    // Verify course is genuinely mandatory (latest attempt failed or unattended, not passed later, removal not approved).
+    const records = await CourseRecord.find({ student: student._id }).lean();
+    const latestMap = latestAttemptsByCode(records);
+    const passedSet = passedCodeSet(records);
+    const targetCode = normalizeCode(courseCode);
+    const latestAttempt = latestMap.get(targetCode);
 
-      // Flexible match for course code (handles "CSEN 301", "CSEN301", lowercase, etc.)
-      const cleanInput = courseCode.trim();
-      const codeMatch = cleanInput.match(/^([A-Za-z]+)\s*(\d.*)$/);
-      const courseRegex = codeMatch
-        ? new RegExp(`^${codeMatch[1]}\\s*${codeMatch[2]}$`, 'i')
-        : new RegExp(`^${cleanInput.replace(/\s+/g, '\\s*')}$`, 'i');
+    if (
+      !latestAttempt ||
+      passedSet.has(targetCode) ||
+      !['failed', 'unattended'].includes(latestAttempt.status)
+    ) {
+      return fail(
+        res,
+        422,
+        'NOT_A_MANDATORY_COURSE',
+        `${courseCode.trim()} is not currently a failed or unattended mandatory course for this student.`,
+        'Only failed or unattended courses whose latest attempt has not been passed qualify as mandatory.'
+      );
+    }
 
-      // Verify that student actually has a failed or unattended attempt for this course
-      const record = await CourseRecord.findOne({
-        student: studentId,
-        courseCode: courseRegex,
-        status: { $in: ['failed', 'unattended'] },
-      }).sort({ createdAt: -1 });
+    if (latestAttempt.removalApproved) {
+      return fail(
+        res,
+        409,
+        'REMOVAL_ALREADY_APPROVED',
+        `A removal request for ${latestAttempt.courseCode} has already been approved.`,
+        'This course has already been removed from the mandatory list.'
+      );
+    }
 
-      if (!record) {
-        return res.status(422).json({
-          success: false,
-          error: {
-            code: 'NOT_A_FAILED_COURSE',
-            message: `${courseCode.trim()} is not currently a failed or unattended course for this student.`,
-            hint: 'You can only request removal for mandatory courses resulting from failed or unattended attempts.',
-          },
-        });
-      }
-
-      normalizedCourse = record.courseCode || courseCode.trim().toUpperCase();
-
-      if (record.removalApproved) {
-        return res.status(409).json({
-          success: false,
-          error: {
-            code: 'REMOVAL_ALREADY_APPROVED',
-            message: `A removal request for ${normalizedCourse} has already been approved.`,
-          },
-        });
-      }
-
-      resolvedCourseName = record.courseName || resolvedCourseName;
-    } else if (requestType === 'Extra Hours') {
-      const hours = Number(requestedHours);
-      if (!Number.isFinite(hours) || hours <= 0 || hours > 12) {
-        return res.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_HOURS',
-            message: 'requestedHours must be a positive number between 1 and 12.',
-          },
-        });
-      }
-    } else if (requestType === 'Exit Exam') {
-      if (!courseCode || !courseCode.trim()) {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'COURSE_CODE_REQUIRED', message: 'courseCode is required for an Exit Exam request.' },
-        });
-      }
-      normalizedCourse = courseCode.trim().toUpperCase();
-    } else if (requestType === 'Graduation Plan') {
-      if (!graduationPlan || typeof graduationPlan !== 'object') {
-        return res.status(400).json({
-          success: false,
-          error: { code: 'GRADUATION_PLAN_REQUIRED', message: 'A graduationPlan object is required.' },
-        });
+    // FR 64 rule: "Students always receive a first makeup. A second makeup is available only when the student has one or two failed courses."
+    if (
+      trimmedReasonCategory === 'Incorrect Mandatory Designation (Second Makeup Eligibility)'
+    ) {
+      const unresolvedFailedCount = [...latestMap.entries()].filter(
+        ([code, rec]) => rec.status === 'failed' && !passedSet.has(code) && !rec.removalApproved
+      ).length;
+      if (unresolvedFailedCount < 1 || unresolvedFailedCount > 2) {
+        return fail(
+          res,
+          422,
+          'SECOND_MAKEUP_INELIGIBLE',
+          `Second makeup eligibility applies only when the student has 1 or 2 failed courses (this student currently has ${unresolvedFailedCount}).`,
+          'Only students with 1 or 2 failed courses receive a second makeup.'
+        );
       }
     }
 
-    // Check if there is already an active Pending request of the same type for this term
-    const duplicateQuery = {
-      student: studentId,
-      academicTerm: academicTermId,
-      requestType,
-      status: 'Pending',
-    };
-    if (normalizedCourse) duplicateQuery.courseCode = normalizedCourse;
-
-    const existingPending = await AdvisingRequest.findOne(duplicateQuery);
-    if (existingPending) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'DUPLICATE_PENDING_REQUEST',
-          message: `You already have a pending ${requestType} request for this term.`,
-        },
-      });
-    }
-
-    const { allowedHours } = calculateAllowance(student);
-
-    const newRequest = await AdvisingRequest.create({
-      student: studentId,
-      academicTerm: academicTermId,
-      requestType,
-      courseCode: normalizedCourse,
-      courseName: resolvedCourseName,
-      requestedHours: requestType === 'Extra Hours' ? Number(requestedHours) : null,
-      currentAllowedHours: allowedHours || 0,
-      graduationPlan: requestType === 'Graduation Plan' ? graduationPlan : undefined,
-      reason: reason.trim(),
+    const existingPending = await AdvisingRequest.findOne({
+      student: student._id,
+      requestType: 'Mandatory Course Removal',
+      courseCode: latestAttempt.courseCode,
       status: 'Pending',
     });
 
-    await syncStudentPendingStatus(studentId);
+    if (existingPending) {
+      return fail(
+        res,
+        409,
+        'DUPLICATE_PENDING_REQUEST',
+        `A pending mandatory-course removal request for ${latestAttempt.courseCode} already exists for this student.`,
+        'Wait for the Coordinator to decide on the existing request.'
+      );
+    }
+
+    const created = await runInTransaction(async (session) => {
+      const docs = await AdvisingRequest.create(
+        [
+          {
+            student: student._id,
+            requestedBy: req.user.id,
+            academicTerm: term?._id || null,
+            requestType: 'Mandatory Course Removal',
+            courseCode: latestAttempt.courseCode,
+            courseName: latestAttempt.courseName || '',
+            reasonCategory: trimmedReasonCategory,
+            reason: trimmedReason,
+            status: 'Pending',
+          },
+        ],
+        session ? { session } : {}
+      );
+      const doc = Array.isArray(docs) ? docs[0] : docs;
+      await syncStudentPendingStatus(student._id, session);
+      return doc;
+    });
+
+    const populated = await populateRequestQuery(AdvisingRequest.findById(created._id)).lean();
 
     return res.status(201).json({
       success: true,
-      data: newRequest,
+      message: 'Mandatory-course removal request submitted for Coordinator review.',
+      data: populated || created,
     });
   } catch (error) {
     next(error);
   }
 }
 
-export async function getMyAdvisingRequests(req, res, next) {
+// ---------------------------------------------------------------- FR 65–67: List, Search & Filter
+
+export async function getAdvisingRequestsStaff(req, res, next) {
   try {
-    const studentId = req.auth.id;
-    const { termId } = req.query;
+    const {
+      termId,
+      status,
+      studentId,
+      q,
+      advisorId,
+      submittedFrom,
+      submittedTo,
+    } = req.query || {};
 
-    const filter = { student: studentId };
-    if (termId && mongoose.isValidObjectId(termId)) filter.academicTerm = termId;
-
-    const requests = await AdvisingRequest.find(filter)
-      .populate('academicTerm', 'name termStart termEnd')
-      .populate('respondedBy', 'fullName email role')
-      .sort({ createdAt: -1 })
-      .lean();
-
-    return res.status(200).json({
-      success: true,
-      data: requests,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function withdrawMyAdvisingRequest(req, res, next) {
-  try {
-    const studentId = req.auth.id;
-    const { requestId } = req.params;
-
-    if (!mongoose.isValidObjectId(requestId)) {
-      return res.status(400).json({ success: false, error: { message: 'Invalid requestId.' } });
+    if (status && !REQUEST_STATUSES.includes(status)) {
+      return fail(
+        res,
+        400,
+        'INVALID_STATUS',
+        `Choose a valid status (${REQUEST_STATUSES.join(', ')}).`,
+        'Reset the status filter and try again.'
+      );
     }
 
-    const request = await AdvisingRequest.findOne({
-      _id: requestId,
-      student: studentId,
-    });
-
-    if (!request) {
-      return res.status(404).json({ success: false, error: { message: 'Request not found.' } });
+    if (advisorId && !isObjectId(advisorId)) {
+      return fail(
+        res,
+        400,
+        'INVALID_ADVISOR_ID',
+        'Choose a valid Advisor from the filter list.',
+        'Select an Advisor or clear the Advisor filter.'
+      );
     }
 
-    if (request.status !== 'Pending') {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'CANNOT_WITHDRAW',
-          message: `Only Pending requests can be withdrawn. This request is already ${request.status}.`,
+    const fromParsed = parseDate(submittedFrom, 'start', false);
+    if (fromParsed.error) {
+      return fail(res, 400, 'INVALID_DATE', fromParsed.error, 'Use YYYY-MM-DD format.');
+    }
+    const toParsed = parseDate(submittedTo, 'end', true);
+    if (toParsed.error) {
+      return fail(res, 400, 'INVALID_DATE', toParsed.error, 'Use YYYY-MM-DD format.');
+    }
+    if (fromParsed.date && toParsed.date && fromParsed.date >= toParsed.date) {
+      return fail(
+        res,
+        400,
+        'INVALID_DATE_RANGE',
+        'The submission date range is invalid.',
+        'Choose an end date on or after the start date.'
+      );
+    }
+
+    const andConditions = [{ requestType: 'Mandatory Course Removal' }];
+
+    if (termId && isObjectId(termId)) {
+      andConditions.push({ academicTerm: termId });
+    }
+    if (status) {
+      andConditions.push({ status });
+    }
+    if (studentId) {
+      if (!isObjectId(studentId)) {
+        return fail(res, 400, 'INVALID_STUDENT_ID', 'Invalid studentId filter.');
+      }
+      andConditions.push({ student: studentId });
+    }
+    if (fromParsed.date || toParsed.date) {
+      andConditions.push({
+        createdAt: {
+          ...(fromParsed.date ? { $gte: fromParsed.date } : {}),
+          ...(toParsed.date ? { $lt: toParsed.date } : {}),
         },
       });
     }
 
-    request.status = 'Withdrawn';
-    request.withdrawnAt = new Date();
-    await request.save();
-
-    await syncStudentPendingStatus(studentId);
-
-    return res.status(200).json({
-      success: true,
-      message: 'Request withdrawn successfully.',
-      data: request,
-    });
-  } catch (error) {
-    next(error);
-  }
-}
-
-// ---------------------------------------------------------------- Staff Endpoints
-
-export async function getAdvisingRequestsStaff(req, res, next) {
-  try {
-    const { termId, requestType, status, studentId, q, advisorId } = req.query;
-    const query = {};
-
-    if (termId && mongoose.isValidObjectId(termId)) query.academicTerm = termId;
-    if (requestType) query.requestType = requestType;
-    if (status) query.status = status;
-
-    let targetStudentIds = null;
-    if (studentId || q) {
-      const searchStr = (studentId || q).trim();
-      const students = await Student.find({
+    // Role-based access: Coordinator views all requests (FR 65-67); Advisor views only own/assigned requests read-only.
+    if (req.user?.role === ROLES.ADVISOR) {
+      const assignedStudents = await Student.find({ advisor: req.user.id }).select('_id').lean();
+      const assignedIds = assignedStudents.map((s) => s._id);
+      andConditions.push({
         $or: [
-          { studentId: new RegExp(searchStr, 'i') },
-          { fullName: new RegExp(searchStr, 'i') },
-          { email: new RegExp(searchStr, 'i') },
+          { requestedBy: req.user.id },
+          ...(assignedIds.length ? [{ student: { $in: assignedIds } }] : []),
         ],
-      }).select('_id');
-      targetStudentIds = students.map((s) => s._id);
-      query.student = { $in: targetStudentIds };
+      });
+    } else if (advisorId) {
+      const advisorStudents = await Student.find({ advisor: advisorId }).select('_id').lean();
+      const advStudentIds = advisorStudents.map((s) => s._id);
+      andConditions.push({
+        $or: [
+          { requestedBy: advisorId },
+          ...(advStudentIds.length
+            ? [{ requestedBy: null, student: { $in: advStudentIds } }]
+            : []),
+        ],
+      });
     }
 
-    // Role-based filtering: Advisors strictly see their assigned students (FR 43/64). Coordinators and Admins see all.
-    if (req.user.role === 'ADVISOR') {
-      const assignedStudents = await Student.find({ advisor: req.user.id }).select('_id');
-      const assignedIds = assignedStudents.map((s) => String(s._id));
-      if (query.student && query.student.$in) {
-        query.student.$in = query.student.$in.filter((id) => assignedIds.includes(String(id)));
-      } else {
-        query.student = { $in: assignedIds };
+    // FR 66: Search by student ID, course code, or Advisor name/GUC email.
+    const searchStr = typeof q === 'string' ? q.trim().slice(0, MAX_SEARCH_LENGTH) : '';
+    if (searchStr) {
+      const textPattern = new RegExp(escapeRegex(searchStr), 'i');
+      const coursePattern = buildCourseCodeRegex(searchStr, { exact: false });
+
+      const [matchedStudents, matchedAdvisors] = await Promise.all([
+        Student.find({
+          $or: [
+            { studentId: textPattern },
+            { fullName: textPattern },
+            { email: textPattern },
+          ],
+        })
+          .select('_id')
+          .lean(),
+        User.find({
+          role: ROLES.ADVISOR,
+          $or: [{ fullName: textPattern }, { email: textPattern }],
+        })
+          .select('_id')
+          .lean(),
+      ]);
+
+      const searchOr = [{ courseCode: coursePattern }];
+      if (matchedStudents.length) {
+        searchOr.push({ student: { $in: matchedStudents.map((s) => s._id) } });
       }
-    } else if (advisorId && mongoose.isValidObjectId(advisorId)) {
-      const advisorStudents = await Student.find({ advisor: advisorId }).select('_id');
-      const advIds = advisorStudents.map((s) => String(s._id));
-      if (query.student && query.student.$in) {
-        query.student.$in = query.student.$in.filter((id) => advIds.includes(String(id)));
-      } else {
-        query.student = { $in: advIds };
+      if (matchedAdvisors.length) {
+        const advisorIds = matchedAdvisors.map((a) => a._id);
+        searchOr.push({ requestedBy: { $in: advisorIds } });
+        // Legacy records without requestedBy fallback to student's assigned advisor
+        const legacyAdvStudents = await Student.find({ advisor: { $in: advisorIds } })
+          .select('_id')
+          .lean();
+        if (legacyAdvStudents.length) {
+          searchOr.push({
+            requestedBy: null,
+            student: { $in: legacyAdvStudents.map((s) => s._id) },
+          });
+        }
       }
+      andConditions.push({ $or: searchOr });
     }
 
-    const requests = await AdvisingRequest.find(query)
-      .populate('student', 'studentId fullName email major semester gpa standing advisor')
-      .populate('academicTerm', 'name termStart termEnd')
-      .populate('respondedBy', 'fullName email role')
+    const query = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
+    const requests = await populateRequestQuery(AdvisingRequest.find(query))
       .sort({ createdAt: -1 })
       .lean();
 
@@ -337,152 +622,193 @@ export async function getAdvisingRequestsStaff(req, res, next) {
   }
 }
 
+// ---------------------------------------------------------------- FR 68: View Request Details
+
 export async function getAdvisingRequestByIdStaff(req, res, next) {
   try {
     const { requestId } = req.params;
-    if (!mongoose.isValidObjectId(requestId)) {
-      return res.status(400).json({ success: false, error: { message: 'Invalid requestId.' } });
+    if (!isObjectId(requestId)) {
+      return fail(res, 400, 'INVALID_REQUEST_ID', 'Invalid requestId.');
     }
 
-    const request = await AdvisingRequest.findById(requestId)
-      .populate('student', 'studentId fullName email major semester gpa standing advisor')
-      .populate('academicTerm', 'name termStart termEnd')
-      .populate('respondedBy', 'fullName email role')
-      .lean();
-
-    if (!request) {
-      return res.status(404).json({ success: false, error: { message: 'Request not found.' } });
+    const request = await populateRequestQuery(AdvisingRequest.findById(requestId)).lean();
+    if (!request || request.requestType !== 'Mandatory Course Removal') {
+      return fail(res, 404, 'REQUEST_NOT_FOUND', 'Mandatory-course removal request not found.');
     }
 
-    // If signed in as ADVISOR, verify the student belongs to this advisor
-    if (req.user.role === 'ADVISOR') {
-      const studentAdvisorId = request.student?.advisor?._id || request.student?.advisor;
-      if (String(studentAdvisorId) !== String(req.user.id)) {
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'You can only view requests from students assigned to you.',
-          },
-        });
+    if (req.user?.role === ROLES.ADVISOR) {
+      const ownerId =
+        request.requestedBy?._id ||
+        request.requestedBy ||
+        request.student?.advisor?._id ||
+        request.student?.advisor;
+      if (String(ownerId) !== String(req.user.id)) {
+        return fail(
+          res,
+          403,
+          'FORBIDDEN',
+          'You can only view mandatory-course removal requests for your assigned students.',
+          'Open a request submitted for your students.'
+        );
       }
     }
 
-    return res.status(200).json({ success: true, data: request });
+    // Attach helpful context for Coordinator review (whether course sits inside an unprocessed draft)
+    let unprocessedDrafts = [];
+    if (request.student?._id && request.courseCode) {
+      try {
+        const drafts = await StudentSchedule.find({
+          student: request.student._id,
+          status: { $in: ['Draft', 'Ready for Student Review'] },
+        })
+          .populate('academicTerm', 'name')
+          .select('academicTerm status courses.courseCode')
+          .lean();
+        const target = normalizeCode(request.courseCode);
+        unprocessedDrafts = (drafts || [])
+          .filter((d) => (d.courses || []).some((c) => normalizeCode(c.courseCode) === target))
+          .map((d) => ({
+            scheduleId: String(d._id),
+            termName: d.academicTerm?.name || 'Draft term',
+            status: d.status,
+          }));
+      } catch {
+        unprocessedDrafts = [];
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { ...request, unprocessedDrafts },
+    });
   } catch (error) {
     next(error);
   }
 }
 
-export async function decideAdvisingRequestStaff(req, res, next) {
-  const session = await mongoose.startSession().catch(() => null);
-  if (session) session.startTransaction();
+// ---------------------------------------------------------------- FR 69: Coordinator Approves / Rejects
 
+export async function decideAdvisingRequestStaff(req, res, next) {
   try {
+    if (req.user?.role !== ROLES.COORDINATOR) {
+      return fail(
+        res,
+        403,
+        'FORBIDDEN',
+        'Only a Coordinator can approve or reject mandatory-course removal requests.',
+        'Sign in with a Coordinator account to decide this request.'
+      );
+    }
+
     const { requestId } = req.params;
-    const { decision, responseNote, approvedHours } = req.body;
+    const { decision, responseNote } = req.body || {};
+
+    if (!isObjectId(requestId)) {
+      return fail(res, 400, 'INVALID_REQUEST_ID', 'Invalid requestId.');
+    }
 
     if (!['Approved', 'Rejected'].includes(decision)) {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: { code: 'INVALID_DECISION', message: 'Decision must be either Approved or Rejected.' },
-      });
+      return fail(
+        res,
+        400,
+        'INVALID_DECISION',
+        'Decision must be either Approved or Rejected.',
+        'Choose Approved or Rejected.'
+      );
     }
 
-    if (decision === 'Rejected' && (!responseNote || !responseNote.trim())) {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: { code: 'NOTE_REQUIRED', message: 'A response note explaining the rejection is required.' },
-      });
+    const trimmedNote = typeof responseNote === 'string' ? responseNote.trim() : '';
+    if (!trimmedNote) {
+      return fail(
+        res,
+        400,
+        'NOTE_REQUIRED',
+        'A response note explaining the decision is required.',
+        'Provide a response note before confirming your decision.'
+      );
+    }
+    if (trimmedNote.length > MAX_REASON_LENGTH) {
+      return fail(
+        res,
+        400,
+        'NOTE_TOO_LONG',
+        `Response note cannot exceed ${MAX_REASON_LENGTH} characters.`
+      );
     }
 
-    const request = await AdvisingRequest.findById(requestId).session(session || undefined);
-    if (!request) {
-      if (session) await session.abortTransaction();
-      return res.status(404).json({ success: false, error: { message: 'Request not found.' } });
-    }
+    let removedFromDraftCount = 0;
 
-    if (request.status !== 'Pending') {
-      if (session) await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'ALREADY_DECIDED',
-          message: `This request has already been ${request.status}.`,
-        },
-      });
-    }
-
-    // Role check: Advisor can only decide on their assigned students
-    if (req.user.role === 'ADVISOR') {
-      const student = await Student.findById(request.student).session(session || undefined);
-      if (!student || String(student.advisor) !== String(req.user.id)) {
-        if (session) await session.abortTransaction();
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'FORBIDDEN',
-            message: 'You can only decide on requests from your assigned students.',
-          },
-        });
+    const result = await runInTransaction(async (session) => {
+      let findReqQuery = AdvisingRequest.findById(requestId);
+      if (session && typeof findReqQuery.session === 'function') {
+        findReqQuery = findReqQuery.session(session);
       }
-    }
+      const request = await findReqQuery;
 
-    request.status = decision;
-    request.responseNote = responseNote ? responseNote.trim() : '';
-    request.respondedBy = req.user.id;
-    request.respondedAt = new Date();
+      if (!request) {
+        return { errorStatus: 404, errorCode: 'REQUEST_NOT_FOUND', errorMessage: 'Request not found.' };
+      }
 
-    if (decision === 'Approved') {
-      // 1. Mandatory Course Removal
-      if (request.requestType === 'Mandatory Course Removal' && request.courseCode) {
+      if (request.requestType !== 'Mandatory Course Removal') {
+        return {
+          errorStatus: 400,
+          errorCode: 'INVALID_REQUEST_TYPE',
+          errorMessage: 'Only mandatory-course removal requests can be decided here.',
+        };
+      }
+
+      if (request.status !== 'Pending') {
+        return {
+          errorStatus: 409,
+          errorCode: 'ALREADY_DECIDED',
+          errorMessage: `This request has already been ${request.status}.`,
+        };
+      }
+
+      request.status = decision;
+      request.responseNote = trimmedNote;
+      request.respondedBy = req.user.id;
+      request.respondedAt = new Date();
+
+      if (decision === 'Approved' && request.courseCode) {
         await CourseRecord.updateMany(
           {
             student: request.student,
-            courseCode: request.courseCode,
+            courseCode: buildCourseCodeRegex(request.courseCode, { exact: true }),
             status: { $in: ['failed', 'unattended'] },
           },
           { $set: { removalApproved: true } },
           session ? { session } : {}
         );
+
+        removedFromDraftCount = await removeCourseFromUnprocessedDrafts({
+          studentId: request.student,
+          courseCode: request.courseCode,
+          session,
+        });
       }
 
-      // 2. Extra Hours
-      if (request.requestType === 'Extra Hours') {
-        const finalHours = Number(approvedHours) || request.requestedHours || 0;
-        request.approvedHours = finalHours;
+      await request.save(session ? { session } : {});
+      await syncStudentPendingStatus(request.student, session);
 
-        // Recalculate remaining hours on student schedules for this term
-        const schedules = await StudentSchedule.find({
-          student: request.student,
-          academicTerm: request.academicTerm,
-        }).session(session || undefined);
+      return { request };
+    });
 
-        for (const sched of schedules) {
-          sched.extraAllowedHours = (sched.extraAllowedHours || 0) + finalHours;
-          sched.totalAllowedHours = (sched.totalAllowedHours || 0) + finalHours;
-          sched.remainingHours = (sched.remainingHours || 0) + finalHours;
-          await sched.save(session ? { session } : {});
-        }
-      }
+    if (result?.errorStatus) {
+      return fail(res, result.errorStatus, result.errorCode, result.errorMessage);
     }
 
-    await request.save(session ? { session } : {});
-    await syncStudentPendingStatus(request.student, session);
-
-    if (session) await session.commitTransaction();
+    const populated = await populateRequestQuery(
+      AdvisingRequest.findById(result.request._id)
+    ).lean();
 
     return res.status(200).json({
       success: true,
       message: `Request successfully ${decision.toLowerCase()}.`,
-      data: request,
+      data: populated || result.request,
+      removedFromDraftCount,
     });
   } catch (error) {
-    if (session) await session.abortTransaction();
     next(error);
-  } finally {
-    if (session) session.endSession();
   }
 }

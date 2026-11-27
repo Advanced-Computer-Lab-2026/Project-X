@@ -30,7 +30,6 @@ function CourseCombobox({
       setQuery('');
     }
   }, [courseCode, courseName]);
-
   useEffect(() => {
     function handleClickOutside(event) {
       if (containerRef.current && !containerRef.current.contains(event.target)) {
@@ -132,7 +131,7 @@ function CourseCombobox({
   );
 }
 
-function AdvisingSummaryCard({ studentId, termId, onStatus }) {
+function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -262,14 +261,14 @@ function AdvisingSummaryCard({ studentId, termId, onStatus }) {
   };
 
   return (
-    <div className="advisor-panel" style={{ marginTop: 19 }}>
-      <div className="advisor-panel-head">
+    <div className={`advisor-panel advising-summary-card${compactHeader ? ' compact-header' : ''}`} style={{ marginTop: compactHeader ? 0 : 19 }}>
+      {!compactHeader && <div className="advisor-panel-head">
         <div>
           <h3>Advising summary</h3>
-          <p>Reasons for advising, allowed credit hours, schedule progress and bachelor project eligibility.</p>
+          <p>Reasons, credit hours, schedule status and project eligibility.</p>
         </div>
         {data && <span className="member-count">{data.academicTerm?.name || 'TERM'}</span>}
-      </div>
+      </div>}
       {!termId ? (
         <StatePanel icon={<CalendarClock size={22} />} title="Choose an academic term to see the allowance" text="Pick a term in the Draft schedule tab." />
       ) : error ? (
@@ -337,8 +336,8 @@ function AdvisingSummaryCard({ studentId, termId, onStatus }) {
                 <div key={req._id} className="workflow-card" style={{ padding: 12 }}>
                   <div className="workflow-card-head" style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <span className={`workflow-label ${req.coordinatorDecision === 'Approved' ? 'green' : req.coordinatorDecision === 'Rejected' ? 'red' : 'gold'}`}>
-                        <i />{req.coordinatorDecision}
+                      <span className={`workflow-label ${req.withdrawnAt ? 'gray' : req.coordinatorDecision === 'Approved' ? 'green' : req.coordinatorDecision === 'Rejected' ? 'red' : 'gold'}`}>
+                        <i />{req.withdrawnAt ? 'Withdrawn' : req.coordinatorDecision}
                       </span>
                       {req.coordinatorDecision === 'Approved' && (
                         <span className="extra-hours-badge" style={{ fontSize: 9 }}>
