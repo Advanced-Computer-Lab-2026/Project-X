@@ -40,10 +40,24 @@ function AuthenticatedWorkspace() {
   return <RegistryApp key={user.id + ':' + user.role} user={user} />;
 }
 
+function allowedSectionsForRole(role) {
+  if (role === 'COORDINATOR') return ['Overview', 'Academic', 'Students', 'Advising', 'Advisors', 'Staff', 'Scheduling'];
+  if (role === 'ADMINISTRATOR') return ['Overview', 'Academic', 'Students', 'Advising', 'Offerings', 'Staff', 'Scheduling'];
+  if (role === 'ADVISOR') return ['Overview', 'Students', 'Advising', 'Scheduling'];
+  if (role === 'NORMAL_STUDENT') return ['Overview', 'history', 'transcript', 'Scheduling', 'wallet'];
+  if (role === 'ADVISING_STUDENT') return ['Overview', 'history', 'transcript', 'Scheduling', 'preferences', 'my-exit-exams', 'wallet', 'My advisor'];
+  return ['Overview'];
+}
+
 function RegistryApp({ user }) {
+  const sectionStorageKey = `projectx-section:${user.id}:${user.role}`;
+  const advisingTabStorageKey = `projectx-advising-tab:${user.id}:${user.role}`;
   const [academicTerms, setAcademicTerms] = useState([]), [targetTermId, setTargetTermId] = useState(''), [summaryTermChoice, setSummaryTermChoice] = useState(''), [drawerLive, setDrawerLive] = useState(null), [termsLoading, setTermsLoading] = useState(false), [termsError, setTermsError] = useState('');
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [section, setSection] = useState('Overview'), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
+  const [section, setSection] = useState(() => {
+    const saved = localStorage.getItem(sectionStorageKey);
+    return allowedSectionsForRole(user.role).includes(saved) ? saved : 'Overview';
+  }), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
   const [offeringRequestContext, setOfferingRequestContext] = useState(null);
   const [advisors, setAdvisors] = useState([]), [myAdvisor, setMyAdvisor] = useState(null), [query, setQuery] = useState('');
   const [advisorError, setAdvisorError] = useState(''), [filtersExpanded, setFiltersExpanded] = useState(false), [extraFiltersExpanded, setExtraFiltersExpanded] = useState(false);
@@ -56,7 +70,12 @@ function RegistryApp({ user }) {
   const [scrolled, setScrolled] = useState(0), [pulseOpen, setPulseOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [studentMenuOpen, setStudentMenuOpen] = useState(false);
-  const [advisingTab, setAdvisingTab] = useState('students');
+  const [advisingTab, setAdvisingTab] = useState(() => {
+    const saved = localStorage.getItem(advisingTabStorageKey);
+    return saved || 'students';
+  });
+  useEffect(() => { localStorage.setItem(sectionStorageKey, section); }, [sectionStorageKey, section]);
+  useEffect(() => { localStorage.setItem(advisingTabStorageKey, advisingTab); }, [advisingTabStorageKey, advisingTab]);
   const [recordFromDashboard, setRecordFromDashboard] = useState(false);
   const [wideNavigation, setWideNavigation] = useState(() => window.matchMedia('(min-width:1100px)').matches);
   useEffect(() => {
