@@ -1,0 +1,5 @@
+.course-combobox-menu button.course-combobox-item { width:100%;border:0;border-bottom:1px solid var(--line);background:var(--surface);text-align:left;gap:12px; }
+.course-combobox-menu button.course-combobox-item:hover:not(:disabled) { background:var(--soft); }
+.course-combobox-menu button.course-combobox-item:disabled { cursor:not-allowed;opacity:.65; }
+.extra-hours-course-reason { display:block;margin-top:4px;color:var(--muted);font-size:12px;line-height:1.4; }
+.extra-hours-course-price { flex-shrink:0;color:var(--teal);font-size:12px;font-weight:600; }

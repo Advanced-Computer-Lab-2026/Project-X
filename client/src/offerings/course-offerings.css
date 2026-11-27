@@ -1,10 +1,13 @@
+.app .offerings-page > .portal-content { padding-top:16px; }
+.app .offerings-page > .portal-content > .directory-section,
+.app .offerings-page .course-offerings-page { padding-top:0; }
 .course-offerings-page { width:100%;margin:0 auto; }
-.course-offerings-page .section-heading { align-items:flex-start;gap:22px;margin-bottom:20px; }
+.course-offerings-page .section-heading { align-items:flex-start;gap:22px;margin-bottom:12px; }
 .course-offerings-page .section-heading h2 { margin:5px 0 8px;font-size:clamp(26px,2.4vw,34px);line-height:1.15; }
 .course-offerings-page .section-heading p { max-width:720px;font-size:14px;line-height:1.55; }
 .course-offerings-page .heading-actions { flex-wrap:wrap;gap:9px; }
 .course-offerings-page .directory-panel { overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px rgba(21,45,40,.035); }
-.course-offerings-page .directory-toolbar { min-height:68px;padding:14px 18px; }
+.course-offerings-page .directory-toolbar { min-height:60px;padding:9px 18px; }
 .course-offerings-page .search-input { width:min(100%,620px);min-height:44px;border-radius:8px; }
 .course-offerings-page .search-input input { min-height:42px;font-size:14px; }
 .course-offerings-page .filterbar { min-height:56px;padding:10px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--paper); }
