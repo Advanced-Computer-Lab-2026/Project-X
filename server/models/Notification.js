@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   message: { type: String, required: true, trim: true, maxlength: 2000 },
   relatedEntityId: { type: mongoose.Schema.Types.ObjectId, default: null },
   readAt: { type: Date, default: null },
+  starred: { type: Boolean, default: false },
 }, { timestamps: true });
 schema.index({ recipientId: 1, recipientModel: 1, createdAt: -1, _id: -1 });
 
