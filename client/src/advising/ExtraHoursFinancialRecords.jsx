@@ -24,6 +24,7 @@ import {
 } from './api.js';
 import { ExtraHoursHistory, fullDateTime, money } from './ExtraHoursHistory.jsx';
 import './extraHoursRequests.css';
+import './financial-records.css';
 
 const STATUS_META = {
   SUCCEEDED: { label: 'Paid', tone: 'green' },
@@ -242,13 +243,13 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
         {/* Search & Filter Toolbar (Reqs 99 & 100) */}
         <div className="eh-fin-toolbar">
           <label>
-            SEARCH STUDENT ID, REQUEST ID, OR REFERENCE
+            SEARCH STUDENT ID, #REQUEST ID, OR REFERENCE
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="e.g. 60-55555, WAL-..., GW-..., DEF-..."
+                placeholder="e.g. 60-55555, #A1B2C3, WAL-..."
                 aria-label="Search extra-hours financial records"
                 style={{ paddingLeft: 28, paddingRight: searchInput ? 26 : 9 }}
               />
@@ -347,11 +348,11 @@ export function ExtraHoursFinancialRecords({ onOpenStudent }) {
           </div>
         ) : (
           <div className="student-table-wrap">
-            <DataTable className="student-table" pageSize={10}>
+            <DataTable className="student-table financial-records-table" aria-label="Extra credit hours financial records" pageSize={10}>
               <thead>
                 <tr>
                   <th>STUDENT</th>
-                  <th>REQUEST</th>
+                  <th>REQUEST ID</th>
                   <th>SETTLEMENT OPTION</th>
                   <th>REFERENCE</th>
                   <th>AMOUNT</th>
