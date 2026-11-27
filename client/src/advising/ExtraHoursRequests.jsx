@@ -304,13 +304,13 @@ export function ExtraHoursRequests({ onOpenStudent }) {
 
       {/* Details & Decision Modal (Req 84 & Req 87) */}
       {selectedRequest && (
-        <WorkspacePage title="Details" onBack={() => setSelectedRequest(null)}>
+        <WorkspacePage title="Extra-hours request details" pageClassName="extra-hours-request-details-page" onBack={() => setSelectedRequest(null)}>
           <div className="extra-hours-modal" onClick={(e) => e.stopPropagation()}>
             <div className="extra-hours-modal-head">
               <div>
                 <div className="eyebrow">EXTRA CREDIT HOURS REQUEST DETAILS</div>
                 <h3>{selectedRequest.student?.fullName}</h3>
-                <p style={{ margin: '3px 0 0', color: 'var(--muted)', fontSize: 11 }}>
+                <p className="extra-hours-detail-meta">
                   ID: {selectedRequest.student?.studentId} · Major: {selectedRequest.student?.major} · Semester {selectedRequest.student?.semester} · Advisor: {selectedRequest.advisor?.fullName}
                 </p>
               </div>
@@ -327,21 +327,22 @@ export function ExtraHoursRequests({ onOpenStudent }) {
             <div className="extra-hours-modal-body">
               {/* Eligibility Verification Card */}
               <div className="extra-hours-eligibility-box">
-                <b><ShieldCheck size={14} color="var(--teal)" /> Eligibility Checks Verified</b>
-                <span>
-                  Standard Allowance: <b>{selectedRequest.standardAllowance}h</b> · Requested Extra: <b>+{selectedRequest.requestedHours}h</b> · Total:{' '}
-                  <b>{selectedRequest.totalHours}h / 34h max</b>
-                </span>
-                <span style={{ color: 'var(--muted)', fontSize: 9 }}>
+                <b className="extra-hours-eligibility-title"><ShieldCheck size={17} /> Eligibility checks verified</b>
+                <div className="extra-hours-eligibility-metrics">
+                  <div><span>Standard allowance</span><strong>{selectedRequest.standardAllowance}h</strong></div>
+                  <div><span>Extra hours requested</span><strong>+{selectedRequest.requestedHours}h</strong></div>
+                  <div><span>Total hours · 34h maximum</span><strong>{selectedRequest.totalHours}h</strong></div>
+                </div>
+                <span className="extra-hours-eligibility-note">
                   {selectedRequest.eligibilityChecks?.remarks || 'Student is in good standing and meets credit progression requirements.'}
                 </span>
               </div>
 
               {/* Itemized Courses & Costs Table (Req 84 & 88) */}
-              <div>
-                <div className="drawer-section-title" style={{ marginBottom: 8 }}>
-                  ITEMIZED COURSES & PRICING BREAKDOWN
-                </div>
+              <section className="extra-hours-detail-section">
+                <h4 className="extra-hours-detail-section-title">
+                  Courses and cost breakdown
+                </h4>
                 <DataTable className="extra-hours-table">
                   <thead>
                     <tr>
@@ -357,7 +358,7 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                       <tr key={idx}>
                         <td>
                           <b>{c.courseCode}</b>
-                          {c.courseName && <div style={{ color: 'var(--muted)', fontSize: 9 }}>{c.courseName}</div>}
+                          {c.courseName && <div className="extra-hours-course-name">{c.courseName}</div>}
                         </td>
                         <td>
                           <span className={`extra-hours-badge ${c.isRepeated ? 'badge-repeated' : 'badge-new'}`}>
@@ -370,40 +371,38 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                       </tr>
                     ))}
                     <tr className="total-row">
-                      <td colSpan={2}>Total Requested Extra Hours:</td>
+                      <td colSpan={2}>Total extra hours</td>
                       <td><b>{selectedRequest.requestedHours} h</b></td>
-                      <td>Total Itemized Cost:</td>
-                      <td className="extra-hours-cost" style={{ fontSize: 13 }}>
+                      <td>Total cost</td>
+                      <td className="extra-hours-cost">
                         EGP {selectedRequest.totalCost?.toLocaleString()}
                       </td>
                     </tr>
                   </tbody>
                 </DataTable>
-              </div>
+              </section>
 
               {selectedRequest.reason && (
-                <div>
-                  <div className="drawer-section-title" style={{ marginBottom: 6 }}>
-                    ADVISOR RATIONALE NOTE
-                  </div>
-                  <p style={{ margin: 0, fontSize: 11, color: 'var(--ink)', background: 'var(--paper)', padding: 10, borderRadius: 4 }}>
+                <section className="extra-hours-detail-section extra-hours-rationale-section">
+                  <h4 className="extra-hours-detail-section-title">Advisor rationale</h4>
+                  <p className="extra-hours-rationale-note">
                     {selectedRequest.reason}
                   </p>
-                </div>
+                </section>
               )}
 
               {/* Coordinator Decision Box (Req 87) */}
               {isCoordinator && !selectedRequest.withdrawnAt && selectedRequest.coordinatorDecision === 'Pending' ? (
                 <div className="extra-hours-decision-box">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Info size={14} color="#c39a58" />
-                    <b style={{ color: 'var(--ink)', fontSize: 11 }}>Coordinator Decision Review</b>
+                  <div className="extra-hours-decision-title">
+                    <Info size={17} />
+                    <b>Coordinator decision</b>
                   </div>
-                  <p style={{ margin: 0, color: 'var(--muted)', fontSize: 10, lineHeight: 1.5 }}>
+                  <p className="extra-hours-decision-copy">
                     Approving confirms the eligibility rules and itemized cost, and makes the request available for the student to settle. Approval alone does not activate the extra hours or add the courses to the usable schedule.
                   </p>
 
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 10, fontWeight: 600, color: 'var(--ink)' }}>
+                  <label className="extra-hours-response-field">
                     Response note {selectedRequest.coordinatorDecision === 'Pending' && <span style={{ fontWeight: 400, color: 'var(--muted)' }}>(Required for rejection)</span>}
                     <textarea
                       placeholder="Enter optional feedback for approval, or required rationale if rejecting..."
@@ -433,14 +432,14 @@ export function ExtraHoursRequests({ onOpenStudent }) {
                   </div>
                 </div>
               ) : (
-                <div className="extra-hours-eligibility-box" style={{ background: 'var(--paper)' }}>
-                  <b>Request status: <span className={`extra-hours-badge badge-${selectedRequest.withdrawnAt ? 'withdrawn' : selectedRequest.coordinatorDecision.toLowerCase()}`}>{selectedRequest.withdrawnAt ? 'Withdrawn' : selectedRequest.coordinatorDecision}</span></b>
+                <div className="extra-hours-eligibility-box extra-hours-status-box">
+                  <b className="extra-hours-status-title">Request status <span className={`extra-hours-badge badge-${selectedRequest.withdrawnAt ? 'withdrawn' : selectedRequest.coordinatorDecision.toLowerCase()}`}>{selectedRequest.withdrawnAt ? 'Withdrawn' : selectedRequest.coordinatorDecision}</span></b>
                   {selectedRequest.withdrawnAt && <span>Withdrawn by the submitting Advisor on {fullDateTime(selectedRequest.withdrawnAt)}. This request is closed and cannot receive a Coordinator decision.</span>}
                   {selectedRequest.responseNote && (
                     <span style={{ marginTop: 4 }}>Note: {selectedRequest.responseNote}</span>
                   )}
                   {selectedRequest.decidedAt && (
-                    <span style={{ fontSize: 9, color: 'var(--muted)' }}>
+                    <span className="extra-hours-status-meta">
                       Decided on {dateLabel(selectedRequest.decidedAt)} at {timeLabel(selectedRequest.decidedAt)} by Coordinator {selectedRequest.coordinator?.fullName || ''}
                     </span>
                   )}

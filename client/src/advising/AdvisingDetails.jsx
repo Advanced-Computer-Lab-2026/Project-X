@@ -291,7 +291,7 @@ function Overview({ student, termId }) {
     <>
       <div className="directory-panel">
         <div className="drawer-body">
-          <div className="drawer-section-title">STUDENT PROFILE <span>01</span></div>
+          <div className="drawer-section-title">Student profile <span>01</span></div>
           <div className="detail-grid">
             <div><small>STUDENT ID</small><b>{student.studentId}</b></div>
             <div><small>GUC EMAIL</small><b>{student.email}</b></div>
@@ -301,7 +301,7 @@ function Overview({ student, termId }) {
             <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
           </div>
 
-          <div className="drawer-section-title spaced">ADVISING <span>02</span></div>
+          <div className="drawer-section-title spaced">Advising <span>02</span></div>
           <div className="detail-grid">
             <div><small>ADVISING REASON</small><b>{student.advisingReason || '—'}</b></div>
             <div><small>PENDING REQUEST</small><b>{student.pendingRequestType === 'None' ? 'No pending request' : student.pendingRequestType}</b></div>
@@ -317,7 +317,7 @@ function Overview({ student, termId }) {
             </div>
           </div>
 
-          <div className="drawer-section-title spaced">SCHEDULING WORKFLOW <span>03</span></div>
+          <div className="drawer-section-title spaced">Schedule workflow <span>03</span></div>
           <div className="workflow-card">
             <div className="workflow-card-head">
               {checking
