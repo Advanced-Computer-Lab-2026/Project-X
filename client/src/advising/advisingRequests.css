@@ -506,3 +506,113 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.staff-advising-requests .slot-request-card {
+  border-radius: 12px;
+}
+
+.workspace-page.removal-request-details-page .slot-request-modal-container {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgba(21, 45, 40, .05);
+  overflow: hidden;
+}
+
+.workspace-page.removal-request-details-page .slot-request-modal-header {
+  padding: 24px 28px;
+  border: 0;
+  border-top: 3px solid var(--teal);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+}
+
+.removal-request-details-page .slot-request-modal-header h1 {
+  margin: 6px 0 8px;
+  font: 600 26px/1.3 'DM Sans', sans-serif;
+  color: var(--ink);
+}
+
+.removal-request-details-page .slot-request-modal-course-name {
+  font-size: 14px;
+}
+
+.workspace-page.removal-request-details-page .slot-request-modal-body {
+  padding: 0 28px 24px;
+  gap: 0;
+}
+
+.removal-request-details-page .slot-request-modal-section {
+  padding: 22px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.removal-request-details-page .slot-request-modal-section:last-child {
+  border-bottom: 0;
+}
+
+.removal-request-details-page .slot-request-modal-section-title {
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.workspace-page.removal-request-details-page .slot-request-modal-section h2 {
+  margin: 0;
+  font: 600 18px/1.35 'DM Sans', sans-serif;
+}
+
+.removal-request-details-page :is(.slot-request-grid-2, .slot-request-grid-3) {
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.removal-request-details-page :is(.slot-request-grid-2, .slot-request-grid-3) dt {
+  margin-bottom: 5px;
+  font: 500 12px/1.4 'DM Sans', sans-serif;
+  text-transform: none;
+}
+
+.removal-request-details-page :is(.slot-request-grid-2, .slot-request-grid-3) dd {
+  font-size: 14px;
+}
+
+.removal-request-details-page .slot-request-note-box {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.removal-request-details-page .slot-request-note-box p {
+  font-size: 14px;
+}
+
+.removal-request-details-page .slot-request-notice {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.removal-request-details-page .slot-request-notice b {
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .workspace-page.removal-request-details-page .slot-request-modal-header {
+    flex-wrap: wrap;
+    padding: 20px;
+  }
+  .workspace-page.removal-request-details-page .slot-request-modal-body {
+    padding: 0 20px 20px;
+  }
+  .removal-request-details-page :is(.slot-request-grid-2, .slot-request-grid-3) {
+    grid-template-columns: 1fr;
+  }
+}

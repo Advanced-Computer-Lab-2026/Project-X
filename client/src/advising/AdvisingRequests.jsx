@@ -776,16 +776,6 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
 
                 <div className="slot-request-card-bottom" style={{ marginTop: 10 }}>
                   <span>Submitted {dateLabel(item.createdAt)}</span>
-                  <button
-                    type="button"
-                    className="slot-request-view-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleOpenDetails(item);
-                    }}
-                  >
-                    View details <ChevronRight size={13} />
-                  </button>
                 </div>
               </article>
             );
@@ -800,15 +790,15 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
 
       {/* Details & Decision Modal (FR 68–69) */}
       {detailItem && (
-        <WorkspacePage title="Mandatory course removal details" onBack={handleCloseDetails}>
+        <WorkspacePage title="Mandatory course removal details" pageClassName="removal-request-details-page" onBack={handleCloseDetails}>
           <div className="slot-request-modal-container" onClick={(e) => e.stopPropagation()}>
             <div className="slot-request-modal-header">
               <div>
                 <div className="eyebrow">MANDATORY COURSE REMOVAL</div>
-                <h3>
+                <h1>
                   {detailItem.courseCode}
                   {detailItem.courseName ? ` · ${detailItem.courseName}` : ''}
-                </h3>
+                </h1>
                 <p className="slot-request-modal-course-name">
                   Submitted {dateLabel(detailItem.createdAt)} at {timeLabel(detailItem.createdAt)}
                 </p>
@@ -840,7 +830,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
               {/* Student Details */}
               <div className="slot-request-modal-section">
                 <div className="slot-request-modal-section-title">
-                  <h5>Student record</h5>
+                  <h2>Student details</h2>
                   {onOpenStudent && detailItem.student?.studentId && (
                     <button
                       type="button"
@@ -868,7 +858,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
               {/* Advisor & Reason */}
               <div className="slot-request-modal-section">
                 <div className="slot-request-modal-section-title">
-                  <h5>Advisor submission & reason</h5>
+                  <h2>Advisor justification</h2>
                 </div>
                 <dl className="slot-request-grid-2">
                   <div><dt>Submitting Advisor</dt><dd>{detailItem.requestedBy?.fullName || 'Not recorded'}</dd></div>
@@ -905,7 +895,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
                 isCoordinator ? (
                   <div className="slot-request-modal-section">
                     <div className="slot-request-modal-section-title">
-                      <h5>Coordinator decision</h5>
+                      <h2>Coordinator decision</h2>
                     </div>
 
                     {decisionError && (
