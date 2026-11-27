@@ -33,7 +33,7 @@ const courseCurriculumSemesters = (course) => [...new Set((course.curriculumPlac
 const courseMajorScope = (course) => [...new Set((course.curriculumPlacements || []).map((placement) => placement.scope))].join(', ') || course.major || '';
 const courseCreditHours = (course) => Number(course.creditHours) > 0 ? course.creditHours : course.contactHours?.total;
 const languageCourseCodes = new Set(['AS 102', 'SM 101', 'CPS 402', 'RPW 401', 'DE 101', 'DE 202', 'DE 303', 'DE 404']);
-const courseSemesterLabel = (course) => courseCurriculumSemesters(course) || (languageCourseCodes.has(course.code) ? 'Usually 1–4' : course.recommendedSemester || '');
+const courseSemesterLabel = (course) => languageCourseCodes.has(course.code) ? 'Every semester (1–10)' : courseCurriculumSemesters(course) || course.recommendedSemester || '';
 const humanitiesCourseCodes = new Set(['MNGT 601', 'HUMA 1001', 'DE 101', 'DE 202', 'DE 303', 'DE 404']);
 const courseTypeLabel = (course) => humanitiesCourseCodes.has(course.code) || /^seminar$/i.test(course.name?.trim() || '') ? 'huma' : /elective/i.test(`${course.code} ${course.name}`) ? 'elective' : languageCourseCodes.has(course.code) ? 'core' : course.type || 'core';
 const missingWorkbookValue = <span className="catalogue-unavailable">Not listed in workbook</span>;
@@ -258,7 +258,7 @@ export default function AcademicConfiguration({ user, onTermsChanged }) {
             <dl className="course-record-facts">
               <div><dt>Course type</dt><dd><span className={`course-type-badge ${courseTypeLabel(selectedCourse)}`}>{courseTypeLabel(selectedCourse)}</span></dd></div>
               <div><dt>Faculty / major scope</dt><dd>{courseMajorScope(selectedCourse) || missingWorkbookValue}</dd></div>
-              <div><dt>Recommended semester</dt><dd>{courseSemesterLabel(selectedCourse) || missingWorkbookValue}</dd></div>
+              <div><dt>{languageCourseCodes.has(selectedCourse.code) ? 'Semester availability' : 'Recommended semester'}</dt><dd>{courseSemesterLabel(selectedCourse) || missingWorkbookValue}</dd></div>
               <div><dt>Credit hours</dt><dd>{courseCreditHours(selectedCourse) ?? missingWorkbookValue}</dd></div>
               <div><dt>Offering season</dt><dd>{selectedCourse.offeringSeason || missingWorkbookValue}</dd></div>
               <div className="course-record-hours"><dt>Weekly contact hours</dt><dd>{courseContactHoursLabel(selectedCourse.contactHours)}</dd></div>

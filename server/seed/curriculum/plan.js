@@ -17,7 +17,6 @@ const SLOT_CAPACITY = 30;
 // Assumptions the workbook does not settle. They are applied ONLY when the caller opts in,
 // they are meant for the development database, and each one is reported in the preview.
 export const DEV_ASSUMPTIONS = {
-  languageSemester: 'English and German courses take their semester from the first digit of the course number. UNCONFIRMED.',
   sharedCourse: 'A course listed for both majors in different semesters is stored with major "MET" and its earliest semester.',
   oddHours: 'For synthetic slots only, 1 or 3 weekly hours are rounded up to whole sessions.',
 };
@@ -60,18 +59,17 @@ export function buildCourses({ devAssumptions = false } = {}) {
     });
   }
   for (const entry of LANGUAGE_COURSES) {
-    const semester = devAssumptions ? Number(String(entry.code).match(/\d/)[0]) : null;
     courses.push({
       official: true,
       record: {
         _id: oid('course', normalizeCode(entry.code)), code: storedCode(entry.code), name: entry.title,
         creditHours: entry.hours.total,
         type: entry.type || 'core',
-        major: devAssumptions ? 'MET' : null, recommendedSemester: semester,
+        major: devAssumptions ? 'MET' : null, recommendedSemester: null,
         offeringSeason: null,
         prerequisites: [],
         contactHours: entry.hours,
-        curriculumPlacements: [],
+        curriculumPlacements: entry.placements.map(({ semester: placementSemester, scope, row }) => ({ semester: placementSemester, scope, worksheetRow: row })),
         curriculumSource: { workbook: SOURCE.workbook, sheet: SOURCE.sheet, worksheetRows: [entry.row] },
         curriculumFlags: [...entry.flags, ...(entry.titleNote ? [entry.titleNote] : [])],
         curriculumOnly: true,
