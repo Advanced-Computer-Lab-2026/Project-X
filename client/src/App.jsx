@@ -1,8 +1,6 @@
 import StaffDashboard from './components/StaffDashboard.jsx';
 import CampusBanner from './components/CampusBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, GraduationCap, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Pin, PinOff, Sun, UserRound, Users, X } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, Clock3, Command, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Pin, PinOff, Sun, UserRound, Users, Wallet, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
@@ -58,7 +56,10 @@ function RegistryApp({ user }) {
   const advisingTabStorageKey = `projectx-advising-tab:${user.id}:${user.role}`;
   const [academicTerms, setAcademicTerms] = useState([]), [targetTermId, setTargetTermId] = useState(''), [summaryTermChoice, setSummaryTermChoice] = useState(''), [drawerLive, setDrawerLive] = useState(null), [termsLoading, setTermsLoading] = useState(false), [termsError, setTermsError] = useState('');
   const [dark, setDark] = useState(() => localStorage.getItem('projectx-theme') === 'dark');
-  const [section, setActiveSection] = useState('Overview'), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
+  const [section, setActiveSection] = useState(() => {
+    const saved = localStorage.getItem(sectionStorageKey);
+    return allowedSectionsForRole(user.role).includes(saved) ? saved : 'Overview';
+  }), [studentView, setStudentView] = useState('directory'), [recordStudentId, setRecordStudentId] = useState(null), [students, setStudents] = useState([]), [facets, setFacets] = useState({ types: [], advisors: [], majors: [], semesters: [], standings: [], workflowStatuses: [], blockingSteps: [], accountStatuses: [] });
   const [navigationVersion, setNavigationVersion] = useState(0);
   const setSection = useCallback((destination) => {
     setActiveSection(destination);
