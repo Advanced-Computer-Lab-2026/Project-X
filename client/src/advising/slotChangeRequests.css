@@ -189,6 +189,47 @@
 .slot-change-error,.slot-change-success { font-size:12px; }
 .slot-change-error span { color:var(--ink); }
 
+/* Staff inbox and student request form use the same readable profile scale. */
+.slot-change-panel .advisor-panel-head h3,.slot-change-inbox .advisor-panel-head h3 { font-size:20px;line-height:1.3; }
+.slot-change-panel .advisor-panel-head p,.slot-change-inbox .advisor-panel-head p { color:var(--ink);font-size:13px;line-height:1.6; }
+.slot-change-form { padding:20px; }
+.slot-change-form-title h4,.slot-change-list-heading h4 { font-size:19px;line-height:1.35; }
+.slot-change-fields label,.slot-decision-note-label { font-size:13px;line-height:1.45; }
+.slot-change-fields select,.slot-change-fields textarea,.slot-decision-note-label textarea { min-height:44px;padding:10px 12px;font-size:14px; }
+.slot-change-fields textarea,.slot-decision-note-label textarea { line-height:1.55; }
+.slot-change-fields label span,.slot-change-optional,.slot-change-submit-row > span,.slot-change-readonly,.slot-change-scope { font-size:12px;line-height:1.55; }
+.slot-change-submit-row .btn-primary { min-height:42px;font-size:13px; }
+.slot-change-locked,.slot-change-message { font-size:13px;line-height:1.6; }
+.slot-change-locked b { font-size:14px; }
+.slot-change-locked small { font-size:11px; }
+.slot-change-list-heading p { font-size:12px;line-height:1.5; }
+.slot-request-card { padding:17px 18px;border-radius:8px; }
+.slot-request-card h4 { font-size:14px;line-height:1.45; }
+.slot-request-card p { color:var(--ink);font-size:13px;line-height:1.5; }
+.slot-request-person { gap:4px;margin-bottom:10px; }
+.slot-request-person b { font-size:15px;line-height:1.4; }
+.slot-request-person span { color:var(--ink);font-size:12px;line-height:1.5; }
+.slot-request-details { gap:14px 20px;margin:15px 0; }
+.slot-request-details dt { font-size:10px;letter-spacing:.04em; }
+.slot-request-details dd { font-size:13px;line-height:1.55; }
+.slot-request-card-bottom { padding-top:12px;font-size:11px; }
+.slot-request-status { padding:6px 10px;font-size:12px; }
+.slot-request-withdraw,.slot-request-view-btn,.slot-request-clear-filters { min-height:40px;font-size:12px; }
+.slot-request-filter-panel { grid-template-columns:minmax(260px,1.5fr) repeat(5,minmax(125px,1fr)) auto;gap:12px;padding:18px 20px; }
+.slot-request-filter-panel > label { gap:7px;color:var(--ink);font-size:12px;line-height:1.4; }
+.slot-request-filter-panel input,.slot-request-filter-panel select { height:42px;padding:9px 11px;font-size:13px; }
+.slot-request-filter-panel select { padding-right:30px; }
+.slot-request-search > svg { left:12px;width:17px;height:17px; }
+.slot-request-search input { padding-left:37px; }
+.slot-request-search button { width:28px;height:28px; }
+.slot-request-own-scope { gap:6px;padding-inline:12px;font-size:11px; }
+.slot-request-own-scope b { font-size:12px; }
+.slot-change-inbox .table-footer { font-size:11px; }
+.slot-change-empty b { font-size:14px; }
+.slot-change-empty span { font-size:13px;line-height:1.6; }
+.slot-request-card-selectable:hover { border-color:var(--teal);box-shadow:0 5px 15px rgba(21,63,57,.09); }
+.slot-request-card-selectable:focus-visible,.slot-comparison-item:focus-within { outline:2px solid var(--teal);outline-offset:2px; }
+
 @media (max-width:720px) {
   .slot-request-filter-panel { grid-template-columns:repeat(2,minmax(0,1fr));padding:12px; }
   .slot-request-search { grid-column:1/-1; }
@@ -210,4 +251,9 @@
   .slot-comparison-item-status { justify-content:flex-start; }
   .slot-request-modal-section-title { align-items:flex-start;gap:10px; }
   .slot-change-optional { text-align:right; }
+  .slot-request-filter-panel > label { font-size:11px; }
+  .slot-request-card { padding:14px; }
+  .slot-request-card-top { align-items:flex-start; }
+  .slot-request-details { grid-template-columns:minmax(0,1fr); }
+  .slot-request-card-bottom { gap:10px; }
 }
