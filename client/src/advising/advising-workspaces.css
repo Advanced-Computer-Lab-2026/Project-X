@@ -24,6 +24,13 @@
 .app .advising-students-table .workflow-label { max-width:100%;white-space:normal; }
 .app .advising-students-table :is(th,td):last-child { padding:6px; }
 .app .advising-students-table .row-open { width:36px;min-width:36px;height:36px;min-height:36px;max-width:none;padding:0;border-radius:50%;margin:auto; }
+.app .advising-students-table tbody tr { height:82px; }
+.app .advising-students-table tbody td { height:82px!important;max-height:82px;vertical-align:middle;overflow:hidden; }
+.app .advising-students-table .person-cell b,
+.app .advising-students-table .person-cell small,
+.app .advising-students-table .advising-table-compact-text { display:-webkit-box;min-width:0;overflow:hidden;text-overflow:ellipsis;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere; }
+.app .advising-students-table .person-cell small { -webkit-line-clamp:1; }
+.app .advising-students-table .workflow-label { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 
 /* EtchStyle shared by the five advising-student workspaces. Keep these selectors
    more specific than the app-wide workspace reset so panels retain their shape. */

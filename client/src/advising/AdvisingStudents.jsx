@@ -17,6 +17,13 @@ import './advising-workspaces.css';
 
 const emptyFilters = { advisor: '', major: '', advisingReason: '', workflowStatus: '', pendingRequestType: '' };
 const pendingRequestLabel = (type) => (type === 'None' ? 'No pending request' : type);
+const workflowSummary = (status) => ({
+  'Change Request Pending': 'Request pending',
+  'Ready for Student Review': 'Ready for review',
+  'Pending Approval': 'Awaiting approval',
+  'Awaiting Payment Choice': 'Payment choice due',
+  'Deferred to Next Installment': 'Deferred',
+}[status] || status);
 
 function AdvisingStudents({ onBack, initialWorkspaceTab = 'students', initialStudentId = null, initialRecordId = null }) {
   const [query, setQuery] = useState('');
@@ -174,9 +181,9 @@ function AdvisingStudents({ onBack, initialWorkspaceTab = 'students', initialStu
                       <td><div className="person-cell"><span className={`student-avatar avatar-${student.major.toLowerCase()}`}>{initials(student.fullName)}</span><span><b>{student.fullName}</b><small>{student.email}</small></span></div></td>
                       <td><span className="date-label">{student.studentId}</span></td>
                       <td>{student.major} <span className="table-muted">·</span> {student.semester}</td>
-                      <td>{student.advisor ? student.advisor.fullName : <span className="table-muted">Unassigned</span>}</td>
-                      <td>{student.advisingReason}{student.pendingRequestType !== 'None' && <small className="blocker-label">Pending: {student.pendingRequestType}</small>}</td>
-                      <td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>{student.blockingStep && <small className="blocker-label">{student.blockingStep}</small>}</td>
+                      <td><span className="advising-table-compact-text" title={student.advisor?.fullName || 'Unassigned'}>{student.advisor ? student.advisor.fullName : <span className="table-muted">Unassigned</span>}</span></td>
+                      <td><span className="advising-table-compact-text" title={student.advisingReason || ''}>{student.advisingReason || '—'}</span></td>
+                      <td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`} title={student.blockingStep ? `${student.workflowStatus} · ${student.blockingStep}` : student.workflowStatus}><i/>{workflowSummary(student.workflowStatus)}</span></td>
                       <td>{student.updatedAt
                         ? <><span className="date-label">{dateLabel(student.updatedAt)}</span><small className="blocker-label">{timeLabel(student.updatedAt)}</small></>
                         : <span className="table-muted">—</span>}</td>
