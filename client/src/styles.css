@@ -318,6 +318,23 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .date-input { width:100%;height:38px;padding:0 9px;border:1px solid var(--line);border-radius:4px;outline:0;background:var(--paper);color:var(--ink);font-size:10px; }
 .date-input:focus { border-color:#92b5a8;box-shadow:0 0 0 3px rgba(47,113,94,.09); }
 .term-form-grid .field-hint { display:block;line-height:1.4; }
+.academic-term-form { width:min(1080px,calc(100% - 32px));max-width:1080px;margin:0 auto 40px;padding:clamp(24px,4vw,44px);border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:12px;background:var(--surface);box-shadow:0 14px 36px rgba(22,55,49,.08); }
+.academic-term-form h2 { margin:4px 0 8px;font:500 clamp(26px,3vw,34px)/1.2 'Playfair Display',Georgia,serif;color:var(--ink); }
+.academic-term-form > .eyebrow { color:var(--teal);font:600 11px 'DM Mono',monospace;letter-spacing:.12em; }
+.academic-term-form > p { margin:0 0 24px;color:var(--muted);font-size:15px;line-height:1.6; }
+.academic-term-form > .field-label { margin:0 0 8px;font-size:14px; }
+.term-name-input { display:block;width:100%;min-width:0;height:48px;box-sizing:border-box;padding:0 14px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font:400 16px 'DM Sans',sans-serif; }
+.term-name-input:focus,.academic-term-form .date-input:focus { outline:0;border-color:var(--teal);box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 14%,transparent); }
+.academic-term-form .term-form-grid { gap:0 20px; }
+.academic-term-form .term-form-grid label { min-width:0; }
+.academic-term-form .term-form-grid .field-label { margin:18px 0 8px;font-size:14px; }
+.academic-term-form .date-input { display:block;width:100%;min-width:0;height:48px;box-sizing:border-box;padding:0 12px;border-radius:7px;background:var(--paper);font:400 15px 'DM Sans',sans-serif; }
+.academic-term-form .modal-note { margin:24px 0 18px;padding:13px 15px;border-radius:0 7px 7px 0;font-size:13px; }
+.academic-term-form .modal-submit { min-height:46px;margin-top:0;padding-inline:18px;border-radius:7px; }
+@media (max-width:520px) {
+  .academic-term-form { width:calc(100% - 24px);padding:22px 18px; }
+  .academic-term-form .term-form-grid { grid-template-columns:minmax(0,1fr); }
+}
 .course-modal { width:min(580px,100%); }
 .course-form-grid { display:grid;grid-template-columns:1fr 1fr;gap:0 12px; }
 .course-form-grid .field-label { margin-top:15px; }
