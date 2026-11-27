@@ -153,3 +153,111 @@
 .app .draft-schedule-heading .heading-actions { align-items: center; gap: 12px; }
 .app .draft-schedule-heading .heading-actions .workflow-label { font-size: 13px; }
 .app .draft-schedule-heading .heading-actions button { min-height: 40px; }
+
+/* EtchStyle: clear hierarchy, campus green, warm gold, and roomier review controls. */
+.extra-hours-panel {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(21, 45, 40, .055);
+}
+.extra-hours-panel > .advisor-panel-head {
+  position: relative;
+  align-items: center;
+  min-height: 92px;
+  padding: 20px 24px;
+  border: 0;
+  border-bottom: 3px solid var(--gold);
+  background: radial-gradient(circle at 94% 0, rgba(217, 185, 113, .17), transparent 28%), linear-gradient(112deg, #153f39, #23695c);
+  color: #fbfaf5;
+}
+.extra-hours-panel > .advisor-panel-head h3 {
+  margin: 0;
+  color: #fffdf8;
+  font: 500 clamp(21px, 2vw, 26px)/1.2 'Playfair Display', Georgia, serif;
+}
+.extra-hours-panel > .advisor-panel-head p {
+  max-width: 760px;
+  margin: 7px 0 0;
+  color: #e3eee9;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.extra-hours-panel > .advisor-panel-head .member-count {
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid rgba(239, 214, 158, .55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .09);
+  color: #f3d998;
+  font: 600 11px 'DM Mono', monospace;
+}
+.extra-hours-panel .extra-hours-toolbar {
+  grid-template-columns: minmax(220px, 1.5fr) repeat(4, minmax(145px, 1fr)) auto;
+  gap: 12px;
+  padding: 18px 22px;
+  background: color-mix(in srgb, var(--paper) 56%, var(--surface));
+}
+.extra-hours-panel .extra-hours-toolbar label { gap: 7px; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
+.extra-hours-panel .extra-hours-toolbar input,
+.extra-hours-panel .extra-hours-toolbar select {
+  height: 42px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.extra-hours-panel .extra-hours-toolbar select { padding-right: 32px; }
+.extra-hours-panel .extra-hours-toolbar button { min-height: 42px; padding-inline: 18px; font-size: 13px; }
+.extra-hours-panel .extra-hours-cards { gap: 14px; padding: 22px; }
+.extra-hours-panel .extra-hours-card {
+  position: relative;
+  padding: 20px 22px;
+  border-color: color-mix(in srgb, var(--teal) 18%, var(--line));
+  border-left: 3px solid var(--gold);
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(21, 45, 40, .035);
+  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.extra-hours-panel .extra-hours-card:hover {
+  border-color: color-mix(in srgb, var(--teal) 45%, var(--line));
+  box-shadow: 0 8px 22px rgba(21, 45, 40, .09);
+  transform: translateY(-1px);
+}
+.extra-hours-panel .extra-hours-card-top { gap: 18px; margin-bottom: 16px; }
+.extra-hours-panel .extra-hours-card-top h4 { font-size: 16px; line-height: 1.4; }
+.extra-hours-panel .extra-hours-card-top p { margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.extra-hours-panel .extra-hours-badges { gap: 7px; }
+.extra-hours-panel .extra-hours-badge { padding: 6px 10px; font-size: 11px; }
+.extra-hours-panel .extra-hours-grid {
+  gap: 10px;
+  padding: 14px 0;
+  margin-bottom: 14px;
+  border-color: var(--line);
+}
+.extra-hours-panel .extra-hours-grid > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--teal) 5%, var(--surface));
+}
+.extra-hours-panel .extra-hours-grid dt { margin-bottom: 6px; font-size: 10px; letter-spacing: .07em; }
+.extra-hours-panel .extra-hours-grid dd { font-size: 14px; line-height: 1.4; }
+.extra-hours-panel .extra-hours-grid dd small { font-size: 11px; }
+.extra-hours-panel .extra-hours-cost { color: #a87835 !important; font-size: 15px !important; }
+.extra-hours-panel .extra-hours-card > div:last-child > span { font-size: 11px !important; line-height: 1.5; }
+.extra-hours-panel .slot-request-view-btn { min-height: 42px; padding: 0 14px; border-radius: 6px; font-size: 13px; }
+.extra-hours-panel :is(button, input, select):focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
+@media (max-width: 1040px) {
+  .extra-hours-panel .extra-hours-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .extra-hours-panel > .advisor-panel-head { align-items: flex-start; flex-direction: column; padding: 18px; }
+  .extra-hours-panel .extra-hours-toolbar,
+  .extra-hours-panel .extra-hours-grid { grid-template-columns: minmax(0, 1fr); }
+  .extra-hours-panel .extra-hours-cards { padding: 14px; }
+  .extra-hours-panel .extra-hours-card { padding: 16px; }
+  .extra-hours-panel .extra-hours-card-top { flex-direction: column; }
+  .extra-hours-panel .extra-hours-card > div:last-child { align-items: flex-start !important; flex-direction: column; gap: 12px; }
+}

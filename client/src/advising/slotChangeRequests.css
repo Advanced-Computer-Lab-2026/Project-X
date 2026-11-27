@@ -72,9 +72,6 @@
 .slot-request-clear-filters { min-height:34px;padding:0 9px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--muted);font:500 8px 'DM Sans',sans-serif;white-space:nowrap; }
 .slot-request-clear-filters:hover:not(:disabled) { border-color:var(--teal);color:var(--teal); }
 .slot-request-clear-filters:disabled { opacity:.5;cursor:default; }
-.slot-request-card-selectable { cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease; }
-.slot-request-card-selectable:hover { border-color:color-mix(in srgb,var(--teal) 60%,var(--line)); }
-.slot-request-card-selectable:focus-visible { outline:2px solid var(--teal); }
 .slot-request-view-btn { display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid var(--line);border-radius:4px;background:color-mix(in srgb,var(--paper) 40%,var(--surface));color:var(--ink);font:600 9px 'DM Sans',sans-serif;cursor:pointer;transition:background .15s,border-color .15s; }
 .slot-request-view-btn:hover { border-color:var(--teal);color:var(--teal);background:var(--surface); }
 .slot-request-modal-overlay { position:fixed;inset:0;background:rgba(10,15,20,.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:999;padding:20px;overflow-y:auto; }
@@ -227,8 +224,7 @@
 .slot-change-inbox .table-footer { font-size:11px; }
 .slot-change-empty b { font-size:14px; }
 .slot-change-empty span { font-size:13px;line-height:1.6; }
-.slot-request-card-selectable:hover { border-color:var(--teal);box-shadow:0 5px 15px rgba(21,63,57,.09); }
-.slot-request-card-selectable:focus-visible,.slot-comparison-item:focus-within { outline:2px solid var(--teal);outline-offset:2px; }
+.slot-comparison-item:focus-within { outline:2px solid var(--teal);outline-offset:2px; }
 
 /* Request details echo the student record's green and gold identity header. */
 .workspace-page.slot-change-request-details-page .slot-request-modal-container { max-width:1120px; }

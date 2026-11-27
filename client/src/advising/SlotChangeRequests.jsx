@@ -21,12 +21,7 @@ const slotText = (slot) => slot
 
 function RequestCard({ item, student = false, onWithdraw, withdrawing, onSelect }) {
   return (
-    <article
-      className={`slot-request-card${!student && onSelect ? ' slot-request-card-selectable' : ''}`}
-      onClick={!student && onSelect ? () => onSelect(item.id) : undefined}
-      tabIndex={!student && onSelect ? 0 : undefined}
-      onKeyDown={!student && onSelect ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(item.id); } } : undefined}
-    >
+    <article className="slot-request-card">
       <div className="slot-request-card-top">
         <div>
           {!student && item.student && <div className="slot-request-person"><b>{item.student.fullName}</b><span>{item.student.studentId} · {item.student.email}</span></div>}
