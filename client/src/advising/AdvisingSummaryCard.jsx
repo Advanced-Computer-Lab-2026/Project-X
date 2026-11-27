@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { CalendarClock, LoaderCircle, TriangleAlert, Plus, X, Check, AlertCircle, ShieldCheck, Search, Info } from 'lucide-react';
-import { getAdvisingSummary, createExtraHoursRequest } from './api.js';
-import { getCourses } from '../api.js';
+import { getAdvisingSummary, createExtraHoursRequest, getExtraHoursCourseOptions } from './api.js';
 import { dateLabel, timeLabel, workflowTone } from './format.js';
 import { useAuth } from '../hooks/useAuth.js';
 import './extraHoursRequests.css';
+import './extra-hours-course-picker.css';
+
+const normalizeCourseCode = code => String(code || '').replace(/\s+/g, '').toUpperCase();
 
 // Req 59: read-only advising summary of one student for one academic term.
 
@@ -22,8 +24,10 @@ function CourseCombobox({
   const [query, setQuery] = useState(courseCode ? `${courseCode}${courseName ? ` — ${courseName}` : ''}` : '');
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
+  const editingSelection = useRef(false);
 
   useEffect(() => {
+    if (editingSelection.current) { editingSelection.current = false; return; }
     if (courseCode) {
       setQuery(`${courseCode}${courseName ? ` — ${courseName}` : ''}`);
     } else {
@@ -42,15 +46,15 @@ function CourseCombobox({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return availableCourses.slice(0, 60);
+    if (!q || query === `${courseCode} — ${courseName}`) return availableCourses.slice(0, 60);
     return availableCourses
       .filter((c) => {
-        const codeMatch = c.code && c.code.toLowerCase().includes(q);
+        const codeMatch = c.code && normalizeCourseCode(c.code).includes(normalizeCourseCode(q));
         const nameMatch = c.name && c.name.toLowerCase().includes(q);
         return codeMatch || nameMatch;
       })
       .slice(0, 60);
-  }, [availableCourses, query]);
+  }, [availableCourses, query, courseCode, courseName]);
 
   return (
     <div ref={containerRef} className="course-combobox-wrap">
@@ -62,6 +66,10 @@ function CourseCombobox({
           value={query}
           onFocus={() => setIsOpen(true)}
           onChange={(e) => {
+            if (courseCode) {
+              editingSelection.current = true;
+              onSelectCourse({ code: '', name: '', creditHours: null });
+            }
             setQuery(e.target.value);
             setIsOpen(true);
           }}
@@ -99,17 +107,20 @@ function CourseCombobox({
       {isOpen && (
         <div className="course-combobox-menu">
           {coursesLoading ? (
-            <div style={{ padding: '10px 12px', fontSize: 11, color: 'var(--muted)' }}>Loading course catalogue…</div>
+            <div style={{ padding: '10px 12px', fontSize: 11, color: 'var(--muted)' }}>Loading this student's remaining courses…</div>
           ) : filtered.length === 0 ? (
             <div style={{ padding: '10px 12px', fontSize: 11, color: 'var(--muted)' }}>
-              No courses matching &ldquo;{query}&rdquo;
+              {availableCourses.length ? <>No remaining courses matching &ldquo;{query}&rdquo;</> : 'No remaining curriculum courses are available for this student.'}
             </div>
           ) : (
             filtered.map((course) => (
-              <div
+              <button
+                type="button"
                 key={course.id || course.code}
                 className="course-combobox-item"
-                onMouseDown={() => {
+                disabled={!course.eligible}
+                title={course.blockedReason || ''}
+                onClick={() => {
                   onSelectCourse(course);
                   setQuery(`${course.code} — ${course.name}`);
                   setIsOpen(false);
@@ -118,11 +129,12 @@ function CourseCombobox({
                 <div>
                   <b style={{ color: 'var(--ink)' }}>{course.code}</b>
                   <span style={{ color: 'var(--muted)', marginLeft: 8 }}>{course.name}</span>
+                  {course.blockedReason && <small className="extra-hours-course-reason">{course.blockedReason}</small>}
                 </div>
                 {course.creditHours ? (
-                  <span style={{ color: 'var(--teal)', fontSize: 10, fontWeight: 600 }}>{course.creditHours}h</span>
+                  <span className="extra-hours-course-price">{course.creditHours}h · {course.isRepeated ? 'Repeated' : 'New'} · EGP {course.pricePerHour}/h</span>
                 ) : null}
-              </div>
+              </button>
             ))
           )}
         </div>
@@ -140,6 +152,8 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
   const [extraModalOpen, setExtraModalOpen] = useState(false);
   const [availableCourses, setAvailableCourses] = useState([]);
   const [coursesLoading, setCoursesLoading] = useState(false);
+  const [coursesError, setCoursesError] = useState('');
+  const [coursesAttempt, setCoursesAttempt] = useState(0);
   const [graduatingWithinOneYear, setGraduatingWithinOneYear] = useState(false);
   const [requestCourses, setRequestCourses] = useState([{ courseCode: '', courseName: '', creditHours: 3, maxCreditHours: null }]);
   const [requestReason, setRequestReason] = useState('');
@@ -152,20 +166,20 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
 
   useEffect(() => {
     if (!extraModalOpen) return;
-    let active = true;
+    const controller = new AbortController();
     setCoursesLoading(true);
-    getCourses()
-      .then((list) => {
-        if (active) setAvailableCourses(list || []);
+    setCoursesError(''); setAvailableCourses([]); setRequestError(''); setRequestSuccess('');
+    setRequestCourses([{ courseCode: '', courseName: '', creditHours: 3, maxCreditHours: null }]);
+    getExtraHoursCourseOptions(studentId, termId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setAvailableCourses(data.courses || []);
       })
-      .catch(() => { })
+      .catch((failure) => { if (!controller.signal.aborted) setCoursesError(failure.message || 'Could not load the student’s remaining courses. Retry loading the course list.'); })
       .finally(() => {
-        if (active) setCoursesLoading(false);
+        if (!controller.signal.aborted) setCoursesLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [extraModalOpen]);
+    return () => controller.abort();
+  }, [extraModalOpen, studentId, termId, coursesAttempt]);
 
   useEffect(() => {
     if (!termId) { setData(null); setError(null); onStatus?.(null); return undefined; }
@@ -201,6 +215,7 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
     e.preventDefault();
     setRequestError('');
     setRequestSuccess('');
+    if (coursesLoading || coursesError) { setRequestError('Wait for the remaining courses to load, or retry the course list.'); return; }
 
     const validCourses = requestCourses
       .map((c) => ({
@@ -213,6 +228,11 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
     if (validCourses.length === 0) {
       setRequestError('Add at least one course with its course code and credit hours.');
       return;
+    }
+    const selectedCodes = validCourses.map(c => normalizeCourseCode(c.courseCode));
+    if (new Set(selectedCodes).size !== selectedCodes.length) { setRequestError('Select each course only once in the request.'); return; }
+    if (validCourses.some(c => !availableCourses.find(option => normalizeCourseCode(option.code) === normalizeCourseCode(c.courseCode))?.eligible)) {
+      setRequestError('Choose eligible courses from this student’s remaining-course list.'); return;
     }
 
     const totalRequested = validCourses.reduce((sum, c) => sum + (Number(c.creditHours) || 0), 0);
@@ -407,6 +427,7 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
 
             <form onSubmit={handleExtraHoursSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
               <div className="extra-hours-modal-body">
+                {coursesError && <div className="api-error" role="alert"><span>{coursesError}</span><button type="button" className="text-button" onClick={() => setCoursesAttempt(value => value + 1)}>Retry courses</button></div>}
                 {allowance?.probation ? (
                   <div className="slot-change-error" role="alert">
                     <AlertCircle size={16} />
@@ -489,7 +510,10 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
                             <CourseCombobox
                               courseCode={c.courseCode}
                               courseName={c.courseName}
-                              availableCourses={availableCourses}
+                              availableCourses={availableCourses.map(option => {
+                                const duplicate = requestCourses.some((item, otherIndex) => otherIndex !== idx && normalizeCourseCode(item.courseCode) === normalizeCourseCode(option.code));
+                                return duplicate ? { ...option, eligible: false, blockedReason: 'Already selected in this request.' } : option;
+                              })}
                               coursesLoading={coursesLoading}
                               onSelectCourse={(selected) => {
                                 const updated = [...requestCourses];
@@ -677,7 +701,7 @@ function AdvisingSummaryCard({ studentId, termId, onStatus, compactHeader = fals
                     type="submit"
                     className="btn-primary"
                     disabled={
-                      requestSubmitting ||
+                      requestSubmitting || coursesLoading || Boolean(coursesError) || !requestCourses.some(item => item.courseCode) ||
                       (allowance?.allowedHours || 0) +
                       requestCourses.reduce((sum, item) => sum + (Number(item.creditHours) || 0), 0) >
                       34 ||

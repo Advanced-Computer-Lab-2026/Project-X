@@ -356,3 +356,5 @@
   .workspace-page.extra-hours-request-details-page .extra-hours-eligibility-metrics { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .workspace-page.extra-hours-request-details-page .extra-hours-eligibility-metrics > div { min-height: 0; }
 }
+.extra-hours-response-error { margin:0;color:var(--red);font-size:12px;font-weight:600; }
+.extra-hours-response-field textarea[aria-invalid="true"] { border-color:var(--red); }

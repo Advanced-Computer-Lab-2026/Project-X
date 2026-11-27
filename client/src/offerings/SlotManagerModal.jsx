@@ -159,8 +159,8 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
   };
 
   return (
-    <WorkspacePage title="SlotManager" label="Course offerings" onBack={onClose}>
-      <div className="page-form offering-form">
+    <WorkspacePage title="SlotManager" label="Course offerings" pageClassName="slot-manager-workspace" onBack={onClose}>
+      <div className="page-form slot-manager-form">
         <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
@@ -168,7 +168,7 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
         <div className="modal-icon">
           <Clock size={18} />
         </div>
-        <div className="eyebrow">COURSE OFFERING SCHEDULE · FR-25</div>
+        <div className="eyebrow">COURSE OFFERING SCHEDULE</div>
         <h2>
           {offering.course?.code} — Schedule Slots &amp; Capacities
         </h2>
@@ -305,22 +305,9 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             {groupLabels.map(group => <option key={group} value={group}/>)}
           </datalist>
           <div className="offering-slot-grid-scroll">
+          <div className="offering-slot-grid-inner">
           {slots.length > 0 && (
-            <div
-              className="offering-slot-grid-header"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
-                gap: '6px',
-                padding: '0 10px 4px 10px',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                color: '#64748b',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                minWidth: '1030px',
-              }}
-            >
+            <div className="offering-slot-grid-header">
               <span>Type</span>
               <span>Group</span>
               <span>Meeting</span>
@@ -335,31 +322,17 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
             </div>
           )}
 
-          <div style={{ overflowY: 'visible', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div className="offering-slot-grid-rows">
             {slots.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '2rem', border: '1px dashed var(--border-color)', borderRadius: '8px', opacity: 0.7 }}>
                 No schedule slots defined yet. Click "Add Slot" above to add lectures, tutorials, or labs.
               </div>
             ) : (
               slots.map((slot, index) => (
-                <div
-                  key={index}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '80px 65px 60px 60px 85px 145px 85px 1fr 55px 55px 30px',
-                    minWidth: '1030px',
-                    gap: '6px',
-                    alignItems: 'center',
-                    background: 'var(--surface-subtle)',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                  }}
-                >
+                <div key={index} className="offering-slot-row">
                   <select
                     value={slot.type}
                     onChange={(e) => updateSlot(index, 'type', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {TYPES.map((t) => {
                       const key = t.toLowerCase();
@@ -378,16 +351,14 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     list={groupListId}
                     aria-label={`Group for slot ${index + 1}`}
                     title="Enter a student group or All for a shared slot"
-                    style={{ minWidth: 0, padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
-                  <input type="number" min="1" value={slot.meetingNumber || 1} onChange={(e) => updateSlot(index, 'meetingNumber', e.target.value)} title="Required meeting number for this component" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
-                  <input type="number" min="1" value={slot.optionNumber || 1} onChange={(e) => updateSlot(index, 'optionNumber', e.target.value)} title="Alternative time option number for this meeting" style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}/>
+                  <input type="number" min="1" value={slot.meetingNumber || 1} onChange={(e) => updateSlot(index, 'meetingNumber', e.target.value)} title="Required meeting number for this component"/>
+                  <input type="number" min="1" value={slot.optionNumber || 1} onChange={(e) => updateSlot(index, 'optionNumber', e.target.value)} title="Alternative time option number for this meeting"/>
 
                   <select
                     value={slot.day}
                     onChange={(e) => updateSlot(index, 'day', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {DAYS.map((d) => (
                       <option key={d} value={d}>{d}</option>
@@ -397,7 +368,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                   <select
                     value={slot.period}
                     onChange={(e) => updateSlot(index, 'period', e.target.value)}
-                    style={{ padding: '6px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     {PERIODS.map((p) => (
                       <option key={p} value={p}>Slot {p} ({SLOT_TIMES[p].start}-{SLOT_TIMES[p].end})</option>
@@ -411,7 +381,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     onChange={(e) => updateSlot(index, 'location', e.target.value)}
                     title="Room / Lab / Hall"
                     required
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
                   <select
@@ -422,7 +391,6 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                         ? "Select an instructor or TA assigned to this course offering"
                         : "No teaching staff assigned to this course offering yet. Add in Course Details."
                     }
-                    style={{ padding: '6px 8px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   >
                     <option value="">— Unassigned —</option>
 
@@ -469,24 +437,25 @@ export default function SlotManagerModal({ offering, staff = [], onClose, onSave
                     value={slot.capacity || 30}
                     onChange={(e) => updateSlot(index, 'capacity', e.target.value)}
                     title="Slot Capacity"
-                    style={{ padding: '6px 4px', borderRadius: '4px', background: 'var(--bg-main)', color: 'inherit', border: '1px solid #cbd5e1' }}
                   />
 
-                  <div style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 500, color: (slot.capacity || 30) - (slot.enrolledCount || 0) < 5 ? '#ef4444' : 'inherit' }} title="Remaining Capacity">
+                  <div className={`offering-slot-seats${(slot.capacity || 30) - (slot.enrolledCount || 0) < 5 ? ' is-low' : ''}`} title="Remaining Capacity">
                     {Math.max(0, (slot.capacity || 30) - (slot.enrolledCount || 0))} rm
                   </div>
 
                   <button
                     type="button"
+                    className="offering-slot-delete"
                     onClick={() => removeSlot(index)}
-                    style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                     title="Remove Slot"
+                    aria-label="Remove slot"
                   >
                     <Trash2 size={16} />
                   </button>
                 </div>
               ))
             )}
+          </div>
           </div>
           </div>
 
