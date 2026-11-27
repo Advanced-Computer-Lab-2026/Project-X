@@ -153,6 +153,42 @@
 .slot-modal-toast.toast-error > svg { color:var(--red); }
 .spin { animation:slot-change-spin 1s linear infinite; }
 @keyframes slot-change-spin { to { transform:rotate(360deg); } }
+
+/* Keep slot-change review details comfortably readable at normal zoom. */
+.slot-request-modal-header h3 { font-size:20px; }
+.slot-request-modal-course-name { font-size:13px; }
+.slot-request-status { font-size:11px; }
+.slot-request-modal-section h5 { color:var(--ink);font-size:11px;letter-spacing:.07em; }
+.slot-request-link-btn { font-size:12px; }
+.slot-request-grid-2,.slot-request-grid-3 { gap:14px 18px; }
+.slot-request-grid-2 dt,.slot-request-grid-3 dt,.slot-request-slot-card dt,.slot-request-replacement-card dt,.slot-request-response-note dt,.slot-request-responded-by dt { color:var(--muted);font-size:10px;letter-spacing:.035em; }
+.slot-request-grid-2 dd,.slot-request-grid-3 dd,.slot-request-slot-card dd,.slot-request-replacement-card dd,.slot-request-response-note dd,.slot-request-responded-by dd { font-size:13px;line-height:1.55; }
+.slot-request-slot-top b { font-size:13px; }
+.slot-request-group-tag { font-size:11px; }
+.slot-request-note-box p { font-size:13px;line-height:1.65; }
+.slot-request-no-note,.slot-request-notice,.slot-request-modal-tip { font-size:12px;line-height:1.6; }
+.slot-request-notice b { font-size:13px; }
+.slot-request-modal-meta { font-size:10px; }
+.slot-section-subtitle { color:var(--ink);font-size:13px;line-height:1.6; }
+.slot-comparison-current { padding:12px 14px;font-size:12px; }
+.slot-comparison-current b { font-size:13px;line-height:1.5; }
+.slot-comparison-tag { font-size:10px; }
+.slot-comparison-item { gap:13px;padding:13px 14px; }
+.slot-comparison-item-main { gap:4px; }
+.slot-comparison-item-main b { font-size:13px;line-height:1.45; }
+.slot-comparison-item-main span { color:var(--ink);font-size:12px;line-height:1.5; }
+.slot-comparison-item-status { flex-wrap:wrap;justify-content:flex-end; }
+.slot-seat-badge { font-size:10px;padding:4px 7px; }
+.slot-clash-badge { font-size:10px;padding:4px 7px; }
+.slot-comparison-item.disabled { opacity:.78; }
+.slot-change-optional { font-size:12px; }
+.slot-decision-note-label { font-size:13px; }
+.slot-decision-note-label textarea { font-size:13px; }
+.slot-char-count { font-size:10px; }
+.slot-btn-reject { font-size:12px; }
+.slot-change-error,.slot-change-success { font-size:12px; }
+.slot-change-error span { color:var(--ink); }
+
 @media (max-width:720px) {
   .slot-request-filter-panel { grid-template-columns:repeat(2,minmax(0,1fr));padding:12px; }
   .slot-request-search { grid-column:1/-1; }
@@ -170,4 +206,8 @@
   .slot-request-modal-overlay { padding:10px; }
   .slot-request-modal-header,.slot-request-modal-body,.slot-request-modal-footer { padding-inline:14px; }
   .slot-request-grid-2,.slot-request-grid-3 { grid-template-columns:1fr; }
+  .slot-comparison-item-details { align-items:flex-start;flex-direction:column; }
+  .slot-comparison-item-status { justify-content:flex-start; }
+  .slot-request-modal-section-title { align-items:flex-start;gap:10px; }
+  .slot-change-optional { text-align:right; }
 }
