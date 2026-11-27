@@ -751,18 +751,16 @@ tr:hover .student-avatar { transform:scale(1.04); }
 /* Student-record tabs: one simple, consistent EtchStyle surface across every section. */
 .app .academic-record-page .academic-record-tabs {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 8px;
   max-width: 100%;
   margin: 0 0 18px;
   padding: 0 2px 11px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  overflow-x: visible;
   border-bottom: 1px solid var(--line);
 }
 .app .academic-record-page .academic-record-tabs [role="tab"] {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-height: 44px;
   padding: 0 15px;
   border: 1px solid var(--line);
@@ -771,7 +769,7 @@ tr:hover .student-avatar { transform:scale(1.04); }
   color: var(--ink);
   font-size: 13px;
   line-height: 1.35;
-  white-space: nowrap;
+  white-space: normal;
 }
 .app .academic-record-page .academic-record-tabs [role="tab"]:hover {
   transform: translateY(-1px);

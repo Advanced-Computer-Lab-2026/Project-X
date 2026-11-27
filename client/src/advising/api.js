@@ -116,6 +116,11 @@ export const getEligibleCourses = (id, termId, signal) => planRequest(id, '/elig
 export const addDraftCourse = (id, termId, courseCode) => planRequest(id, '/draft/courses', { termId, method: 'POST', body: { courseCode } });
 export const removeDraftCourse = (id, termId, courseCode) => planRequest(id, `/draft/courses/${encodeURIComponent(courseCode)}`, { termId, method: 'DELETE' });
 export const getDraftValidation = (id, termId, signal) => planRequest(id, '/draft/validation', { termId, signal });
+// FR60: plan a Bachelor Project and its optional additional courses on an advising draft.
+export const getBachelorProject = (id, termId, signal) => planRequest(id, '/bachelor-project', { termId, signal });
+export const saveBachelorProject = (id, termId, { season, additionalOfferingIds, graduatingWithinOneYear }) => planRequest(id, '/bachelor-project', { termId, method: 'PUT', body: { season, additionalOfferingIds, graduatingWithinOneYear } });
+export const removeBachelorProject = (id, termId) => planRequest(id, '/bachelor-project', { termId, method: 'DELETE' });
+export const checkBachelorProject = (id, termId, { season, additionalOfferingIds, graduatingWithinOneYear }) => planRequest(id, '/bachelor-project/check', { termId, method: 'POST', body: { season, additionalOfferingIds, graduatingWithinOneYear } });
 
 // Review, processing and reopening of the advising schedule (FR80-82).
 export const markScheduleReady = (id, termId) => request(`${schedulePath(id)}/ready-for-review`, { method: 'POST', body: { termId } });

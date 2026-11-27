@@ -27,6 +27,31 @@ const studentScheduleSchema = new mongoose.Schema(
       slots: [{ slotId: { type: mongoose.Schema.Types.ObjectId, required: true }, type: { type: String, enum: ['Lecture', 'Tutorial', 'Lab'], required: true },
         meetingNumber: Number, group: String, day: String, period: Number, startTime: String, endTime: String, location: String }],
     }],
+    // FR60: the Bachelor Project planned on this draft. Additional courses use the linked extra-hours request.
+    bachelorProject: {
+      type: new mongoose.Schema({
+        season: { type: String, enum: ['Winter', 'Spring'], required: true },
+        academicTerm: { type: mongoose.Schema.Types.ObjectId, ref: 'AcademicTerm', required: true },
+        academicTermName: { type: String, default: '' },
+        additionalCourses: [{
+          _id: false,
+          offeringId: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseOffering', required: true },
+          courseCode: { type: String, required: true },
+          courseName: { type: String, required: true },
+          creditHours: { type: Number, default: null, min: 0 },
+          contactHours: { type: Number, default: null, min: 0 },
+          category: { type: String, enum: ['Core', 'Humanities'], required: true },
+        }],
+        graduatingWithinOneYear: { type: Boolean, default: false },
+        extraHoursRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'ExtraHoursRequest', default: null },
+        addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        addedByRole: String,
+        addedAt: Date,
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        updatedAt: Date,
+      }, { _id: false }),
+      default: null,
+    },
     // FR80-82: every review, processing and reopening action, who did it, and the reopening reason.
     workflowHistory: [{
       action: { type: String, enum: ['Ready for Student Review', 'Processed', 'Reopened'], required: true },
