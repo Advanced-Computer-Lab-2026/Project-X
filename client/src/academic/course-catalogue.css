@@ -1,3 +1,10 @@
+.app .academic-configuration-page > .portal-content { padding-top:16px; }
+.app .academic-configuration-page .academic-tabs { margin-top:0;gap:10px;flex-wrap:wrap; }
+.app .academic-configuration-page .academic-tabs > .subtle-button { min-height:44px;padding:10px 18px;font-size:15px;font-weight:600; }
+.app .academic-configuration-page .directory-section { padding-top:14px; }
+.app .academic-configuration-page .section-heading { margin-bottom:12px; }
+.app .academic-configuration-page .catalogue-source-note { padding:9px 14px;margin-bottom:10px; }
+.app .academic-configuration-page .course-catalogue-page .directory-toolbar { min-height:58px;padding:8px 16px; }
 .course-catalogue-page { width:100%;margin:0 auto; }
 .course-catalogue-page .section-heading { align-items:flex-start;gap:18px;margin-bottom:18px; }
 .course-catalogue-page .section-heading h2 { margin:5px 0 7px;font-size:clamp(27px,2.4vw,35px);line-height:1.15; }
@@ -17,7 +24,7 @@
 .course-catalogue-page .catalogue-table tbody tr:hover { background:color-mix(in srgb,var(--teal) 6%,var(--surface));box-shadow:inset 3px 0 0 var(--gold); }
 .course-catalogue-page .catalogue-table tbody tr:focus-visible { outline:2px solid var(--teal);outline-offset:-2px; }
 .course-catalogue-page .catalogue-table th:first-child,.course-catalogue-page .catalogue-table td:first-child { position:sticky;left:0;z-index:1;background:var(--surface); }
-.course-catalogue-page .catalogue-table th:first-child { z-index:2;background:var(--paper); }
+.course-catalogue-page .catalogue-table th:first-child { z-index:2;background:var(--table-header-bg); }
 .course-catalogue-page .catalogue-table tbody tr:hover td:first-child { background:color-mix(in srgb,var(--teal) 6%,var(--surface)); }
 .course-catalogue-page .course-identity { min-width:190px; }
 .course-catalogue-page .course-identity b { color:var(--teal);font-size:14px; }
