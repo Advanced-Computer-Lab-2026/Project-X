@@ -615,7 +615,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
 
       {/* Search (FR 66) & Filter Toolbar (FR 67) */}
       <div className="slot-request-filter-panel" aria-label="Search and filter mandatory course removal requests">
-        <label className="slot-request-search">
+        <div className="removal-request-search">
           <Search size={15} />
           <input
             type="text"
@@ -628,15 +628,16 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
             <button
               type="button"
               aria-label="Clear search"
-              onClick={() => {
+              onClick={(event) => {
                 setSearchInput('');
                 setSearch('');
+                event.currentTarget.parentElement.querySelector('input')?.focus();
               }}
             >
               <X size={13} />
             </button>
           )}
-        </label>
+        </div>
 
         <label>
           <span>Request status</span>
@@ -738,7 +739,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       {requests.length > 0 && (
         <div className="slot-change-cards" style={{ paddingTop: 14 }}>
           {requests.map((item) => {
-            const submittingAdvisor = item.requestedBy?.fullName || 'Assigned Advisor';
+            const submittingAdvisor = item.requestedBy?.fullName || 'Not recorded';
             return (
               <article
                 className="slot-request-card slot-request-card-selectable"
@@ -870,7 +871,7 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
                   <h5>Advisor submission & reason</h5>
                 </div>
                 <dl className="slot-request-grid-2">
-                  <div><dt>Submitting Advisor</dt><dd>{detailItem.requestedBy?.fullName || 'Assigned Advisor'}</dd></div>
+                  <div><dt>Submitting Advisor</dt><dd>{detailItem.requestedBy?.fullName || 'Not recorded'}</dd></div>
                   <div><dt>Advisor GUC Email</dt><dd>{detailItem.requestedBy?.email || '—'}</dd></div>
                   {detailItem.reasonCategory && (
                     <div style={{ gridColumn: '1 / -1' }}>
