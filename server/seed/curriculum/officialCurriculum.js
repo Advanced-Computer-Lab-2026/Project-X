@@ -2,17 +2,18 @@
 // every entry records the worksheet row it came from, and anything the workbook leaves
 // open is listed in `flags` instead of being filled in.
 //
-// The workbook gives CONTACT hours (lecture / tutorial / lab / total per week). It has no
-// credit-hour column, no offering season, and no official elective codes.
+// The curriculum sheet gives lecture / tutorial / lab / total hours. The catalogue's
+// creditHours value is sourced from Total Hours; the sheet gives no offering season or
+// official elective codes.
 export const SOURCE = {
-  workbook: 'GUC_316_70_71577_2026-10-05T10_27_22.xlsx',
+  workbook: 'University Scheduling System Requirements.xlsx',
   sheet: 'MET and DMET Curriculum',
   note: '2 hours = 1 lecture or 1 tutorial or 1 lab. The 8th semester is the bachelor project.',
 };
 
 // scope: 'Common' (both majors), 'CS' ("For CSEN Major") or 'DMET' ("For DMET Major").
 const course = (row, code, title, lecture, tutorial, lab, total, prerequisites, semester, scope, extra = {}) => ({
-  code, title, hours: { lecture, tutorial, lab, total }, prerequisites,
+  code, title, type: 'core', hours: { lecture, tutorial, lab, total }, prerequisites,
   placements: [{ semester, scope, row }], flags: [], ...extra,
 });
 
@@ -101,7 +102,7 @@ export const CURRICULUM = [
 // "Usually assigned from semesters 1-4". The workbook gives only a total number of hours:
 // no semester, no lecture/tutorial split and no prerequisites.
 const language = (row, code, title, total, category, extra = {}) => ({
-  code, title, category, hours: { lecture: null, tutorial: null, lab: null, total }, prerequisites: [],
+  code, title, category, type: category === 'German' ? 'huma' : 'core', hours: { lecture: null, tutorial: null, lab: null, total }, prerequisites: [],
   placements: [], row, flags: ['The workbook gives no semester, no lecture/tutorial split and no prerequisites for this course.'], ...extra,
 });
 export const LANGUAGE_COURSES = [

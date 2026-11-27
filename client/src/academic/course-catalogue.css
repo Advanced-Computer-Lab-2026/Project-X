@@ -26,7 +26,7 @@
 .course-type-badge.elective { border-color:color-mix(in srgb,var(--gold) 40%,var(--line));background:color-mix(in srgb,var(--gold) 11%,var(--surface));color:#8d682d; }
 .course-type-badge.huma { border-color:#cad9ee;background:#eef3fa;color:#3f5f8a; }
 .course-type-badge.unclassified { border-color:var(--line);background:var(--paper);color:var(--muted); }
-.course-catalogue-page .catalogue-unavailable { display:inline-flex;color:var(--muted);font-size:12px;line-height:1.4; }
+.course-catalogue-page .catalogue-unavailable,.course-catalogue-workspace .catalogue-unavailable { display:inline-flex;color:var(--muted);font-size:12px;line-height:1.4; }
 .course-catalogue-page .catalogue-prerequisites { max-width:190px;white-space:normal; }
 .course-catalogue-page .row-open { width:36px;height:36px;border:1px solid transparent;border-radius:50%;transition:transform .16s ease,border-color .16s ease,background .16s ease; }
 .course-catalogue-page .row-open:hover { transform:translateX(2px);border-color:var(--teal);background:var(--soft); }

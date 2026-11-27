@@ -4,8 +4,8 @@ const courseSchema = new mongoose.Schema(
   {
     code: { type: String, required: [true, 'Course code is required.'], trim: true, uppercase: true, unique: true },
     name: { type: String, required: [true, 'Course name is required.'], trim: true },
-    // The curriculum workbook gives weekly contact hours, not credit hours. Keep these
-    // values separate so importing official curriculum never fabricates credit values.
+    // The catalogue uses the curriculum sheet's Total Hours value for course credit hours.
+    // The lecture/tutorial/lab breakdown remains separately available as contactHours.
     creditHours: { type: Number, min: [Number.EPSILON, 'Credit hours must be positive.'], default: null },
     contactHours: {
       lecture: { type: Number, min: 0, default: null },
