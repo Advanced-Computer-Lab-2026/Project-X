@@ -102,3 +102,9 @@
   .course-record-actions { justify-content:stretch; }
   .course-record-actions button { flex:1 1 100%; }
 }
+.modal-backdrop.course-delete-backdrop { z-index:120;display:grid;place-items:center;padding:clamp(16px,3vw,32px);background:rgba(8,20,18,.46);backdrop-filter:blur(3px); }
+.modal-backdrop.course-delete-backdrop .modal.confirm-modal { width:min(440px,100%) !important;min-height:0;padding:28px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 20px 50px rgba(8,20,18,.22);color:var(--ink);animation:modal-in .2s ease both; }
+.course-delete-backdrop .eyebrow { font-size:12px; }
+.course-delete-backdrop .modal > p { font-size:14px;line-height:1.6;color:var(--muted); }
+.course-delete-backdrop .modal-note { font-size:13px;line-height:1.5; }
+.course-delete-backdrop button { min-height:36px;font-family:inherit;font-size:14px; }

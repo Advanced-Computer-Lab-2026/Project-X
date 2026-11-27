@@ -636,6 +636,8 @@ tr:hover .student-avatar { transform:scale(1.04); }
 .student-record .record-assignment p { margin-top:12px;font-size:12px;line-height:1.55; }
 .student-record .record-timeline { margin:0;padding:2px 0 0 4px; }
 .student-record .record-timeline .timeline-item { align-items:flex-start;gap:11px;padding-bottom:15px;color:var(--ink);font-size:13px;line-height:1.5;overflow-wrap:anywhere; }
+.student-record .record-timeline .timeline-dot { flex:none;margin-top:6px; }
+.student-record .record-timeline .timeline-item:not(:last-child)::after { top:16px;bottom:-3px;height:auto; }
 .student-record .record-timeline .timeline-item:last-child { padding-bottom:0; }
 .student-record .record-timeline .table-muted { font-size:13px;line-height:1.5; }
 .student-record .record-actions { display:grid;gap:11px;padding:17px;border:1px solid var(--line);border-radius:10px;background:var(--paper); }
