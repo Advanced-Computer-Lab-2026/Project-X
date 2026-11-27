@@ -119,6 +119,7 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 .account-popover { position:absolute;right:0;top:48px;z-index:100;width:240px;max-width:85vw;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow);padding:16px;display:grid;gap:12px; }
 .account-popover small { color:var(--muted); }
 .account-popover .text-button { text-align:left; }
+.account-popover .account-wallet-link { display:flex;align-items:center;justify-content:flex-start;gap:8px; }
 .app .nav-drawer { width:256px; }
 .app .side-nav { padding:8px; }
 .app .side-nav-item { font-size:14px;min-height:42px; }
@@ -147,6 +148,15 @@ body.workspace-page-open .workspace-breadcrumb { display:none; }
 .app .student-shortcuts+ .dashboard-content { padding-top:32px;padding-bottom:40px; }
 .app .overview-strip { grid-template-columns:1.1fr repeat(3,minmax(0,1fr)); }
 .dashboard-shortcuts { display:flex;flex-wrap:wrap;gap:12px;margin-top:24px; }
+/* Shortcut hover stays inside a rounded button, without the shared raised-button shadow. */
+.app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut { border-radius:10px;padding-inline:16px;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease; }
+.app :is(.staff-shortcuts,.student-shortcuts .dashboard-shortcuts) .dashboard-shortcut:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--teal) 5%,var(--surface));border-bottom-color:transparent;color:var(--teal);box-shadow:inset 0 -3px 0 var(--gold);filter:none;transform:none; }
+/* Composite searches own their focus indicator; their borderless input must not draw a second one. */
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within { border-color:var(--teal);outline:2px solid var(--teal);outline-offset:2px;box-shadow:none; }
+:is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within input:is(:focus,:focus-visible) { outline:none;border:0;box-shadow:none;background:transparent; }
+@media (forced-colors:active) {
+  :is(.app,.workspace-page) :is(.search-input,.removal-request-search,.notification-inbox-search):focus-within { outline-color:Highlight; }
+}
 .workspace-welcome .subtle-button { background:#fff;color:#174e48;border-color:#fff;min-height:44px;gap:8px; }
 .dashboard-facts { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:16px 0;padding:20px 0;border-block:1px solid var(--line);gap:16px; }
 .dashboard-facts dt { color:var(--muted); }
