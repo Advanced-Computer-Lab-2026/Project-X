@@ -7,6 +7,8 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView, inclusiveDeadline } from '../services/schedulingRules.js';
 import { findSwapDestinationGroups } from './schedulingController.js';
+import { notifyStudentWorkflowTransition } from '../services/studentWorkflowNotifications.js';
+import { expireOpenRequests } from '../services/scheduleSwapExpiry.js';
 
 const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
 const swapHandler = fn => async (req, res) => {
@@ -80,26 +82,6 @@ function swapDeadline(term) {
   return deadline;
 }
 
-async function expireOpenRequests({ requesterId = null, termId = null } = {}) {
-  const filter = { status: 'Open' };
-  if (requesterId) filter.requester = requesterId;
-  if (termId) filter.academicTerm = termId;
-  const requests = await ScheduleSwapRequest.find(filter).select('_id academicTerm');
-  if (!requests.length) return;
-  const terms = await AcademicTerm.find({ _id: { $in: [...new Set(requests.map(request => String(request.academicTerm)))] } })
-    .select('_id swapDeadline');
-  const deadlineByTerm = new Map(terms.map(term => [String(term._id), term.swapDeadline && inclusiveDeadline(term.swapDeadline)]));
-  const now = Date.now();
-  const expiredIds = requests.filter(request => {
-    const deadline = deadlineByTerm.get(String(request.academicTerm));
-    return Number.isFinite(deadline) && deadline <= now;
-  }).map(request => request._id);
-  if (expiredIds.length) {
-    await ScheduleSwapRequest.updateMany({ _id: { $in: expiredIds }, status: 'Open' },
-      { $set: { status: 'Expired', expiredAt: new Date(now) } });
-  }
-}
-
 function serializeRequest(request, viewerId, termName = '') {
   return {
     requestId: String(request._id), status: request.status, createdAt: request.createdAt, updatedAt: request.updatedAt,
@@ -155,6 +137,29 @@ export const createSwapRequest = swapHandler(async (req, res) => {
       requester: student._id, academicTerm: term._id, requesterSchedule: record._id,
       currentGroup: groupSnapshot(currentTemplate, record), currentSchedule: plainCourses(record.courses), desiredGroups,
     }], { session });
+    const destinationSchedules = await StudentSchedule.find({
+      academicTerm: term._id, template: { $in: desiredGroups.map(group => group.templateId) },
+      student: { $ne: student._id }, status: 'Processed', complete: true, validationIssues: { $size: 0 },
+    }).session(session).lean();
+    const eligibleIds = [...new Set(destinationSchedules.filter(candidate => {
+      if (!candidate.courses?.length || !sameSubjects(record.courses, candidate.courses)
+        || !sameCourseOfferings(record.courses, candidate.courses)) return false;
+      try { assertCompleteCourses(candidate.courses); return true; }
+      catch (error) { if (error instanceof SchedulingError) return false; throw error; }
+    }).map(candidate => String(candidate.student)))];
+    const eligibleStudents = eligibleIds.length
+      ? await Student.find({ _id: { $in: eligibleIds }, type: 'Normal', role: 'NORMAL_STUDENT', active: true, accountStatus: 'ACTIVE' })
+        .select('_id').session(session).lean()
+      : [];
+    for (const recipient of eligibleStudents) {
+      await notifyStudentWorkflowTransition({
+        studentId: recipient._id, studentType: 'Normal', actorId: student._id, actorRole: student.role,
+        eventAction: 'WHOLE_SCHEDULE_SWAP_OPENED', eventKey: `swap:${request._id}:opened`,
+        notificationType: 'WHOLE_SCHEDULE_SWAP_OPENED', title: 'A group swap is available',
+        message: 'A whole-schedule group swap request is open for your current group.', relatedEntityId: request._id,
+        details: { swapRequestId: String(request._id), academicTermId: String(term._id) }, session,
+      });
+    }
     return request;
   });
   res.status(201).json({ success: true, data: { request: serializeRequest(created, req.user.id) } });
@@ -273,6 +278,16 @@ export const completeSwapRequest = swapHandler(async (req, res) => {
     { $set: { status: 'Completed', completedBy: completer._id, completedByGroup: completerGroup, completedAt: new Date() } },
     { new: true, session });
     requireRule(completed, 'Another student already completed or changed this request.', 409);
+    const recipients = [...new Set([String(requester._id), String(completer._id)])];
+    for (const studentId of recipients) {
+      await notifyStudentWorkflowTransition({
+        studentId, studentType: 'Normal', actorId: completer._id, actorRole: completer.role,
+        eventAction: 'WHOLE_SCHEDULE_SWAP_COMPLETED', eventKey: `swap:${request._id}:completed`,
+        notificationType: 'WHOLE_SCHEDULE_SWAP_COMPLETED', title: 'Group swap completed',
+        message: 'Your whole-schedule group swap has been completed.', relatedEntityId: request._id,
+        details: { swapRequestId: String(request._id), academicTermId: String(term._id) }, session,
+      });
+    }
     return { completed: true, requesterGroup, completerGroup };
   });
   requireRule(!result.expired, 'The swap deadline has passed; this request is now expired.', 409);

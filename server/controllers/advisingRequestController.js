@@ -18,6 +18,9 @@ import {
 } from '../services/advisingAllowance.js';
 import { validateScheduleDetailed, issueToString } from '../services/advisingValidation.js';
 import { deriveScheduleWorkflow } from '../services/advisingStatus.js';
+import { inTransaction } from '../services/advisingSlots.js';
+import { advanceAdvisingWorkflowRevision } from '../services/advisingWorkflowRevision.js';
+import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from '../services/coordinatorWorkflowNotifications.js';
 import { mandatoryCourseRecords, removalEvidence, removalReasonIssue } from '../services/mandatoryRemoval.js';
 import { findAdvisingStudent } from './advisingStudentController.js';
 
@@ -26,6 +29,26 @@ const MAX_SEARCH_LENGTH = 100;
 
 const fail = (res, status, code, message, hint) =>
   res.status(status).json({ success: false, error: { code, message, hint } });
+
+const isTransactionUnsupported = (error) =>
+  error?.code === 20 ||
+  error?.codeName === 'IllegalOperation' ||
+  /transaction numbers are only allowed|transactions are not supported|replica set|sessions are not supported/i.test(
+    error?.message || ''
+  );
+
+function handleTransactionError(error, res, next) {
+  if (isTransactionUnsupported(error)) {
+    return fail(
+      res,
+      503,
+      'TRANSACTION_REQUIRED',
+      'The request was not changed because this database cannot provide an atomic workflow update.',
+      'Use the configured replica-set database, then retry the request.'
+    );
+  }
+  return next(error);
+}
 
 const isObjectId = (value) =>
   typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) && mongoose.isValidObjectId(value);
@@ -55,66 +78,19 @@ function parseDate(value, label, endOfDay = false) {
   return { date };
 }
 
-function isTransactionUnsupported(error) {
-  return (
-    error?.code === 20 ||
-    error?.codeName === 'IllegalOperation' ||
-    /transaction numbers are only allowed|transactions are not supported|replica set|sessions are not supported/i.test(
-      error?.message || ''
-    )
-  );
-}
-
-async function runInTransaction(work) {
-  let session = null;
-  try {
-    session = await mongoose.startSession();
-  } catch {
-    session = null;
-  }
-
-  if (!session || typeof session.withTransaction !== 'function') {
-    return work(null);
-  }
-
-  try {
-    let result;
-    await session.withTransaction(async () => {
-      result = await work(session);
-    });
-    return result;
-  } catch (error) {
-    if (isTransactionUnsupported(error)) {
-      return work(null);
-    }
-    throw error;
-  } finally {
-    if (typeof session.endSession === 'function') {
-      try {
-        await session.endSession();
-      } catch {
-        // Session cleanup error should not mask transaction outcome.
-      }
-    }
-  }
-}
-
-async function syncStudentPendingStatus(studentId, session = null) {
+async function syncStudentPendingStatus(studentId, session) {
+  if (!session) throw new Error('Advising request transitions require a transaction session.');
   let query = AdvisingRequest.findOne({
     student: studentId,
     status: 'Pending',
   }).sort({ createdAt: -1 });
 
-  if (session && typeof query.session === 'function') {
-    query = query.session(session);
-  }
+  query = query.session(session);
 
   const pending = await query;
-  await Student.findByIdAndUpdate(
-    studentId,
-    { pendingRequestType: pending ? pending.requestType : 'None' },
-    session ? { session } : {}
-  );
+  await advanceAdvisingWorkflowRevision(studentId, session, {
+    pendingRequestType: pending ? pending.requestType : 'None',
+  });
 }
 
 async function releaseCourseEntrySeats(entry, session = null) {
@@ -444,7 +420,17 @@ export async function createMandatoryRemovalRequest(req, res, next) {
       );
     }
 
-    const created = await runInTransaction(async (session) => {
+    const created = await inTransaction(async (session) => {
+      // Recheck inside the write transaction. If two submissions race, the
+      // student workflowRevision write below forces a retry, which sees the
+      // winner's pending request before creating another one.
+      const pending = await AdvisingRequest.findOne({
+        student: student._id,
+        requestType: 'Mandatory Course Removal',
+        courseCode: latestAttempt.courseCode,
+        status: 'Pending',
+      }).session(session);
+      if (pending) return { conflict: true };
       const docs = await AdvisingRequest.create(
         [
           {
@@ -460,19 +446,39 @@ export async function createMandatoryRemovalRequest(req, res, next) {
             status: 'Pending',
           },
         ],
-        session ? { session } : {}
+        { session }
       );
       const doc = Array.isArray(docs) ? docs[0] : docs;
       await syncStudentPendingStatus(student._id, session);
-      return doc;
+      const notice = await notifyCoordinatorsOfWorkflowTransition({
+        studentId: doc.student,
+        actorId: req.user.id,
+        actorRole: req.user.role,
+        eventAction: 'MANDATORY_COURSE_REMOVAL_SUBMITTED',
+        eventKey: `mandatory-course-removal:${doc._id}`,
+        notificationType: 'MANDATORY_COURSE_REMOVAL_SUBMITTED',
+        title: 'Mandatory-course removal request submitted',
+        message: 'A mandatory-course removal request is awaiting Coordinator review.',
+        relatedEntityId: doc._id,
+        details: { requestId: String(doc._id), requestType: doc.requestType, courseCode: doc.courseCode },
+        session,
+      });
+      return { doc, notice };
     });
 
-    const populated = await populateRequestQuery(AdvisingRequest.findById(created._id)).lean();
+    if (created.conflict) {
+      return fail(res, 409, 'DUPLICATE_PENDING_REQUEST',
+        `A pending mandatory-course removal request for ${latestAttempt.courseCode} already exists for this student.`,
+        'Wait for the Coordinator to decide on the existing request.');
+    }
+
+    logNoActiveCoordinatorRecipients(created.notice);
+    const populated = await populateRequestQuery(AdvisingRequest.findById(created.doc._id)).lean();
 
     return res.status(201).json({
       success: true,
       message: 'Mandatory-course removal request submitted for Coordinator review.',
-      data: populated || created,
+      data: populated || created.doc,
     });
   } catch (error) {
     next(error);
@@ -735,11 +741,9 @@ export async function decideAdvisingRequestStaff(req, res, next) {
 
     let removedFromDraftCount = 0;
 
-    const result = await runInTransaction(async (session) => {
+    const result = await inTransaction(async (session) => {
       let findReqQuery = AdvisingRequest.findById(requestId);
-      if (session && typeof findReqQuery.session === 'function') {
-        findReqQuery = findReqQuery.session(session);
-      }
+      findReqQuery = findReqQuery.session(session);
       const request = await findReqQuery;
 
       if (!request) {
@@ -786,7 +790,7 @@ export async function decideAdvisingRequestStaff(req, res, next) {
             status: { $in: ['failed', 'unattended'] },
           },
           { $set: { removalApproved: true } },
-          session ? { session } : {}
+          { session }
         );
 
         removedFromDraftCount = await removeCourseFromUnprocessedDrafts({
@@ -796,7 +800,7 @@ export async function decideAdvisingRequestStaff(req, res, next) {
         });
       }
 
-      await request.save(session ? { session } : {});
+      await request.save({ session });
       await syncStudentPendingStatus(request.student, session);
 
       return { request };
@@ -817,6 +821,6 @@ export async function decideAdvisingRequestStaff(req, res, next) {
       removedFromDraftCount,
     });
   } catch (error) {
-    next(error);
+    handleTransactionError(error, res, next);
   }
 }

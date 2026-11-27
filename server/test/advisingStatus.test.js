@@ -7,6 +7,11 @@ import Student from '../models/Student.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
+import CourseRecord from '../models/CourseRecord.js';
+import Course from '../models/Course.js';
+import CourseOffering from '../models/CourseOffering.js';
 import { deriveStudentWorkflow, deriveTermWorkflows, wasReopened } from '../services/advisingStatus.js';
 import { getAdvisingStudents } from '../controllers/advisingStudentController.js';
 
@@ -74,11 +79,11 @@ test('a stale stored Change Request Pending is ignored when nothing is pending',
   assert.equal(deriveStudentWorkflow(s, schedule(s, WINTER, 'Ready for Student Review'), 0).workflowStatus, 'Ready for Student Review');
 });
 
-test('approval and payment statuses without records of their own still come from the stored value', () => {
+test('approval and payment labels without authoritative records are not trusted', () => {
   const s = student(1, 'Pending Approval', { blockingStep: 'Coordinator approval' });
   const result = deriveStudentWorkflow(s, schedule(s, WINTER, 'Draft'));
-  assert.equal(result.workflowStatus, 'Pending Approval');
-  assert.equal(result.blockingStep, 'Coordinator approval');
+  assert.equal(result.workflowStatus, 'Draft');
+  assert.notEqual(result.blockingStep, 'Coordinator approval');
 });
 
 // ---------------------------------------------------------------- one term at a time
@@ -93,8 +98,14 @@ function mockTermData({ students, schedules, requests = [] }) {
     const ids = filter.schedule.$in.map(String);
     return query(requests.filter(r => ids.includes(String(r.schedule)) && r.status === filter.status));
   });
+  mock.method(AdvisingRequest, 'find', () => query([]));
+  mock.method(ExtraHoursRequest, 'find', () => query([]));
+  mock.method(CourseRecord, 'find', () => query([]));
+  mock.method(Course, 'find', () => query([]));
+  mock.method(CourseOffering, 'find', () => query([]));
   mock.method(Student, 'find', () => query(students));
   mock.method(AcademicTerm, 'exists', (filter) => query([String(WINTER), String(SUMMER)].includes(String(filter._id)) ? { _id: filter._id } : null));
+  mock.method(AcademicTerm, 'findById', (termId) => query([String(WINTER), String(SUMMER)].includes(String(termId)) ? { _id: termId, name: 'Winter 2026', season: 'Winter' } : null));
   return seen;
 }
 
@@ -104,7 +115,7 @@ test('Req 59: a draft in Summer does not change the Winter status of the same st
   const summer = schedule(ziad, SUMMER, 'Draft', { validationIssues: ['a', 'b', 'c', 'd'] });
   mockTermData({ students: [ziad], schedules: [winter, summer] });
   assert.equal((await deriveTermWorkflows([ziad], WINTER)).get(String(ziad._id)).workflowStatus, 'Ready for Student Review');
-  assert.equal((await deriveTermWorkflows([ziad], SUMMER)).get(String(ziad._id)).blockingStep, 'Resolve 4 validation issues');
+  assert.equal((await deriveTermWorkflows([ziad], SUMMER)).get(String(ziad._id)).workflowStatus, 'Draft');
 });
 
 test('pending requests are only looked up for Ready schedules and counted per schedule', async () => {
@@ -112,11 +123,14 @@ test('pending requests are only looked up for Ready schedules and counted per sc
   const ready = schedule(a, WINTER, 'Ready for Student Review');
   const draft = schedule(b, WINTER, 'Draft');
   const seen = mockTermData({ students: [a, b], schedules: [ready, draft], requests: [
-    { schedule: ready._id, status: 'Pending' }, { schedule: ready._id, status: 'Pending' }, { schedule: ready._id, status: 'Rejected' },
+    { _id: oid(300), student: a._id, academicTerm: WINTER, schedule: ready._id, status: 'Pending' },
+    { _id: oid(301), student: a._id, academicTerm: WINTER, schedule: ready._id, status: 'Pending' },
+    { _id: oid(302), student: a._id, academicTerm: WINTER, schedule: ready._id, status: 'Rejected' },
   ] });
   const map = await deriveTermWorkflows([a, b], WINTER);
   assert.deepEqual(seen.requestFilters[0].schedule.$in.map(String), [String(ready._id)]);
-  assert.equal(map.get(String(a._id)).blockingStep, 'Approve or reject 2 pending slot-change requests');
+  assert.equal(map.get(String(a._id)).workflowStatus, 'Change Request Pending');
+  assert.ok(map.get(String(a._id)).blockingReasons.some(reason => /2 slot-change requests? are still pending\./.test(reason)), JSON.stringify(map.get(String(a._id)).blockingReasons));
   assert.equal(map.get(String(b._id)).workflowStatus, 'Draft');
 });
 

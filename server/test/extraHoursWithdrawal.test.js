@@ -16,7 +16,8 @@ function fixture(overrides = {}) {
   const state = { request: { ...original(), ...overrides }, student: { _id: 'student', pendingRequestType: 'Extra Hours', workflowStatus: 'Draft' }, writes: 0, otherPending: false, failStudent: false, beforeWrite: null };
   const requests = {
     findOne: filter => query(matches(state.request, filter) ? state.request : null),
-    findOneAndUpdate: async (filter, update) => {
+    findOneAndUpdate: async (filter, update, options) => {
+      assert.ok(options.session);
       state.beforeWrite?.();
       if (!matches(state.request, filter)) return null;
       state.writes++; Object.assign(state.request, structuredClone(update.$set));
@@ -25,9 +26,15 @@ function fixture(overrides = {}) {
     },
     exists: () => query(state.otherPending),
   };
-  const students = { updateOne: async (filter, update) => {
+  const students = { updateOne: async (filter, update, options) => {
+    assert.ok(options.session);
     if (state.failStudent) throw Error('storage failure');
-    if (matches(state.student, filter)) Object.assign(state.student, update.$set);
+    if (matches(state.student, filter)) {
+      if (update.$inc) for (const [key, value] of Object.entries(update.$inc)) state.student[key] = (state.student[key] || 0) + value;
+      if (update.$set) Object.assign(state.student, update.$set);
+      return { matchedCount: 1 };
+    }
+    return { matchedCount: 0 };
   } };
   let queue = Promise.resolve();
   const transact = work => {
@@ -49,7 +56,8 @@ test('FR96 withdraws only the request, retains course/cost evidence, records act
   assert.deepEqual(state.request.courses, original().courses); assert.equal(state.request.totalCost, 2400);
   assert.equal(state.request.statusHistory.at(-1).status, 'Withdrawn'); assert.equal(state.request.statusHistory.at(-1).actorRole, 'ADVISOR');
   assert.equal(state.student.pendingRequestType, 'None'); assert.equal(state.student.workflowStatus, 'Draft');
-  assert.equal((await run()).replay, true); assert.equal(state.writes, 1); assert.equal(state.request.statusHistory.length, 2);
+  assert.equal(state.student.workflowRevision, 1);
+  assert.equal((await run()).replay, true); assert.equal(state.writes, 1); assert.equal(state.student.workflowRevision, 1); assert.equal(state.request.statusHistory.length, 2);
 });
 
 test('FR96 blocks all decided and financial states, including inconsistent legacy pending records', async () => {
@@ -76,6 +84,7 @@ test('FR96 retains other pending requests and unrelated workflow markers', async
     const { state, run } = fixture(); state.otherPending = otherPending;
     state.student.pendingRequestType = otherPending ? 'Extra Hours' : 'Exit Exam';
     await run(); assert.equal(state.student.pendingRequestType, otherPending ? 'Extra Hours' : 'Exit Exam');
+    assert.equal(state.student.workflowRevision, 1);
   }
 });
 

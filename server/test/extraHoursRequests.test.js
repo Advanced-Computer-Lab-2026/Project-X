@@ -15,6 +15,8 @@ import User from '../models/User.js';
 import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 import { getApprovedExtraHours } from '../services/advisingAllowance.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
 const STUDENT_1 = id(1);
@@ -104,6 +106,40 @@ afterEach(() => {
   mock.restoreAll();
 });
 
+function installNotificationTransactionMocks(captured) {
+  mock.method(Student, 'findOne', () => query({ _id: STUDENT_1 }));
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event]) => [{ ...event, _id: new mongoose.Types.ObjectId() }]);
+  mock.method(ActivityEvent, 'updateOne', async (filter, update, options) => {
+    captured.events.push({ filter, update, options });
+    return { matchedCount: 1 };
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (filter, update, options) => {
+    captured.notifications.push({ filter, values: update.$setOnInsert, options });
+    return update.$setOnInsert;
+  });
+}
+
+function installCoordinatorSubmissionMocks(captured) {
+  mock.method(User, 'find', filter => {
+    assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' });
+    return query([{ _id: COORDINATOR }]);
+  });
+  mock.method(ActivityEvent, 'findOne', () => query(null));
+  mock.method(ActivityEvent, 'create', async ([event], options) => {
+    assert.ok(options.session); captured.event = event;
+    return [{ ...event, _id: new mongoose.Types.ObjectId() }];
+  });
+  mock.method(ActivityEvent, 'updateOne', async (_filter, update, options) => {
+    assert.ok(options.session); captured.eventStatus = update.$set.notificationStatus;
+    return { matchedCount: 1 };
+  });
+  mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => {
+    assert.ok(options.session); captured.notice = update.$setOnInsert;
+    return captured.notice;
+  });
+}
+
 async function withApi(userObj, path, { method = 'GET', body, setup = () => {} } = {}) {
   const catalogue = ['CSEN301','CSEN701','CSEN901','CSEN902','A'].map((code, index) => ({
     _id: id(200 + index), code, name: `${code} course`, creditHours: 4, type: 'core',
@@ -120,6 +156,11 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
   process.env.JWT_EXPIRES_IN = '7d';
 
   mock.method(RevokedToken, 'exists', async () => null);
+  const transactionSession = { testSession: true };
+  mock.method(mongoose, 'startSession', async () => ({
+    withTransaction: async (work) => work(transactionSession),
+    endSession: async () => {},
+  }));
 
   if (userObj.role === 'ADVISING_STUDENT' || userObj.role === 'NORMAL_STUDENT') {
     mock.method(Student, 'findById', (reqId) => {
@@ -181,7 +222,7 @@ async function withApi(userObj, path, { method = 'GET', body, setup = () => {} }
 // ---------------------------------------------------------------- Req 83: Advisor requests extra hours
 test('Req 83: Advisor successfully requests extra credit hours with itemized costs (repeated EGP 1,000, new EGP 800)', async () => {
   const advisorUser = { _id: ADVISOR_1, role: 'ADVISOR', fullName: 'Dr. Advisor One', email: 'advisor1@guc.edu.eg' };
-  let createdDoc = null;
+  let createdDoc = null; const coordinatorNotice = {};
 
   const res = await withApi(advisorUser, '/extra-hours-requests', {
     method: 'POST',
@@ -196,15 +237,16 @@ test('Req 83: Advisor successfully requests extra credit hours with itemized cos
       reason: 'Need extra 3 credit hours to graduate on track.',
     },
     setup: () => {
+      installCoordinatorSubmissionMocks(coordinatorNotice);
       mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(ExtraHoursRequest, 'findOne', () => query(null));
       mock.method(CourseRecord, 'find', () => query([
         { courseCode: 'CSEN 301', status: 'failed' }, // Makes CSEN 301 repeated!
       ]));
-      mock.method(ExtraHoursRequest, 'create', async (doc) => {
+      mock.method(ExtraHoursRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
       mock.method(ExtraHoursRequest, 'findById', () => query({
         ...createdDoc,
@@ -212,7 +254,10 @@ test('Req 83: Advisor successfully requests extra credit hours with itemized cos
         advisor: advisorUser,
         academicTerm: termDoc,
       }));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(Student, 'updateOne', async (_filter, update, options) => {
+        assert.ok(options.session); assert.equal(update.$inc.workflowRevision, 1);
+        return { acknowledged: true, matchedCount: 1 };
+      });
     },
   });
 
@@ -222,6 +267,13 @@ test('Req 83: Advisor successfully requests extra credit hours with itemized cos
   assert.equal(createdDoc.totalHours, 33);
   assert.equal(createdDoc.coordinatorDecision, 'Pending');
   assert.equal(createdDoc.settlementStatus, 'Unsettled');
+  assert.equal(coordinatorNotice.event.action, 'EXTRA_HOURS_REQUEST_SUBMITTED');
+  assert.equal(coordinatorNotice.eventStatus, 'SENT');
+  assert.equal(coordinatorNotice.notice.recipientId, COORDINATOR);
+  assert.equal(coordinatorNotice.notice.recipientModel, 'User');
+  assert.equal(String(coordinatorNotice.notice.relatedEntityId), String(createdDoc._id));
+  assert.match(coordinatorNotice.notice.message, /64-10001/);
+  assert.doesNotMatch(coordinatorNotice.notice.message, /Need extra 3 credit hours/);
 
   // Verify itemized pricing
   const csen301 = createdDoc.itemizedCost.find((c) => c.courseCode === 'CSEN301');
@@ -289,7 +341,7 @@ test('Req 83: Student not graduating within one year is capped at 3 extra hours 
 
 test('Req 83: Student graduating within one year can add hours up to the 34-hour maximum', async () => {
   const advisorUser = { _id: ADVISOR_2, role: 'ADVISOR', fullName: 'Dr. Advisor Two', email: 'advisor2@guc.edu.eg' };
-  let createdDoc = null;
+  let createdDoc = null; const coordinatorNotice = {};
 
   // Student 2 has standard allowance 28 hours (semester 7).
   // With graduatingWithinOneYear = true, can add up to 6 hours (total 34h).
@@ -306,13 +358,14 @@ test('Req 83: Student graduating within one year can add hours up to the 34-hour
       reason: 'Final year senior adding remaining courses.',
     },
     setup: () => {
+      installCoordinatorSubmissionMocks(coordinatorNotice);
       mock.method(Student, 'findById', () => query(student2Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(ExtraHoursRequest, 'findOne', () => query(null));
       mock.method(CourseRecord, 'find', () => query([]));
-      mock.method(ExtraHoursRequest, 'create', async (doc) => {
+      mock.method(ExtraHoursRequest, 'create', async ([doc]) => {
         createdDoc = { _id: REQUEST_1, ...doc };
-        return createdDoc;
+        return [createdDoc];
       });
       mock.method(ExtraHoursRequest, 'findById', () => query({
         ...createdDoc,
@@ -320,7 +373,10 @@ test('Req 83: Student graduating within one year can add hours up to the 34-hour
         advisor: advisorUser,
         academicTerm: termDoc,
       }));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(Student, 'updateOne', async (_filter, update, options) => {
+        assert.ok(options.session); assert.equal(update.$inc.workflowRevision, 1);
+        return { acknowledged: true, matchedCount: 1 };
+      });
     },
   });
 
@@ -328,6 +384,8 @@ test('Req 83: Student graduating within one year can add hours up to the 34-hour
   assert.equal(createdDoc.requestedHours, 6);
   assert.equal(createdDoc.standardAllowance, 28);
   assert.equal(createdDoc.totalHours, 34);
+  assert.equal(coordinatorNotice.event.action, 'EXTRA_HOURS_REQUEST_SUBMITTED');
+  assert.equal(String(coordinatorNotice.notice.relatedEntityId), String(createdDoc._id));
 });
 
 test('Req 83: Total hours may not exceed 34 even if graduating within one year (rejected with 422)', async () => {
@@ -481,6 +539,7 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
     save: async () => mockReq,
   };
 
+  const captured = { events: [], notifications: [] };
   const res = await withApi(coordUser, `/extra-hours-requests/${REQUEST_1}/decision`, {
     method: 'POST',
     body: {
@@ -488,15 +547,26 @@ test('Req 87: Coordinator rejects an extra-hours request and provides a response
       responseNote: 'Course prerequisites not completed in previous term.',
     },
     setup: () => {
+      installNotificationTransactionMocks(captured);
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
-      mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (_filter, update) => { Object.assign(mockReq, update.$set); return mockReq; });
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(Student, 'updateOne', async (_filter, update, options) => {
+        assert.ok(options.session); assert.equal(update.$inc.workflowRevision, 1);
+        return { acknowledged: true, matchedCount: 1 };
+      });
     },
   });
 
   assert.equal(res.status, 200);
   assert.equal(mockReq.coordinatorDecision, 'Rejected');
   assert.equal(mockReq.responseNote, 'Course prerequisites not completed in previous term.');
+  assert.equal(captured.notifications.length, 1);
+  assert.equal(captured.notifications[0].values.recipientId, STUDENT_1);
+  assert.equal(captured.notifications[0].values.type, 'EXTRA_HOURS_REJECTED');
+  assert.equal(captured.notifications[0].values.recipientModel, 'Student');
+  assert.equal(captured.notifications[0].values.relatedEntityId, REQUEST_1);
+  assert.match(captured.notifications[0].values.message, /rejected/i);
+  assert.doesNotMatch(captured.notifications[0].values.message, /Course prerequisites/);
+  assert.match(captured.notifications[0].values.sourceEventId.toString(), /./);
 });
 
 test('Req 87: Coordinator approves an extra-hours request; approval alone does NOT activate extra hours', async () => {
@@ -512,6 +582,7 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
     save: async () => mockReq,
   };
 
+  const captured = { events: [], notifications: [] };
   const res = await withApi(coordUser, `/extra-hours-requests/${REQUEST_1}/decision`, {
     method: 'POST',
     body: {
@@ -519,18 +590,29 @@ test('Req 87: Coordinator approves an extra-hours request; approval alone does N
       responseNote: 'Approved for registration. Student may proceed to settlement.',
     },
     setup: () => {
+      installNotificationTransactionMocks(captured);
       mock.method(ExtraHoursRequest, 'findById', () => query(mockReq));
-      mock.method(ExtraHoursRequest, 'findOneAndUpdate', async (_filter, update) => { Object.assign(mockReq, update.$set); return mockReq; });
       mock.method(Student, 'findById', () => query(student1Doc));
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(CourseRecord, 'find', () => query([]));
-      mock.method(Student, 'findByIdAndUpdate', async () => ({ acknowledged: true }));
+      mock.method(Student, 'updateOne', async (_filter, update, options) => {
+        assert.ok(options.session); assert.equal(update.$inc.workflowRevision, 1);
+        return { acknowledged: true, matchedCount: 1 };
+      });
     },
   });
 
   assert.equal(res.status, 200);
   assert.equal(mockReq.coordinatorDecision, 'Approved');
   assert.equal(mockReq.settlementStatus, 'Unsettled'); // Awaiting student settlement
+  assert.equal(captured.notifications.length, 1);
+  assert.equal(captured.notifications[0].values.recipientId, STUDENT_1);
+  assert.equal(captured.notifications[0].values.type, 'EXTRA_HOURS_APPROVED');
+  assert.equal(captured.notifications[0].values.recipientModel, 'Student');
+  assert.equal(captured.notifications[0].values.relatedEntityId, REQUEST_1);
+  assert.match(captured.notifications[0].values.message, /choose how to settle/i);
+  assert.doesNotMatch(captured.notifications[0].values.message, /paid|payment confirmed/i);
+  assert.equal(captured.events.length, 1);
 
   // Verify: getApprovedExtraHours does NOT count Unsettled approved requests!
   mock.method(ExtraHoursRequest, 'find', (q) => {
@@ -650,7 +732,12 @@ test('FR96 HTTP withdraws atomically, allows identical retries, and returns safe
       writes++; Object.assign(row, update.$set); row.statusHistory.push(update.$push.statusHistory); return row;
     });
     mock.method(ExtraHoursRequest, 'exists', () => query(null));
-    mock.method(Student, 'updateOne', async filter => { assert.equal(filter.pendingRequestType, 'Extra Hours'); return { modifiedCount: 1 }; });
+    mock.method(Student, 'updateOne', async (filter, update, options) => {
+      assert.ok(options.session);
+      if (update.$inc?.workflowRevision === 1) assert.equal(filter._id, STUDENT_1);
+      else { assert.equal(filter.pendingRequestType, 'Extra Hours'); assert.equal(update.$set.pendingRequestType, 'None'); }
+      return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+    });
   };
   const advisor = { _id: ADVISOR_1, role: 'ADVISOR' }, path = `/extra-hours-requests/${REQUEST_1}/withdraw`;
   const first = await withApi(advisor, path, { method: 'POST', body: { advisorId: ADVISOR_2, coordinatorDecision: 'Approved' }, setup });
@@ -667,14 +754,11 @@ test('FR96 Coordinator decision cannot overwrite a withdrawal that wins during r
   let studentWrites = 0;
   const row = { _id: REQUEST_1, student: STUDENT_1, academicTerm: TERM, advisor: ADVISOR_1, coordinatorDecision: 'Pending', settlementStatus: 'Unsettled', courses: [{ courseCode: 'A', creditHours: 3 }] };
   const result = await withApi({ _id: COORDINATOR, role: 'COORDINATOR' }, `/extra-hours-requests/${REQUEST_1}/decision`, { method: 'POST', body: { decision: 'Approved' }, setup: () => {
-    mock.method(ExtraHoursRequest, 'findById', () => query(structuredClone(row)));
-    mock.method(Student, 'findById', () => query(student1Doc)); mock.method(AcademicTerm, 'findById', () => query(termDoc)); mock.method(CourseRecord, 'find', () => query([]));
-    mock.method(ExtraHoursRequest, 'findOneAndUpdate', async filter => {
-      row.withdrawnAt = new Date(); assert.equal(filter.withdrawnAt, null); assert.equal(filter.coordinatorDecision, 'Pending'); return null;
-    });
-    mock.method(Student, 'findByIdAndUpdate', async () => { studentWrites++; });
+    mock.method(mongoose, 'startSession', async () => ({ withTransaction: work => work(), endSession: async () => {} }));
+    mock.method(ExtraHoursRequest, 'findById', () => query({ ...structuredClone(row), withdrawnAt: new Date() }));
+    mock.method(Student, 'findById', () => { studentWrites++; return query(student1Doc); });
   } });
-  assert.equal(result.status, 409); assert.equal(result.body.error.code, 'REQUEST_CHANGED'); assert.equal(row.coordinatorDecision, 'Pending'); assert.equal(studentWrites, 0);
+  assert.equal(result.status, 409); assert.equal(result.body.error.code, 'ALREADY_DECIDED'); assert.equal(row.coordinatorDecision, 'Pending'); assert.equal(studentWrites, 0);
 });
 
 test('FR96 list exposes withdrawal to its owner and filters Withdrawn separately from Pending', async () => {
@@ -695,11 +779,17 @@ test('FR96 withdrawn requests do not block creating a new extra-hours request fo
   const result = await withApi({ _id: ADVISOR_1, role: 'ADVISOR' }, '/extra-hours-requests', { method: 'POST', body: {
     studentId: STUDENT_1, academicTermId: TERM, courses: [{ courseCode: 'A', creditHours: 3 }],
   }, setup: () => {
+    installCoordinatorSubmissionMocks({});
     mock.method(Student, 'findById', () => query(student1Doc)); mock.method(AcademicTerm, 'findById', () => query(termDoc));
     mock.method(ExtraHoursRequest, 'findOne', filter => { assert.equal(filter.withdrawnAt, null); return query(null); });
     mock.method(CourseRecord, 'find', () => query([]));
-    mock.method(ExtraHoursRequest, 'create', async value => ({ ...value, _id: REQUEST_1 }));
-    mock.method(Student, 'findByIdAndUpdate', async () => ({})); mock.method(ExtraHoursRequest, 'findById', () => query({ _id: REQUEST_1 }));
+    mock.method(mongoose, 'startSession', async () => ({ withTransaction: work => work(), endSession: async () => {} }));
+    mock.method(ExtraHoursRequest, 'create', async ([value]) => [{ ...value, _id: REQUEST_1 }]);
+    mock.method(Student, 'updateOne', async (_filter, update, options) => {
+      assert.ok(options.session); assert.equal(update.$inc.workflowRevision, 1);
+      return { acknowledged: true, matchedCount: 1 };
+    });
+    mock.method(ExtraHoursRequest, 'findById', () => query({ _id: REQUEST_1 }));
   } });
   assert.equal(result.status, 201);
 });

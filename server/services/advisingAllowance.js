@@ -52,34 +52,32 @@ export function calculateAllowance(student) {
 // Per Req 87, Approval alone does NOT activate extra hours; they activate upon settlement (or legacy approved AdvisingRequests).
 export async function getApprovedExtraHours(studentId, termId) {
   if (!studentId) return 0;
+  let extraHoursDocs = [];
+  let legacyRequests = [];
   try {
-    let total = 0;
-    try {
-      const extraQuery = {
-        student: studentId,
-        coordinatorDecision: 'Approved',
-        settlementStatus: { $in: ['Settled', 'Deferred'] },
-      };
-      if (termId) extraQuery.academicTerm = termId;
-      const extraHoursDocs = await ExtraHoursRequest.find(extraQuery).select('requestedHours').lean();
-      total += (extraHoursDocs || []).reduce((sum, req) => sum + (Number(req.requestedHours) || 0), 0);
-    } catch {}
+    const query = { student: studentId, coordinatorDecision: 'Approved', settlementStatus: { $in: ['Settled', 'Deferred'] } };
+    if (termId) query.academicTerm = termId;
+    extraHoursDocs = await ExtraHoursRequest.find(query).select('requestedHours').lean();
+  } catch {}
+  try {
+    const query = { student: studentId, requestType: 'Extra Hours', status: 'Approved' };
+    if (termId) query.academicTerm = termId;
+    legacyRequests = await AdvisingRequest.find(query).select('approvedHours').lean();
+  } catch {}
+  return approvedExtraHoursFromRecords(extraHoursDocs || [], legacyRequests || []);
+}
 
-    try {
-      const query = {
-        student: studentId,
-        requestType: 'Extra Hours',
-        status: 'Approved',
-      };
-      if (termId) query.academicTerm = termId;
-      const requests = await AdvisingRequest.find(query).select('approvedHours').lean();
-      total += (requests || []).reduce((sum, req) => sum + (Number(req.approvedHours) || 0), 0);
-    } catch {}
-
-    return total;
-  } catch {
-    return 0;
-  }
+// Pure counterpart used by the shared workflow-readiness batch loader. Keep the
+// same activation rule as getApprovedExtraHours: only settled/deferred dedicated
+// requests and approved legacy requests contribute usable hours.
+export function approvedExtraHoursFromRecords(extraHoursRequests = [], advisingRequests = []) {
+  const dedicated = extraHoursRequests
+    .filter((request) => request.coordinatorDecision === 'Approved' && ['Settled', 'Deferred'].includes(request.settlementStatus))
+    .reduce((sum, request) => sum + (Number(request.requestedHours) || 0), 0);
+  const legacy = advisingRequests
+    .filter((request) => request.requestType === 'Extra Hours' && request.status === 'Approved')
+    .reduce((sum, request) => sum + (Number(request.approvedHours) || 0), 0);
+  return dedicated + legacy;
 }
 
 // Probation students can never get more hours, so any approved extra hours are ignored for them.
@@ -216,22 +214,14 @@ export function deriveBlockingStep({ courseCount = 0, issueCount = 0 } = {}) {
   return 'Mark the schedule ready for student review';
 }
 
-// Statuses that the request/approval/payment modules set while their request is open (FR40-48, FR83-95).
-// They are not visible in the schedule itself, so the stored value stays authoritative for them.
-const REQUEST_OWNED_STATUSES = ['Change Request Pending', 'Pending Approval', 'Awaiting Payment Choice', 'Deferred to Next Installment', 'Ready to Process', 'Reopened'];
-
-// Req 59: the workflow status and blocking step shown to staff, calculated from the persisted schedule
-// for the selected term instead of trusting the copy stored on the student (which can be stale).
-// `student` needs workflowStatus/blockingStep; `schedule` is the student's StudentSchedule for the term or null.
+// Base schedule state only. Request-derived states and Ready to Process are
+// calculated by advisingWorkflowReadiness.js from term-scoped authoritative records.
 export function deriveAdvisingWorkflow(student, schedule) {
   const updatedAt = schedule?.updatedAt || null;
   if (schedule?.status === 'Processed') return { workflowStatus: 'Processed', blockingStep: '', updatedAt };
-  if (REQUEST_OWNED_STATUSES.includes(student.workflowStatus)) {
-    return { workflowStatus: student.workflowStatus, blockingStep: student.blockingStep || '', updatedAt };
-  }
   if (!schedule) return { workflowStatus: 'Not Started', blockingStep: 'Create the advising draft schedule', updatedAt: null };
   if (schedule.status === 'Ready for Student Review') {
-    return { workflowStatus: 'Ready for Student Review', blockingStep: 'Process the schedule after the student review', updatedAt };
+    return { workflowStatus: 'Ready for Student Review', blockingStep: '', updatedAt };
   }
   return {
     workflowStatus: 'Draft',

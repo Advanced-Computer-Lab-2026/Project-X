@@ -10,6 +10,8 @@ import { revokeExtraHours } from './extraHoursActivation.js';
 import { buildStatusEvents, getExtraHoursDisplayStatus, historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
 import { SettlementError } from './extraHoursErrors.js';
 import { CURRENCY, egpToWalletUnits, assertRequestId } from './extraHoursSettlement.js';
+import { notifyExtraHoursRefund } from './extraHoursNotifications.js';
+import { notifyCoordinatorsOfWorkflowTransition, logNoActiveCoordinatorRecipients } from './coordinatorWorkflowNotifications.js';
 
 export const WALLET_REFUND_SOURCE_TYPE = 'EXTRA_HOURS_REFUND';
 export const walletRefundEventId = (requestId) => `extra-hours:${requestId}:refund`;
@@ -353,6 +355,15 @@ export async function reverseFinancialRecord(settlementId, { actor = {}, reason 
         { $set: { refundWalletTransactionId: String(walletResult.transaction?._id ?? '') } },
         { session },
       );
+
+      // The successful refund, wallet credit, revocation, audit event, and
+      // inbox notification share this transaction. A failed notice aborts all.
+      await notifyExtraHoursRefund({
+        settlement: { ...claimed, request: existing.request, student: existing.student },
+        actorId: actor.id,
+        actorRole: actor.role,
+        session,
+      });
     }
 
     return {
@@ -380,7 +391,7 @@ export async function requestFinancialReversal(studentId, requestId, { reason = 
     throw err(400, 'REVERSAL_REASON_TOO_LONG', 'The reason must be 500 characters or fewer.', 'Shorten your reason and try again.');
   }
 
-  const settlementId = await inTransaction(async (session) => {
+  const submission = await inTransaction(async (session) => {
     const request = await ExtraHoursRequest.findOne({ _id: requestId, student: studentId }).session(session).lean();
     if (!request) {
       throw err(404, 'REQUEST_NOT_FOUND', 'Extra-hours request not found.', 'Refresh your extra-hours list and try again.');
@@ -418,16 +429,15 @@ export async function requestFinancialReversal(studentId, requestId, { reason = 
       },
       {
         $set: {
-          reversalRequest: {
-            status: 'PENDING',
-            reason: cleanReason,
-            requestedAt: now,
-            requestedBy: studentId,
-            decidedAt: null,
-            decidedBy: null,
-            decisionNote: '',
-          },
+          'reversalRequest.status': 'PENDING',
+          'reversalRequest.reason': cleanReason,
+          'reversalRequest.requestedAt': now,
+          'reversalRequest.requestedBy': studentId,
+          'reversalRequest.decidedAt': null,
+          'reversalRequest.decidedBy': null,
+          'reversalRequest.decisionNote': '',
         },
+        $inc: { 'reversalRequest.requestVersion': 1 },
       },
       { new: true, session },
     ).lean();
@@ -451,13 +461,26 @@ export async function requestFinancialReversal(studentId, requestId, { reason = 
       { session },
     );
 
-    // FR-120 Integration Point:
-    // Notify active Coordinators here using createNotification(..., { session }) with relatedEntityId: updated._id.
+    const requestVersion = updated.reversalRequest.requestVersion;
+    const notice = await notifyCoordinatorsOfWorkflowTransition({
+      studentId,
+      actorId: studentId,
+      actorRole: 'ADVISING_STUDENT',
+      eventAction: 'FINANCIAL_REVERSAL_REQUEST_SUBMITTED',
+      eventKey: `financial-reversal:${updated._id}:request:${requestVersion}`,
+      notificationType: 'FINANCIAL_REVERSAL_REQUEST_SUBMITTED',
+      title: 'Financial-reversal request submitted',
+      message: 'A student submitted a financial-reversal request for Coordinator review. This request has not yet refunded or cancelled the charge.',
+      relatedEntityId: updated._id,
+      details: { settlementId: String(updated._id), requestId: String(request._id), requestVersion },
+      session,
+    });
 
-    return String(updated._id);
+    return { settlementId: String(updated._id), notice };
   });
 
-  const details = await getFinancialRecordById(settlementId);
+  logNoActiveCoordinatorRecipients(submission.notice);
+  const details = await getFinancialRecordById(submission.settlementId);
   return { ...details, reversalRequested: true };
 }
 

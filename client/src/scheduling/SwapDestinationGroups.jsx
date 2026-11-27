@@ -89,8 +89,8 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
   </>;
 }
 
-export default function SwapDestinationGroups({ termId }) {
-  const [view, setView] = useState('destinations');
+export default function SwapDestinationGroups({ termId, initialView = 'destinations' }) {
+  const [view, setView] = useState(['destinations', 'eligible', 'mine'].includes(initialView) ? initialView : 'destinations');
   const [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [selectedId, setSelectedId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]), [submitting, setSubmitting] = useState(false);

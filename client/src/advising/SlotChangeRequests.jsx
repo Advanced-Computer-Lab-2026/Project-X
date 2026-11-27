@@ -560,7 +560,7 @@ function SlotChangeRequestDetailsModal({ requestId, initialData, onClose, onOpen
   );
 }
 
-export function StudentSlotChangeRequests({ termId, schedule }) {
+export function StudentSlotChangeRequests({ termId, schedule, initialRecordId = null }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -597,6 +597,10 @@ export function StudentSlotChangeRequests({ termId, schedule }) {
   const selectedSlots = courseSlots.filter((slot) => slot.type === componentType);
   const eligibility = result?.eligibility;
   const requests = result?.requests || [];
+  useEffect(() => {
+    if (initialRecordId && requests.some(item => item.id === initialRecordId))
+      document.querySelector('.slot-change-panel .notification-related-record')?.scrollIntoView({ block: 'center' });
+  }, [result, initialRecordId]);
 
   const submit = async (event) => {
     event.preventDefault(); setSaving(true); setError(null); setMessage('');
@@ -659,13 +663,13 @@ export function StudentSlotChangeRequests({ termId, schedule }) {
     <div className="slot-change-list-heading"><div><h4>Your requests</h4><p>Pending requests do not alter your timetable.</p></div><span className="member-count">{requests.length} {requests.length === 1 ? 'REQUEST' : 'REQUESTS'}</span></div>
     {loading && <div className="empty-state" role="status"><LoaderCircle size={18} className="spin"/><b>Loading your requests</b></div>}
     {!loading && !error && termId && requests.length === 0 && <div className="slot-change-empty"><b>No slot-change requests for this term</b><span>Requests you submit will appear here with their status and any Advisor response.</span></div>}
-    {!loading && !error && requests.length > 0 && <div className="slot-change-cards">{requests.map((item) => <RequestCard key={item.id} item={item} student onWithdraw={withdraw} withdrawing={withdrawingId === item.id}/>)}</div>}
+    {!loading && !error && requests.length > 0 && <div className="slot-change-cards">{requests.map((item) => <div key={item.id} className={item.id === initialRecordId ? 'notification-related-record' : undefined}><RequestCard item={item} student onWithdraw={withdraw} withdrawing={withdrawingId === item.id}/></div>)}</div>}
   </section>;
 }
 
-export default function StaffSlotChangeRequests({ onOpenStudent }) {
+export default function StaffSlotChangeRequests({ onOpenStudent, initialRequestId = null }) {
   const [requests, setRequests] = useState([]);
-  const [selectedRequestId, setSelectedRequestId] = useState(null);
+  const [selectedRequestId, setSelectedRequestId] = useState(initialRequestId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);

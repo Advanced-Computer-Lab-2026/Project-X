@@ -52,6 +52,12 @@ The advising schedule writer must use the shared `StudentSchedule` model for the
 
 Set `complete: true` only after all mandatory courses/components and academic validations pass. Use `Draft`, `Ready for Student Review` or `Processed` on this read model. An incomplete draft is visible to staff but never the student. Review-ready schedules may be viewed but not printed. A processed schedule may be viewed and printed. The broader advising workflow/approvals remain owned by the advising module; these screens do not invent or bypass those approvals. A student's legacy `workflowStatus` string alone does not make a schedule visible.
 
+## Schedule processing history (FR-123)
+
+The shared `StudentSchedule.workflowHistory` records review-ready, processing and reopening actions. FR-123 versions are separate from Mongoose `__v`: the first tracked processing is version 1, reopening records the currently processed version, and the next successful processing advances it. The schedule version and history entry are written in the same MongoDB transaction as the status change. A retry that observes a schedule already processed or reopened is rejected by the existing state checks.
+
+`GET /api/advising-schedule-history?page=1&pageSize=25` returns a paginated global history of advising-student processing and reopening actions. `GET /api/advising-schedule-history/students/:studentId?page=1&pageSize=25` returns the same history for one advising student. Both require an authenticated Coordinator or Administrator. Legacy history is not rewritten; an action's version is derived from its ordered process/reopen history only when unambiguous, otherwise the API returns `scheduleVersion: null` and the UI displays “Not recorded.”
+
 ## Existing data
 
 Do not guess slot selections from legacy whole-offering references. Legacy templates appear as drafts needing major/semester/group/slot review. Legacy student assignments without selected snapshots cannot be displayed as processed or reassigned until their slot selections and counters are reconciled. Back up and audit those records, select the actual groups, populate snapshots and reconcile counters in a dedicated migration before setting complete/Processed. This implementation does not automatically rewrite existing Atlas data.

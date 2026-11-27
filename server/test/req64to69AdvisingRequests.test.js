@@ -14,6 +14,8 @@ import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import User from '../models/User.js';
 import { RevokedToken } from '../models/RevokedToken.js';
+import { ActivityEvent } from '../src/models/ActivityEvent.js';
+import { Notification } from '../models/Notification.js';
 import { removeCourseFromUnprocessedDrafts } from '../controllers/advisingRequestController.js';
 
 const id = (n) => n.toString(16).padStart(24, '0');
@@ -110,6 +112,9 @@ const termDoc = {
   termEnd: new Date('2027-02-01'),
 };
 
+let workflowRevisionWrites = 0;
+let workflowRevisionSet = null;
+
 afterEach(() => {
   mock.restoreAll();
 });
@@ -117,11 +122,27 @@ afterEach(() => {
 async function withApi(userObj, path, { method = 'GET', body, setup = () => {} } = {}) {
   const oldSecret = process.env.JWT_SECRET;
   const oldExpiry = process.env.JWT_EXPIRES_IN;
+  workflowRevisionWrites = 0;
+  workflowRevisionSet = null;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRES_IN = '7d';
 
   mock.method(RevokedToken, 'exists', async () => null);
-  mock.method(mongoose, 'startSession', async () => null);
+  mock.method(mongoose, 'startSession', async () => {
+    const session = {
+      withTransaction: async (work) => work(session),
+      endSession: async () => {},
+    };
+    return session;
+  });
+  mock.method(Student, 'updateOne', async (filter, update, options) => {
+    assert.ok(options.session, 'request transition and workflow revision share the transaction');
+    assert.equal(String(filter._id), String(STUDENT_1));
+    assert.equal(update.$inc.workflowRevision, 1);
+    workflowRevisionWrites += 1;
+    workflowRevisionSet = update.$set;
+    return { acknowledged: true, matchedCount: 1 };
+  });
 
   if (userObj.role === 'ADVISING_STUDENT' || userObj.role === 'NORMAL_STUDENT') {
     mock.method(Student, 'findById', (reqId) => {
@@ -317,8 +338,7 @@ test('FR 64: Rejects non-mandatory course and duplicate pending removal request'
 });
 
 test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal request when student has 2 failed courses', async () => {
-  let createdPayload = null;
-  let updatedStudentStatus = null;
+  let createdPayload = null, eventPayload = null, noticePayload = null;
 
   const res = await withApi(advisor1User, '/advising-requests', {
     method: 'POST',
@@ -331,6 +351,16 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
     },
     setup: () => {
       mock.method(Student, 'findById', () => query(student1Doc));
+      mock.method(User, 'find', filter => {
+        assert.deepEqual(filter, { role: 'COORDINATOR', accountStatus: 'ACTIVE' });
+        return query([{ _id: COORDINATOR }]);
+      });
+      mock.method(ActivityEvent, 'findOne', () => query(null));
+      mock.method(ActivityEvent, 'create', async ([event], options) => {
+        assert.ok(options.session); eventPayload = event; return [{ ...event, _id: new mongoose.Types.ObjectId() }];
+      });
+      mock.method(ActivityEvent, 'updateOne', async (_filter, _update, options) => { assert.ok(options.session); return { matchedCount: 1 }; });
+      mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => { assert.ok(options.session); noticePayload = update.$setOnInsert; return noticePayload; });
       mock.method(AcademicTerm, 'findById', () => query(termDoc));
       mock.method(CourseRecord, 'find', () =>
         query([
@@ -341,16 +371,12 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
       let findOneCalls = 0;
       mock.method(AdvisingRequest, 'findOne', () => {
         findOneCalls += 1;
-        if (findOneCalls === 1) return query(null); // duplicate check
-        return query({ _id: REQUEST_1, requestType: 'Mandatory Course Removal', status: 'Pending' });
+        if (findOneCalls <= 2) return query(null); // preflight and transactional duplicate check
+        return query({ _id: REQUEST_1, requestType: 'Mandatory Course Removal', status: 'Pending' }); // status synchronization
       });
       mock.method(AdvisingRequest, 'create', async (docs) => {
         createdPayload = docs[0];
         return [{ _id: REQUEST_1, ...docs[0] }];
-      });
-      mock.method(Student, 'findByIdAndUpdate', async (_id, update) => {
-        updatedStudentStatus = update;
-        return student1Doc;
       });
       mock.method(AdvisingRequest, 'findById', () =>
         query({
@@ -365,6 +391,7 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
   });
 
   assert.equal(res.status, 201);
+  assert.equal(workflowRevisionWrites, 1);
   assert.equal(createdPayload.requestType, 'Mandatory Course Removal');
   assert.equal(createdPayload.courseCode, 'CSEN 301');
   assert.equal(String(createdPayload.requestedBy), String(ADVISOR_1));
@@ -372,7 +399,12 @@ test('FR 64: Assigned Advisor submits valid Second Makeup mandatory removal requ
     createdPayload.reasonCategory,
     'Incorrect Mandatory Designation (Second Makeup Eligibility)'
   );
-  assert.equal(updatedStudentStatus.pendingRequestType, 'Mandatory Course Removal');
+  assert.equal(workflowRevisionSet.pendingRequestType, 'Mandatory Course Removal');
+  assert.equal(eventPayload.action, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+  assert.match(eventPayload.idempotencyKey, new RegExp(`mandatory-course-removal:${REQUEST_1}`));
+  assert.equal(noticePayload.recipientId, COORDINATOR);
+  assert.equal(noticePayload.recipientModel, 'User');
+  assert.equal(String(noticePayload.relatedEntityId), String(REQUEST_1));
 });
 
 // ---------------------------------------------------------------- FR 65–67: Search & Filtering
@@ -619,11 +651,11 @@ test('FR 69: Rejecting leaves mandatory CourseRecord and unprocessed drafts unto
         });
       });
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(Student, 'findByIdAndUpdate', async () => student1Doc);
     },
   });
 
   assert.equal(res.status, 200);
+  assert.equal(workflowRevisionWrites, 1);
   assert.equal(res.body.data.status, 'Rejected');
   assert.equal(res.body.removedFromDraftCount, 0);
   assert.equal(courseUpdateCalled, false);
@@ -717,11 +749,11 @@ test('FR 69: Approving marks CourseRecord.removalApproved, removes course from u
       });
       mock.method(CourseOffering, 'findById', () => query(offeringDoc));
       mock.method(AdvisingRequest, 'findOne', () => query(null));
-      mock.method(Student, 'findByIdAndUpdate', async () => student1Doc);
     },
   });
 
   assert.equal(res.status, 200);
+  assert.equal(workflowRevisionWrites, 1);
   assert.equal(res.body.data.status, 'Approved');
   assert.equal(res.body.removedFromDraftCount, 1);
 
@@ -816,12 +848,23 @@ test('request form context is Advisor-only and limited to assigned students', as
 test('submission rejects 157-hour deferral before any writes; 158 hours stores server evidence', async () => {
   for (const hours of [157, 158]) {
     mock.restoreAll();
-    let created = null;
+    let created = null, eventPayload = null, noticePayload = null;
     const result = await withApi(advisor1User, '/advising-requests', {
       method: 'POST',
       body: { studentId: STUDENT_1, academicTermId: TERM, courseCode: 'CSEN301', reasonCategory: 'Deferral (Completed > 157 Credit Hours)', reason: 'Academic deferral.', removalEvidence: { completedHours: 999 } },
       setup: () => {
         mock.method(Student, 'findById', () => query(student1Doc));
+        mock.method(User, 'find', () => query([{ _id: COORDINATOR }]));
+        mock.method(ActivityEvent, 'findOne', () => query(null));
+        mock.method(ActivityEvent, 'create', async ([event], options) => {
+          assert.ok(options.session); eventPayload = event; return [{ _id: id(12), ...event }];
+        });
+        mock.method(ActivityEvent, 'updateOne', async (_filter, _update, options) => {
+          assert.ok(options.session); return { matchedCount: 1 };
+        });
+        mock.method(Notification, 'findOneAndUpdate', async (_filter, update, options) => {
+          assert.ok(options.session); noticePayload = update.$setOnInsert; return noticePayload;
+        });
         mock.method(AcademicTerm, 'findById', () => query(termDoc));
         mock.method(CourseRecord, 'find', () => query([
           { courseCode: 'CSEN301', status: 'failed', creditHours: 4, term: 'Winter', academicYear: '2025-2026' },
@@ -835,7 +878,14 @@ test('submission rejects 157-hour deferral before any writes; 158 hours stores s
     });
     assert.equal(result.status, hours === 157 ? 422 : 201);
     if (hours === 157) { assert.equal(created, null); assert.equal(result.body.error.code, 'DEFERRAL_HOURS_INELIGIBLE'); }
-    else { assert.equal(created.removalEvidence.completedHours, 158); assert.equal(created.removalEvidence.failedCourseCount, 1); }
+    else {
+      assert.equal(created.removalEvidence.completedHours, 158);
+      assert.equal(created.removalEvidence.failedCourseCount, 1);
+      assert.equal(eventPayload.action, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+      assert.equal(noticePayload.type, 'MANDATORY_COURSE_REMOVAL_SUBMITTED');
+      assert.equal(String(noticePayload.relatedEntityId), String(REQUEST_1));
+      assert.ok(noticePayload.sourceEventId);
+    }
   }
 });
 

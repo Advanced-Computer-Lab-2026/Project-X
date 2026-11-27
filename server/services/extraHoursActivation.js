@@ -21,6 +21,9 @@ import { normalizeCode } from './advisingAllowance.js';
 import { deriveScheduleWorkflow, WORKFLOW_SCHEDULE_FIELDS } from './advisingStatus.js';
 import { historyEntry, HISTORY_EVENTS } from './extraHoursStatus.js';
 import { SettlementError, ACTIVATION_NOT_POSSIBLE, ACTIVATION_ADVISOR_HINT } from './extraHoursErrors.js';
+import { advanceAdvisingWorkflowRevision } from './advisingWorkflowRevision.js';
+import { reopenedScheduleVersion } from './scheduleVersion.js';
+import { notifyStudentWorkflowTransition } from './studentWorkflowNotifications.js';
 
 // Settlement statuses that still need a pay/defer decision.
 export const OPEN_SETTLEMENT_STATUSES = ['Unsettled', 'Pending', 'Failed', 'Cancelled'];
@@ -113,7 +116,12 @@ async function takeSeat(offeringId, courseCode, session) {
 // contract names for a confirmed deferral.
 async function syncStudentWorkflow(request, schedule, { settlementStatus, deferredNote, session }) {
   const student = await withSession(Student.findById(request.student).select('workflowStatus blockingStep'), session).lean();
-  if (!student || !OVERWRITABLE_STATUSES.includes(student.workflowStatus)) return null;
+  if (!student || !OVERWRITABLE_STATUSES.includes(student.workflowStatus)) {
+    // Activation still changes the schedule/readiness inputs even when this
+    // module must leave a status owned by another workflow untouched.
+    await advanceAdvisingWorkflowRevision(request.student, session);
+    return null;
+  }
 
   const otherOpen = await withSession(ExtraHoursRequest.countDocuments({
     student: request.student,
@@ -130,10 +138,10 @@ async function syncStudentWorkflow(request, schedule, { settlementStatus, deferr
     next = { workflowStatus: 'Deferred to Next Installment', blockingStep: deferredNote || 'Extra-hours payment is deferred to the next installment' };
   } else {
     // Paid: the request-owned value is cleared and the status comes from the schedule itself.
-    const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, schedule);
+    const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, schedule, session);
     next = { workflowStatus: derived.workflowStatus, blockingStep: derived.blockingStep };
   }
-  await Student.updateOne({ _id: request.student }, { $set: next }, { session });
+  await advanceAdvisingWorkflowRevision(request.student, session, next);
   return next;
 }
 
@@ -141,6 +149,7 @@ async function syncStudentWorkflow(request, schedule, { settlementStatus, deferr
 // opts: { session, settlementStatus: 'Settled'|'Deferred', settlementOption, now, actor: { id, role }, note, deferredNote }
 export async function activateExtraHours(request, {
   session = null, settlementStatus = 'Settled', settlementOption, now = new Date(), actor = {}, note = '', deferredNote,
+  notify = notifyStudentWorkflowTransition,
 } = {}) {
   if (!['Settled', 'Deferred'].includes(settlementStatus)) {
     throw new SettlementError(500, 'INVALID_ACTIVATION_STATUS', 'Unsupported settlement status.', 'Contact support.');
@@ -191,15 +200,26 @@ export async function activateExtraHours(request, {
       if (!saved) throw notPossible('Your schedule changed while the extra-hours courses were being added.', 'Try again in a moment.');
     }
     if (reopened) {
+      const scheduleVersion = reopenedScheduleVersion(schedule);
       const back = await StudentSchedule.updateOne(
         { _id: schedule._id, status: 'Ready for Student Review' },
         {
           $set: { status: 'Draft', complete: false, validationIssues: [] },
-          $push: { workflowHistory: { action: 'Reopened', reason: REOPEN_REASON, byName: 'Extra-hours settlement', byRole: actor.role, at: now } },
+          $push: { workflowHistory: { action: 'Reopened', reason: REOPEN_REASON, byName: 'System', byRole: 'SYSTEM', ...(scheduleVersion ? { scheduleVersion } : {}), at: now } },
         },
         { session },
       );
       if (!back?.matchedCount) throw notPossible('Your schedule changed while the extra-hours courses were being added.', 'Try again in a moment.');
+      await notify({
+        studentId: request.student, studentType: 'Advising', actorId: actor.id || request.student, actorRole: actor.role || 'SYSTEM',
+        eventAction: 'ADVISING_SCHEDULE_REOPENED',
+        eventKey: `schedule:${schedule._id}:extra-hours-reopened:${request._id}`,
+        notificationType: 'ADVISING_SCHEDULE_REOPENED', title: 'Your advising schedule was reopened',
+        message: 'Your advising schedule returned to Draft because extra-hours courses were activated. Assign their slots and submit the schedule for review again.',
+        relatedEntityId: schedule._id,
+        details: { scheduleId: String(schedule._id), requestId: String(request._id), trigger: 'EXTRA_HOURS_ACTIVATION', scheduleVersion: scheduleVersion ?? null },
+        session,
+      });
     }
   }
 
@@ -316,8 +336,12 @@ export async function revokeExtraHours(request, {
       const derived = await deriveScheduleWorkflow({ workflowStatus: 'Draft', blockingStep: '' }, scheduleAfter);
       workflow = { workflowStatus: derived.workflowStatus, blockingStep: derived.blockingStep };
     }
-    await Student.updateOne({ _id: request.student }, { $set: workflow }, { session });
   }
+
+  // Any successful reversal changes the authoritative inputs used by schedule
+  // readiness, even when the displayed status is unchanged or is owned by
+  // another workflow. Write the shared fence exactly once in this transaction.
+  await advanceAdvisingWorkflowRevision(request.student, session, workflow);
 
   return { removedCourses, workflow };
 }

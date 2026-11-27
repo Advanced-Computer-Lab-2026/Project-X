@@ -1,12 +1,17 @@
 import GraduationPlan from '../models/GraduationPlan.js';
 import { evaluateGraduationPlan } from './graduationSubmission.js';
+import { inTransaction } from './advisingSlots.js';
+import { notifyStudentWorkflowTransition } from './studentWorkflowNotifications.js';
 
 const fail = (status, code, message, hint, validation) => ({ status, code, message, hint, ...(validation ? { validation } : {}) });
 const changed = () => fail(409, 'PLAN_CHANGED', 'This submission has changed or already received a decision.', 'Reload submitted plans and review the current submission before deciding.');
 export const publicDecision = value => value ? ({ decision: value.decision, note: value.note, decidedAt: value.decidedAt, decidedBy: String(value.decidedBy), submissionVersion: value.submissionVersion }) : null;
 
 // A single-document compare-and-set persists the status and its audit history together.
-export async function decideGraduationPlan({ planId, coordinatorId, decision, note = '', submissionVersion }, { plans = GraduationPlan, evaluate = evaluateGraduationPlan, now = () => new Date() } = {}) {
+export async function decideGraduationPlan({ planId, coordinatorId, decision, note = '', submissionVersion }, {
+  plans = GraduationPlan, evaluate = evaluateGraduationPlan, now = () => new Date(),
+  transact = inTransaction, notify = notifyStudentWorkflowTransition,
+} = {}) {
   if (!['Accepted', 'Rejected'].includes(decision) || typeof note !== 'string' || (decision === 'Rejected' && !note.trim()) || note.trim().length > 2000 || !Number.isSafeInteger(submissionVersion) || submissionVersion < 0) {
     return fail(400, 'INVALID_PLAN_DECISION', 'Choose Accept or Reject. A response note is required for rejection and must not exceed 2,000 characters.', 'Reload the plan and provide a rejection reason, or accept with an optional note.');
   }
@@ -39,7 +44,41 @@ export async function decideGraduationPlan({ planId, coordinatorId, decision, no
   if (decision === 'Rejected') Object.assign(update.$set, { submittedAt: null, submissionValidation: null });
   // Legacy submissions have no version field: treat their first review as version zero.
   const version = submissionVersion === 0 ? { $or: [{ submissionVersion: 0 }, { submissionVersion: { $exists: false } }] } : { submissionVersion };
-  const saved = await plans.findOneAndUpdate({ _id: planId, status: 'Submitted', updatedAt: plan.updatedAt, ...version }, update, { returnDocument: 'after', runValidators: true });
+  let saved;
+  try {
+    saved = await transact(async session => {
+      const updatedPlan = await plans.findOneAndUpdate(
+        { _id: planId, status: 'Submitted', updatedAt: plan.updatedAt, ...version },
+        update,
+        { returnDocument: 'after', runValidators: true, session },
+      );
+      if (!updatedPlan) return null;
+
+      const action = decision.toUpperCase();
+      await notify({
+        studentId: updatedPlan.student || plan.student,
+        studentType: 'Advising',
+        actorId: coordinatorId,
+        actorRole: 'COORDINATOR',
+        eventAction: `GRADUATION_PLAN_${action}`,
+        eventKey: `graduation-plan:${planId}:submission:${submissionVersion}:decision:${action}`,
+        notificationType: `GRADUATION_PLAN_${action}`,
+        title: decision === 'Accepted' ? 'Graduation plan accepted' : 'Graduation plan returned for changes',
+        message: decision === 'Accepted'
+          ? 'Your graduation plan was accepted by the Coordinator.'
+          : 'Your graduation plan was returned to your Advisor for correction.',
+        relatedEntityId: updatedPlan._id || planId,
+        details: { planId: String(planId), submissionVersion, decision },
+        session,
+      });
+      return updatedPlan;
+    });
+  } catch (error) {
+    if (error.code === 20 || error.message?.includes('Transaction numbers are only allowed')) {
+      return fail(503, 'TRANSACTIONS_UNAVAILABLE', 'The graduation-plan decision could not be saved atomically.', 'Ask the Administrator to connect to a transaction-capable MongoDB deployment, then retry.');
+    }
+    throw error;
+  }
   if (!saved) {
     const latest = await plans.findById(planId).lean();
     const winner = latest?.decisions?.find(item => item.submissionVersion === submissionVersion);

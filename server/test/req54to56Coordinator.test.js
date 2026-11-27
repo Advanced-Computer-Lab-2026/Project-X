@@ -12,6 +12,7 @@ import Course from '../models/Course.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 
 const STAFF_ID = '000000000000000000000010', STUDENT_ID = '000000000000000000000001';
@@ -39,6 +40,9 @@ async function withServer(role, run) {
   ]));
   mock.method(CourseOffering, 'find', () => query([]));
   mock.method(AcademicTerm, 'findOne', () => query(null));
+  // The latest history response includes approved mandatory-course removals.
+  // This fixture has none, so keep that authoritative read offline and explicit.
+  mock.method(AdvisingRequest, 'find', () => query([]));
   mock.method(StudentSchedule, 'findOne', () => query(null));
   const app = express(); app.use(express.json()); app.use('/api/advising-students', router);
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');

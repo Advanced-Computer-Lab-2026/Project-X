@@ -15,6 +15,7 @@ import { getAcademicTerms } from '../api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import DraftScheduleBuilder from './DraftScheduleBuilder.jsx';
 import AdvisingSummaryCard from './AdvisingSummaryCard.jsx';
+import ScheduleHistory from './ScheduleHistory.jsx';
 import { MandatoryCourseRemovalModal } from './AdvisingRequests.jsx';
 import { defaultTermId } from '../scheduling/ProcessedSchedule.jsx';
 import { dateLabel, initials, timeLabel, workflowTone } from './format.js';
@@ -830,11 +831,11 @@ function SchedulingPreferences({ student }) {
   );
 }
 
-function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
-  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id}/>;
-  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id}/>;
+function TabContent({ tab, student, self, termId, initialRecordId, onPreferencesSaved }) {
+  if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id} initialRecordId={initialRecordId}/>;
+  if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id} initialRecordId={initialRecordId}/>;
   if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
-  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student}/>;
+  if (tab.id === 'exit-exams') return <ExitExamReview key={student._id} student={student} initialRecordId={initialRecordId}/>;
   if (tab.id === 'graduation') return <GraduationDrafts key={student._id} student={student}/>;
   if (tab.id === 'scheduling') return <ProcessedSchedule/>;
   // The calendar styles in schedule.css only apply inside .scheduling-workspace, which this tab did not have.
@@ -846,6 +847,7 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
     ? <SchedulingPreferencesEditor student={student} onSaved={onPreferencesSaved}/>
     : <SchedulingPreferences student={student}/>;
   if (tab.id === 'wallet' && self) return <Wallet/>;
+  if (tab.id === 'schedule-history' && !self) return <ScheduleHistory studentId={student._id}/>;
   if (tab.id === 'draft-schedule' && !self) return <DraftScheduleBuilder key={student._id} student={student}/>;
 
   return (
@@ -857,12 +859,12 @@ function TabContent({ tab, student, self, termId, onPreferencesSaved }) {
 
 // Advisors and coordinators open a student from the list (`studentId` + `onBack`).
 // With `self`, the signed-in advising student sees their own record instead.
-function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
+function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', initialRecordId = null, initialTab = '', activeTab, hideTabs = false, backLabel = 'Advising students' }) {
   const [financialHistoryOpen, setFinancialHistoryOpen] = useState(false);
   const [student, setStudent] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  const [tabId, setTabId] = useState(self ? 'history' : 'overview');
+  const [tabId, setTabId] = useState(initialTab || (self ? 'history' : 'overview'));
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(initialTermId || ''), [termsError, setTermsError] = useState('');
   const top = useRef(null);
   const recordId = self ? 'me' : studentId;
@@ -877,8 +879,10 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
     : user?.role === 'ADVISOR'
       ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
       : user?.role === 'COORDINATOR'
-        ? [...staffTabs, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
-        : staffTabs;
+        ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
+        : user?.role === 'ADMINISTRATOR'
+          ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }]
+          : staffTabs;
   useEffect(() => {
     let current = true;
     getAcademicTerms().then(value => { if (current) { setTerms(value); setTermsError(''); if (!self) setTermId(previous => previous || defaultTermId(value)); } }).catch(failure => { if (current) setTermsError(failure.message); });
@@ -943,7 +947,7 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
           </label>}
           {self && tabId === 'history' && termsError && <p className="api-error" role="alert">{termsError} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry terms</button></p>}
           <div className="academic-record-panel" role="tabpanel" id="academic-record-panel" aria-labelledby={`academic-record-tab-${currentTab}`} tabIndex={0}>
-            <TabContent tab={tab} student={student} self={self} termId={termId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
+            <TabContent tab={tab} student={student} self={self} termId={termId} initialRecordId={initialRecordId} onPreferencesSaved={(saved) => setStudent((current) => ({ ...current, ...saved }))}/>
           </div>
           {financialHistoryOpen && self && user?.role === 'ADVISING_STUDENT' && <ExtraHoursFinancialHistory onBack={() => setFinancialHistoryOpen(false)}/>}
         </>

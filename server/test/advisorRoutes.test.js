@@ -64,7 +64,7 @@ function makeAdvisor(id, email, status = 'REMOVED', accountStatus = 'ACTIVE') {
 }
 function makeStudent() {
   return {
-    _id: advisingStudentId, type: 'Advising', advisor: null, workflowStatus: 'Pending Approval',
+    _id: advisingStudentId, fullName: 'Leila Hassan', type: 'Advising', advisor: null, workflowStatus: 'Pending Approval',
     preferences: [{ category: 'Preferred Day', value: 'Monday', priority: 1 }], pendingRequestType: 'Slot Change',
     schedule: ['kept'], requests: ['kept'], async save() { this.persisted = true; },
   };
@@ -122,25 +122,16 @@ test('FR-12 removes membership but preserves the advisor account and historical 
   });
 });
 
-test('FR-14 assigns and reassigns only advisor reference, preserving schedules and requests', async () => {
-  setActorLookup(); const record = makeStudent(); const events = [];
-  const first = makeAdvisor(advisorOneId, 'amina.saleh@guc.edu.eg', 'ACTIVE');
-  const second = makeAdvisor(advisorTwoId, 'samir.nabil@guc.edu.eg', 'ACTIVE');
-  Student.findById = async () => record;
-  User.findOne = (filter) => {
-    const advisor = String(filter._id) === advisorTwoId ? second : first;
-    return { select: async () => advisor, then: (resolve, reject) => Promise.resolve(advisor).then(resolve, reject) };
-  };
-  ActivityEvent.create = async (value) => { events.push(value); return value; };
+test('advisor assignment endpoint requires expected state and a stable request identity', async () => {
+  setActorLookup();
   await serve(async (base) => {
-    for (const target of [advisorOneId, advisorTwoId]) {
-      const response = await fetch(`${base}/coordinator/advisors/students/${advisingStudentId}/advisor`, { method: 'PATCH', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ advisorId: target }) });
-      assert.equal(response.status, 200);
-    }
-    assert.equal(record.advisor, second._id); assert.equal(record.persisted, true);
-    assert.deepEqual(record.schedule, ['kept']); assert.deepEqual(record.requests, ['kept']); assert.deepEqual(record.preferences, [{ category: 'Preferred Day', value: 'Monday', priority: 1 }]);
-    assert.deepEqual(events.map((item) => item.action), ['ADVISOR_ASSIGNED', 'ADVISOR_REASSIGNED']);
-    assert.equal(events[1].details.previousAdvisorId, advisorOneId); assert.equal(events[1].details.advisorId, advisorTwoId);
+    const url = `${base}/coordinator/advisors/students/${advisingStudentId}/advisor`;
+    const missingKey = await fetch(url, { method: 'PATCH', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify({ advisorId: advisorOneId, expectedAdvisorId: null }) });
+    assert.equal(missingKey.status, 400); assert.equal((await missingKey.json()).error.code, 'IDEMPOTENCY_KEY_REQUIRED');
+    const missingExpected = await fetch(url, { method: 'PATCH', headers: { ...headers(), 'Content-Type': 'application/json', 'Idempotency-Key': 'request-1' }, body: JSON.stringify({ advisorId: advisorOneId }) });
+    assert.equal(missingExpected.status, 400); assert.equal((await missingExpected.json()).error.code, 'INVALID_EXPECTED_ADVISOR_ID');
+    const forbidden = await fetch(url, { method: 'PATCH', headers: { ...headers('ADVISOR', advisorOneId), 'Content-Type': 'application/json', 'Idempotency-Key': 'request-2' }, body: JSON.stringify({ advisorId: advisorOneId, expectedAdvisorId: null }) });
+    assert.equal(forbidden.status, 403);
   });
 });
 

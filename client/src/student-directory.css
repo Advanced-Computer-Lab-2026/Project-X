@@ -20,4 +20,3 @@
 .app .coordinator-student-directory .student-name-link { display:inline;min-height:0;padding:0;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;font-weight:600;text-align:left; }
 .app .coordinator-student-directory .student-name-link:is(:hover,:active) { color:var(--teal);text-decoration:underline;text-underline-offset:3px;transform:none;filter:none;box-shadow:none;background:transparent; }
 .app .coordinator-student-directory .student-directory-table tbody tr:is(:hover,:focus-within) { background:color-mix(in srgb,var(--teal) 7%,var(--surface)); }
-

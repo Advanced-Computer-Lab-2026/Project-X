@@ -61,7 +61,40 @@ test('Coordinator lookup is visible with one student ID field before selecting a
       build.onResolve({ filter: /(?:api|useAuth)\.js$/ }, args => ({ path: args.path, namespace: 'test' }));
       build.onLoad({ filter: /.*/, namespace: 'test' }, args => ({ contents: args.path.includes('useAuth')
         ? "export const useAuth = () => ({ user: { role: 'COORDINATOR' } });"
-        : "export const request = () => { throw Error('Unexpected request during render'); }; export const getAcademicTerms = request;" }));
+        : `
+          export const request = () => { throw Error('Unexpected request during render'); };
+          export const getAcademicTerms = request;
+          export const createMySlotChangeRequest = request;
+          export const getAdvisingSlotChangeRequests = request;
+          export const getAdvisingSlotChangeRequestById = request;
+          export const getSlotChangeAlternatives = request;
+          export const decideSlotChangeRequest = request;
+          export const getAdvisingStudentFilters = request;
+          export const getMySlotChangeRequests = request;
+          export const withdrawMySlotChangeRequest = request;
+          export const getExtraHoursHistoryStaff = request;
+          export const getMyExtraHoursHistory = request;
+          export const cancelExtraHoursGatewayPayment = request;
+          export const confirmExtraHoursDeferral = request;
+          export const getExtraHoursGatewayResult = request;
+          export const getExtraHoursReceipt = request;
+          export const getExtraHoursSettlement = request;
+          export const payExtraHoursWithWallet = request;
+          export const retryExtraHoursGatewayPayment = request;
+          export const saveExtraHoursSettlementChoice = request;
+          export const startExtraHoursGatewayPayment = request;
+          export const getMyAdvisingRequests = request;
+          export const createMyAdvisingRequest = request;
+          export const withdrawMyAdvisingRequest = request;
+          export const createMandatoryRemovalRequest = request;
+          export const getMandatoryRemovalContext = request;
+          export const getAdvisingRequestsStaff = request;
+          export const getAdvisingRequestByIdStaff = request;
+          export const decideAdvisingRequestStaff = request;
+          export const getMandatoryCandidates = request;
+          export const getMyExtraHoursRequests = request;
+          export const requestExtraHoursReversal = request;
+        ` }));
     } }],
   });
   const module = { exports: {} };

@@ -59,7 +59,7 @@ export const MANDATORY_REMOVAL_REASON_CATEGORIES = [
 
 // ---------------------------------------------------------------- Student View (Extra Hours Settlement & History)
 
-export function StudentAdvisingRequests({ termId }) {
+export function StudentAdvisingRequests({ termId, initialRecordId = null }) {
   const [extraHoursRequests, setExtraHoursRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -70,6 +70,10 @@ export function StudentAdvisingRequests({ termId }) {
   const [reversalReason, setReversalReason] = useState('');
   const [reversalSubmitting, setReversalSubmitting] = useState(false);
   const [reversalError, setReversalError] = useState('');
+  useEffect(() => {
+    if (initialRecordId && extraHoursRequests.some(item => item.id === initialRecordId))
+      document.querySelector('.advising-requests-card .notification-related-record')?.scrollIntoView({ block: 'center' });
+  }, [extraHoursRequests, initialRecordId]);
 
   const loadRequests = useCallback(async (signal) => {
     if (!termId) return;
@@ -126,7 +130,7 @@ export function StudentAdvisingRequests({ termId }) {
       {extraHoursRequests.length > 0 && (
         <div className="requests-container">
           {extraHoursRequests.map((req) => (
-            <div className="advising-request-card" key={req.id}>
+            <div className={`advising-request-card${req.id === initialRecordId ? ' notification-related-record' : ''}`} key={req.id}>
               <div className="request-card-header">
                 <div>
                   <span className="request-type-badge">Extra Credit Hours</span>
@@ -324,7 +328,7 @@ export function MandatoryCourseRemovalModal(props) {
 
 // ---------------------------------------------------------------- FR 65–69: Staff / Coordinator Queue, Search, Filter, Details & Decision
 
-export function StaffAdvisingRequests({ onOpenStudent }) {
+export function StaffAdvisingRequests({ onOpenStudent, initialRequestId = null }) {
   const [creating, setCreating] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [requests, setRequests] = useState([]);
@@ -423,6 +427,16 @@ export function StaffAdvisingRequests({ onOpenStudent }) {
       setDetailLoading(false);
     }
   };
+  useEffect(() => {
+    if (!initialRequestId) return undefined;
+    const controller = new AbortController();
+    setDetailLoading(true);
+    getAdvisingRequestByIdStaff(initialRequestId, controller.signal)
+      .then(item => { if (!controller.signal.aborted) setDetailItem(item); })
+      .catch(failure => { if (!controller.signal.aborted) setDetailError(failure.message || 'This request is no longer available.'); })
+      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false); });
+    return () => controller.abort();
+  }, [initialRequestId]);
 
   const handleCloseDetails = () => {
     setDetailItem(null);

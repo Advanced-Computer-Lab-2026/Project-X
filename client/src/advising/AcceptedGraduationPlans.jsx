@@ -6,9 +6,9 @@ import './graduation-drafts.css';
 
 const dateLabel = value => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Africa/Cairo' }) : 'Not recorded';
 const normalize = value => String(value || '').replace(/\s+/g, '').toUpperCase();
-export default function AcceptedGraduationPlans() {
+export default function AcceptedGraduationPlans({ initialRecordId = '' }) {
   const { user } = useAuth();
-  const [page, setPage] = useState(1), [selectedId, setSelectedId] = useState('');
+  const [page, setPage] = useState(1), [selectedId, setSelectedId] = useState(initialRecordId);
   const [data, setData] = useState(null), [error, setError] = useState(null), [attempt, setAttempt] = useState(0);
   const base = '/graduation-plans/accepted';
   useEffect(() => {

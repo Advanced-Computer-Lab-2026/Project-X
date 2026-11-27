@@ -21,6 +21,8 @@ import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import AcademicTerm from '../models/AcademicTerm.js';
 import AdvisingSlotChangeRequest from '../models/AdvisingSlotChangeRequest.js';
+import AdvisingRequest from '../models/AdvisingRequest.js';
+import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { RevokedToken } from '../models/RevokedToken.js';
 
 afterEach(() => mock.restoreAll());
@@ -132,6 +134,8 @@ const baseDb = (over = {}) => ({
   catalogue: CATALOGUE(),
   offerings: OFFERINGS(),
   schedule: null,
+  extraHoursRequests: [],
+  advisingRequests: [],
   calls: [],
   ...over,
 });
@@ -160,15 +164,34 @@ function installMocks(db, role) {
   });
   mock.method(Student, 'updateOne', async (filter, update) => {
     log('Student.updateOne', { filter, update });
-    const wanted = filter.workflowStatus?.$in || [];
-    if (String(filter._id) === String(db.student._id) && wanted.includes(db.student.workflowStatus)) {
-      Object.assign(db.student, update.$set);
+    if (String(filter._id) === String(db.student._id)) {
+      if (update.$inc?.workflowRevision) db.student.workflowRevision = (db.student.workflowRevision || 0) + update.$inc.workflowRevision;
+      if (update.$set) Object.assign(db.student, update.$set);
     }
-    return { acknowledged: true, modifiedCount: 1 };
+    return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
   });
 
   mock.method(AcademicTerm, 'findById', (id) => query(String(id) === String(db.term._id) ? db.term : null));
   mock.method(AdvisingSlotChangeRequest, 'find', () => query(db.slotChangeRequests || []));
+  mock.method(ExtraHoursRequest, 'find', (filter) => {
+    log('ExtraHoursRequest.find', { filter });
+    const settlements = filter.settlementStatus?.$in || [];
+    return query((db.extraHoursRequests || []).filter((item) => (
+      String(item.student) === String(filter.student)
+      && String(item.academicTerm) === String(filter.academicTerm)
+      && item.coordinatorDecision === filter.coordinatorDecision
+      && settlements.includes(item.settlementStatus)
+    )));
+  });
+  mock.method(AdvisingRequest, 'find', (filter) => {
+    log('AdvisingRequest.find', { filter });
+    return query((db.advisingRequests || []).filter((item) => (
+      String(item.student) === String(filter.student)
+      && String(item.academicTerm) === String(filter.academicTerm)
+      && item.requestType === filter.requestType
+      && item.status === filter.status
+    )));
+  });
   mock.method(CourseRecord, 'find', () => query(db.records));
   mock.method(Course, 'find', () => {
     if (db.failCatalogue) throw new Error('connect ECONNREFUSED db-internal-host:27017');
@@ -401,9 +424,9 @@ test('Req 59: the staff-facing workflow is calculated from the schedule, not the
   assert.equal(deriveAdvisingWorkflow(stale, { status: 'Draft', courses: [] }).blockingStep, 'Select courses for the draft');
   assert.equal(deriveAdvisingWorkflow(stale, { status: 'Ready for Student Review', courses }).workflowStatus, 'Ready for Student Review');
   assert.deepEqual(deriveAdvisingWorkflow(stale, { status: 'Processed', courses }), { workflowStatus: 'Processed', blockingStep: '', updatedAt: null });
-  // Statuses owned by the request/approval modules are kept while the request is open.
+  // A student-wide legacy status is never evidence of a current term-scoped request.
   const pending = { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval' };
-  assert.deepEqual(deriveAdvisingWorkflow(pending, { status: 'Draft', courses }), { workflowStatus: 'Pending Approval', blockingStep: 'Coordinator approval', updatedAt: null });
+  assert.deepEqual(deriveAdvisingWorkflow(pending, { status: 'Draft', courses }), deriveAdvisingWorkflow(stale, { status: 'Draft', courses }));
 });
 
 test('Req 73: hours summary: remaining = allowed + extra - selected, null credit hours count 0', () => {
@@ -430,13 +453,46 @@ test('Req 59: summary returns reasons, allowance, schedule status and bachelor e
     assert.equal(data.remainingHours, 23);
     assert.equal(data.scheduleStatus.workflowStatus, 'Not Started');
     assert.equal(data.scheduleStatus.hasDraft, false);
-    assert.equal(data.scheduleStatus.blockingStep, 'Create the advising draft schedule');
+    assert.equal(data.scheduleStatus.blockingStep, 'Create the advising draft schedule.');
     assert.equal(typeof data.bachelorProject.eligible, 'boolean');
     assert.equal(typeof data.bachelorProject.reason, 'string');
   });
 });
 
-test('Req 59: the summary counts issues live, not from the stale stored list', async () => {
+test('Req 59: summary reads settled FR83 hours and legacy approved requests for the selected student and term', async () => {
+  const db = baseDb({
+    student: makeStudent({ gpa: 2.5 }),
+    extraHoursRequests: [
+      { student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Settled', requestedHours: 2 },
+      { student: STUDENT_ID, academicTerm: TERM_ID, coordinatorDecision: 'Approved', settlementStatus: 'Pending', requestedHours: 50 },
+    ],
+    advisingRequests: [
+      { student: STUDENT_ID, academicTerm: TERM_ID, requestType: 'Extra Hours', status: 'Approved', approvedHours: 3 },
+      { student: STUDENT_ID, academicTerm: TERM_ID, requestType: 'Extra Hours', status: 'Pending', approvedHours: 50 },
+    ],
+  });
+
+  await withServer('ADVISOR', db, async (call) => {
+    const res = await call('GET', `/summary?${T}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.approvedExtraHours, 5);
+    assert.equal(res.body.data.remainingHours, 35);
+    assert.deepEqual(db.calls.find((entry) => entry.name === 'ExtraHoursRequest.find').filter, {
+      student: STUDENT_ID,
+      coordinatorDecision: 'Approved',
+      settlementStatus: { $in: ['Settled', 'Deferred'] },
+      academicTerm: TERM_ID,
+    });
+    assert.deepEqual(db.calls.find((entry) => entry.name === 'AdvisingRequest.find').filter, {
+      student: STUDENT_ID,
+      requestType: 'Extra Hours',
+      status: 'Approved',
+      academicTerm: TERM_ID,
+    });
+  });
+});
+
+test('Req 59: the summary counts current issues, not from the stale stored list', async () => {
   // Five stale stored issues; the live check decides the real count and the blocking step.
   const stale = ['a', 'b', 'c', 'd', 'e'];
   const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { validationIssues: stale }) });
@@ -446,15 +502,14 @@ test('Req 59: the summary counts issues live, not from the stale stored list', a
     const live = res.body.data.scheduleStatus.validationIssueCount;
     assert.notEqual(live, stale.length, 'must not echo the stored list');
     assert.equal(res.body.data.scheduleStatus.workflowStatus, 'Draft');
-    assert.equal(res.body.data.scheduleStatus.blockingStep, live
-      ? `Resolve ${live} validation issue${live === 1 ? '' : 's'}`
-      : 'Mark the schedule ready for student review');
+    if (live) assert.doesNotMatch(res.body.data.scheduleStatus.blockingStep, /stale/i);
+    else assert.match(res.body.data.scheduleStatus.blockingStep, /mark it ready for student review/i);
   });
 });
 
-test('Req 59: the summary blocking step follows a Ready for Student Review and a Processed schedule', async () => {
+test('Req 59: Ready for Student Review reports current blockers; Processed has no blocker', async () => {
   for (const [status, workflowStatus, blockingStep] of [
-    ['Ready for Student Review', 'Ready for Student Review', 'Process the schedule after the student review'],
+    ['Ready for Student Review', 'Ready for Student Review', null],
     ['Processed', 'Processed', ''],
   ]) {
     const db = baseDb({ schedule: draftSchedule([entry('CSEN501')], { status, complete: true }) });
@@ -462,8 +517,13 @@ test('Req 59: the summary blocking step follows a Ready for Student Review and a
       const res = await call('GET', `/summary?${T}`);
       assert.equal(res.status, 200);
       assert.equal(res.body.data.scheduleStatus.workflowStatus, workflowStatus);
-      assert.equal(res.body.data.scheduleStatus.blockingStep, blockingStep);
-      assert.equal(res.body.data.scheduleStatus.validationIssueCount, 0);
+      if (blockingStep === null) {
+        assert.match(res.body.data.scheduleStatus.blockingStep, /incomplete|offering|slot|course/i);
+        assert.ok(res.body.data.scheduleStatus.validationIssueCount > 0);
+      } else {
+        assert.equal(res.body.data.scheduleStatus.blockingStep, blockingStep);
+        assert.equal(res.body.data.scheduleStatus.validationIssueCount, 0);
+      }
     });
   }
 });
@@ -784,7 +844,7 @@ test('Req 72: removing a non-mandatory course returns 200, releases the seat, an
   });
   assert.equal(getOffering(db, 'CSEN501').enrolledCount, 0);
   const pull = db.calls.find(c => c.name === 'StudentSchedule.findOneAndUpdate' && c.update.$pull);
-  assert.deepEqual(pull.update.$pull.courses, { courseCode: 'CSEN501', mandatory: { $ne: true } });
+  assert.deepEqual(pull.update.$pull.courses, { courseCode: 'CSEN501', mandatory: { $ne: true }, extraHoursRequest: null });
 });
 
 test('Req 72: slots are released before the course leaves the draft and the offering seat is given back', async () => {

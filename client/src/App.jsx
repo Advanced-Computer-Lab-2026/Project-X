@@ -2,7 +2,7 @@ import StaffDashboard from './components/StaffDashboard.jsx';
 import FilterToolbar from './components/FilterToolbar.jsx';
 import CampusBanner from './components/CampusBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, Clock3, Command, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Plus, Search, ShieldCheck, SlidersHorizontal, Pin, PinOff, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Pin, PinOff, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import WorkspacePage from './components/ui/WorkspacePage.jsx';
@@ -25,7 +25,11 @@ import AdvisingDetails from './advising/AdvisingDetails.jsx';
 import AdvisingSummaryCard from './advising/AdvisingSummaryCard.jsx';
 import { defaultTermId } from './scheduling/ProcessedSchedule.jsx';
 import StaffDirectory from './staff/StaffDirectory.jsx';
+import ScheduleHistory from './advising/ScheduleHistory.jsx';
+import PendingWorkDashboard from './advising/PendingWorkDashboard.jsx';
 import { ExtraHoursPaymentReturn, hasSettlementReturn } from './advising/ExtraHoursSettlement.jsx';
+import SemesterStandingHistory from './advising/SemesterStandingHistory.jsx';
+import ExtraHoursFinancialHistory from './advising/ExtraHoursFinancialHistory.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
@@ -56,10 +60,12 @@ function RegistryApp({ user }) {
     setNavigationVersion(value => value + 1);
   }, []);
   const [offeringRequestContext, setOfferingRequestContext] = useState(null);
+  const [notificationTarget, setNotificationTarget] = useState(null);
   const [advisors, setAdvisors] = useState([]), [myAdvisor, setMyAdvisor] = useState(null), [query, setQuery] = useState('');
   const [advisorError, setAdvisorError] = useState('');
 
   const dialogReturnFocus = useRef(null);
+  const assignmentRequestKeys = useRef(new Map());
   const [filters, setFilters] = useState({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' });
   const [page, setPage] = useState(1), [total, setTotal] = useState(0), pageSize = 25;
   const [loading, setLoading] = useState(false), [detailLoading, setDetailLoading] = useState(false), [advisorLoading, setAdvisorLoading] = useState(false), [error, setError] = useState('');
@@ -120,7 +126,7 @@ function RegistryApp({ user }) {
 
   const activeCount = useMemo(() => students.filter((s) => s.accountStatus === 'ACTIVE').length, [students]);
   const advisingCount = useMemo(() => students.filter((s) => s.type === 'Advising').length, [students]);
-  const openWorkflows = useMemo(() => students.filter((s) => s.type === 'Advising' && !['Processed', 'Not Started'].includes(s.workflowStatus)).length, [students]);
+  const openWorkflows = useMemo(() => students.filter((s) => s.type === 'Advising' && s.workflowStatus && !['Processed', 'Not Started'].includes(s.workflowStatus)).length, [students]);
   const setFilter = (key, value) => { setPage(1); setFilters((current) => ({ ...current, [key]: value })); };
   const openStudentDirectory = (type = '', closeMenu = true) => {
     setSection('Students'); setStudentView('directory'); setRecordStudentId(null); setSelected(null);
@@ -146,11 +152,51 @@ function RegistryApp({ user }) {
     setSection('Offerings'); setSelected(null); setNavOpen(false);
     window.scrollTo(0, 0);
   };
+  const openNotificationDestination = async (destination, notification) => {
+    if (destination.section === 'course-offering') {
+      const data = await request(`/course-offering-requests/${encodeURIComponent(destination.recordId)}`);
+      if (!data?.request?.id) throw new Error('This request is no longer available. Return to your inbox to review the notification.');
+      openOfferingRequest(data.request); return;
+    }
+    if (destination.section === 'exit-exam-record') {
+      const data = await request(`/exit-exams/${encodeURIComponent(destination.recordId)}`);
+      const studentId = data?.request?.student;
+      if (!studentId) throw new Error('This request is no longer available. Return to your inbox to review the notification.');
+      setNotificationTarget({ tab: 'exit-exams', studentId, recordId: destination.recordId });
+      setRecordStudentId(studentId); setRecordFromDashboard(false); setSelected(null); setSection('Students'); setNavOpen(false); return;
+    }
+    const context = await request(`/notifications/${encodeURIComponent(notification._id)}/context`);
+    const target = { ...destination, recordId: Object.hasOwn(context || {}, 'recordId') ? context.recordId : destination.recordId, academicTermId: context?.academicTermId || null };
+    setNotificationTarget(target);
+    if (destination.section === 'Advising') { setAdvisingTab(destination.tab); setSelected(null); }
+    setSection(destination.section); setNavOpen(false); window.scrollTo(0, 0);
+  };
   const clearFilters = () => { setQuery(''); setPage(1); setFilters({ type: '', advisorId: '', major: '', semester: '', standing: '', workflowStatus: '', blockingStep: '', accountStatus: '' }); };
   const selectStudent = async (student, fromDashboard = false) => { setRecordFromDashboard(fromDashboard); setSelected(student); setHistory([]); setDetailLoading(true); if (user.role === 'COORDINATOR') void loadAdvisors(); try { const queryString = targetTermId ? `?academicTermId=${encodeURIComponent(targetTermId)}` : ''; const data = await request(`/admin/students/${encodeURIComponent(student.id)}${queryString}`); setSelected(data.student); setHistory(data.history); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } finally { setDetailLoading(false); } };
   const changeAccount = async () => { if (!selected) return; const accountStatus = selected.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; try { await request(`/admin/students/${encodeURIComponent(selected.id)}/account-status`, { method: 'PATCH', body: { accountStatus } }); setToast(`Account ${accountStatus === 'ACTIVE' ? 'activated' : 'deactivated'}. Academic and scheduling history was retained.`); await loadStudents(); await selectStudent({ ...selected, accountStatus, active: accountStatus === 'ACTIVE' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
 
-  const setAssignment = async (advisorId) => { if (!selected) return; try { const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, { method: 'PATCH', body: { advisorId: advisorId || null } }); setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.'); await Promise.all([loadStudents(), loadAdvisors()]); await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' }); } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); } };
+  const setAssignment = async (advisorId) => {
+    if (!selected) return;
+    const expectedAdvisorId = selected.advisorId || null;
+    const requestedAdvisorId = advisorId || null;
+    const intent = `${selected.id}:${expectedAdvisorId || ''}:${requestedAdvisorId || ''}`;
+    let idempotencyKey = assignmentRequestKeys.current.get(intent);
+    if (!idempotencyKey) {
+      idempotencyKey = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      assignmentRequestKeys.current.set(intent, idempotencyKey);
+    }
+    try {
+      const data = await request(`/coordinator/advisors/students/${encodeURIComponent(selected.id)}/advisor`, {
+        method: 'PATCH',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: { advisorId: requestedAdvisorId, expectedAdvisorId },
+      });
+      assignmentRequestKeys.current.delete(intent);
+      setToast(data.unchanged ? 'That advisor is already assigned.' : 'Advisor assignment saved; schedule and request records were not altered.');
+      await Promise.all([loadStudents(), loadAdvisors()]);
+      await selectStudent({ ...selected, advisor: data.advisor, advisorId: data.advisor?.id || '' });
+    } catch (e) { setToast(`${e.message} ${e.hint}`.trim()); }
+  };
   const submitAdvisor = async (event) => { event.preventDefault(); if (!matchedAdvisor || matchedAdvisor.advisingStatus === 'ACTIVE') return; try { const data = await request('/coordinator/advisors', { method: 'POST', body: { email: advisorEmail.trim() } }); setAdvisorDialog(false); setAdvisorEmail(''); setMatchedAdvisor(null); await loadAdvisors(); setToast(data.notification?.sent ? 'Advisor added and notified by email.' : `Advisor added. ${data.notification?.message || 'Email notification needs SMTP configuration.'}`); } catch (e) { setLookupError(`${e.message} ${e.hint}`.trim()); } };
   const openAddAdvisor = () => { dialogReturnFocus.current = document.activeElement; setAdvisorDialog(true); setAdvisorEmail(''); setMatchedAdvisor(null); };
   const openRemoveAdvisor = (email = '') => { dialogReturnFocus.current = document.activeElement; setRemoveDialog(true); setRemoveEmail(email); setRemoveError(''); };
@@ -187,7 +233,7 @@ function RegistryApp({ user }) {
         </button>
         <a className="brand" href="#home" onClick={() => { setSection('Overview'); setSelected(null); }} aria-label="Project-X home"><BrandMark/><span className="brand-copy"><strong>PROJECT-X</strong><small>GERMAN UNIVERSITY IN CAIRO</small></span></a>
       </div>
-      <div className="header-actions"><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><NotificationsButton navigationKey={navigationVersion} onOpenOfferingRequest={openOfferingRequest}/><ProfileButton user={user} onOpenWallet={() => { setSection('wallet'); setSelected(null); setNavOpen(false); window.scrollTo(0, 0); }}/></div>
+      <div className="header-actions"><button className="icon-button" aria-label="Toggle dark mode" onClick={() => setDark(!dark)}>{dark ? <Sun size={17}/> : <Moon size={17}/>}</button><NotificationsButton navigationKey={navigationVersion} role={user.role} onNavigate={openNotificationDestination} onOpenOfferingRequest={openOfferingRequest}/><ProfileButton user={user} onOpenWallet={() => { setSection('wallet'); setSelected(null); setNavOpen(false); window.scrollTo(0, 0); }}/></div>
     </header>
 
     <div className={`nav-drawer-backdrop ${navOpen ? 'visible' : ''}`} onClick={() => setNavOpen(false)} aria-hidden="true"/>
@@ -200,6 +246,7 @@ function RegistryApp({ user }) {
       <div className="nav-drawer-label">CAMPUS WORKSPACES</div>
       <nav className="side-nav" aria-label="Main navigation">
         {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <button className={section === 'Overview' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Overview'); setSelected(null); setNavOpen(false); }}><LayoutGrid size={17}/><span>Overview</span></button>}
+        {isDirectoryRole(user.role) && <button className={section === 'Pending work' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Pending work'); setSelected(null); setNavOpen(false); }}><ClipboardList size={17}/><span>Pending work</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Academic' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Academic'); setSelected(null); setNavOpen(false); }}><BookOpen size={17}/><span>Academic</span></button>}
         {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <div className="student-nav-group">
           <div className="student-nav-heading">
@@ -220,6 +267,7 @@ function RegistryApp({ user }) {
         {user.role === 'ADVISING_STUDENT' && <button className={section === 'My advisor' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('My advisor'); setNavOpen(false); }}><UserRound size={17}/><span>My advisor</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Staff'); setNavOpen(false); }}><Users size={17}/><span>Staff</span></button>}
         {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
+        {isDirectoryRole(user.role) && <button className={section === 'Schedule history' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Schedule history'); setSelected(null); setNavOpen(false); }}><History size={17}/><span>Schedule history</span></button>}
         {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && <>
           {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : [])].map(([id, label, Icon]) =>
             <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><Icon size={17}/><span>{label}</span></button>)}
@@ -242,9 +290,11 @@ function RegistryApp({ user }) {
       {section === 'Overview' && <StaffDashboard user={user} terms={academicTerms} termsLoading={termsLoading} termsError={termsError}
         onNavigate={(destination, tab) => { setAdvisingTab(tab || 'students'); setSection(destination); }}
         onOpenStudent={student => { setSection('Students'); if (student.type === 'Advising') { setRecordFromDashboard(true); setRecordStudentId(student.id); } else { selectStudent(student, true); } }}/>}
-      {section === 'Advising' && <section className="directory-section advising-module-section"><AdvisingStudents key={advisingTab} initialWorkspaceTab={advisingTab}/></section>}
+      {section === 'Advising' && <section className="directory-section advising-module-section"><AdvisingStudents key={`${advisingTab}:${notificationTarget?.recordId || ''}:${notificationTarget?.studentId || ''}`} initialWorkspaceTab={advisingTab} initialStudentId={notificationTarget?.studentId} initialRecordId={notificationTarget?.recordId}/></section>}
+      {section === 'Pending work' && isDirectoryRole(user.role) && <PendingWorkDashboard terms={academicTerms} termId={targetTermId} onTermChange={selectTargetTerm} onOpenStudent={selectStudent}/>}
+      {section === 'Schedule history' && isDirectoryRole(user.role) && <section className="directory-section advising-module-section"><ScheduleHistory/></section>}
       {section === 'Academic' && isDirectoryRole(user.role) && <AcademicConfiguration user={user} onTermsChanged={() => getAcademicTerms().then((terms) => { setAcademicTerms(terms); setTargetTermId(readTargetAcademicTermId(terms)); }).catch((failure) => setToast(failure.message))}/>}
-      {section === 'Students' && (recordStudentId ? <section className="directory-section advising-module-section"><AdvisingDetails key={recordStudentId} studentId={recordStudentId} backLabel={recordFromDashboard ? 'Dashboard' : 'Advising students'} onBack={() => { setRecordStudentId(null); if (recordFromDashboard) setSection('Overview'); setRecordFromDashboard(false); }}/></section> : studentView === 'advising' ? <section className="directory-section advising-module-section"><AdvisingStudents onBack={isDirectoryRole(user.role) ? () => setStudentView('directory') : undefined}/></section> : <section className={user.role === 'COORDINATOR' ? 'directory-section coordinator-student-directory' : 'directory-section'} aria-labelledby="directory-title"><div className="section-heading"><div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search live student records, review workflow progress, and open a student’s file.</p></div><div className="heading-actions"><label className="filter-select-wrap"><span className="sr-only">Target academic term</span><select className="filter-select" aria-label="Target academic term" value={targetTermId} onChange={(event) => selectTargetTerm(event.target.value)} disabled={termsLoading || Boolean(termsError)}><option value="">Select target term</option>{academicTerms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={12}/></label><span className="role-picker"><ShieldCheck size={14}/><span>{roleLabel(user.role)}</span></span>{isDirectoryRole(user.role) && <button className="subtle-button" onClick={() => setStudentView('advising')}><GraduationCap size={15}/>Advising workflows</button>}</div></div>
+      {section === 'Students' && (recordStudentId ? <section className="directory-section advising-module-section"><AdvisingDetails key={`${recordStudentId}:${notificationTarget?.recordId || ''}`} studentId={recordStudentId} initialTab={notificationTarget?.studentId === recordStudentId ? notificationTarget.tab : ''} initialRecordId={notificationTarget?.studentId === recordStudentId ? notificationTarget.recordId : null} backLabel={recordFromDashboard ? 'Dashboard' : 'Advising students'} onBack={() => { setRecordStudentId(null); setNotificationTarget(null); if (recordFromDashboard) setSection('Overview'); setRecordFromDashboard(false); }}/></section> : studentView === 'advising' ? <section className="directory-section advising-module-section"><AdvisingStudents onBack={isDirectoryRole(user.role) ? () => setStudentView('directory') : undefined}/></section> : <section className={user.role === 'COORDINATOR' ? 'directory-section coordinator-student-directory' : 'directory-section'} aria-labelledby="directory-title"><div className="section-heading"><div><h2 id="directory-title">Student directory<span className="title-period">.</span></h2><p>Search live student records, review workflow progress, and open a student’s file.</p></div><div className="heading-actions"><label className="filter-select-wrap"><span className="sr-only">Target academic term</span><select className="filter-select" aria-label="Target academic term" value={targetTermId} onChange={(event) => selectTargetTerm(event.target.value)} disabled={termsLoading || Boolean(termsError)}><option value="">Select target term</option>{academicTerms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={12}/></label><span className="role-picker"><ShieldCheck size={14}/><span>{roleLabel(user.role)}</span></span>{isDirectoryRole(user.role) && <button className="subtle-button" onClick={() => setStudentView('advising')}><GraduationCap size={15}/>Advising workflows</button>}</div></div>
         {termsError && <div className="api-error" role="alert"><b>Could not load academic terms.</b><span>{termsError}</span><button className="text-button" onClick={() => getAcademicTerms().then((terms) => { setAcademicTerms(terms); setTargetTermId(readTargetAcademicTermId(terms)); setTermsError(''); }).catch((failure) => setTermsError(`${failure.message} ${failure.hint || ''}`.trim()))}>Retry</button></div>}
         {!termsLoading && !termsError && academicTerms.length === 0 && <div className="directory-panel"><div className="empty-state"><b>No academic terms are available.</b><span>Create an academic term before viewing term-specific schedule assignments.</span></div></div>}
         <>
@@ -252,10 +302,9 @@ function RegistryApp({ user }) {
             search={{ value: query, onChange: value => { setPage(1); setQuery(value); }, label: 'Search students', placeholder: 'Search name, student ID, or GUC email' }}
             definitions={filtersConfig} filters={filters} onChange={setFilter} onClear={clearFilters} termId={targetTermId} count={total}/>
           {error && <div className="api-error" role="alert"><b>Could not load students.</b><span>{error}</span><button className="text-button" onClick={loadStudents}>Retry</button></div>}
-          <div className="student-table-wrap"><table className="student-table student-directory-table"><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>TYPE</th><th>MAJOR · SEM.</th><th>ASSIGNED ADVISOR</th><th>WORKFLOW STATUS</th><th>ACCOUNT</th><th>LAST UPDATE</th>{user.role !== 'COORDINATOR' && <th><span className="sr-only">Open student</span></th>}</tr></thead><tbody>{students.map((student) => <tr key={student.id} onClick={() => selectStudent(student)} tabIndex={user.role === 'COORDINATOR' ? -1 : 0} onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && selectStudent(student)} className={selected?.id === student.id ? 'row-selected' : ''}><td><div className="person-cell"><span className={`student-avatar avatar-${String(student.major || '').toLowerCase()}`}>{initials(student.fullName)}</span><span><b>{user.role === 'COORDINATOR' ? <button type="button" className="student-name-link" aria-label={`Open ${student.fullName}`} onClick={event => { event.stopPropagation(); selectStudent(student); }}>{student.fullName}</button> : student.fullName}</b><small>{student.email}</small></span></div></td><td>{student.studentId}</td><td><span className={`type-label ${String(student.type).toLowerCase()}`}>{student.type}</span></td><td>{student.major} <span className="table-muted">·</span> {student.semester}</td><td>{student.advisor?.fullName || <span className="table-muted">Unassigned</span>}</td><td><span className={`workflow-label ${workflowTone(student.workflowStatus)}`}><i/>{student.workflowStatus}</span>{student.blockingStep && <small className="blocker-label">{student.blockingStep}</small>}</td><td><span className={`account-label ${student.accountStatus === 'ACTIVE' ? 'active' : 'inactive'}`}><i/>{student.accountStatus === 'ACTIVE' ? 'Active' : 'Inactive'}</span></td><td><span className="date-label">{dateLabel(student.lastUpdated)}</span><small className="blocker-label">{timeLabel(student.lastUpdated)}</small></td>{user.role !== 'COORDINATOR' && <td><button className="row-open" aria-label={`Open ${student.fullName}`} onClick={(e) => { e.stopPropagation(); selectStudent(student); }}><ArrowRight size={15}/></button></td>}</tr>)}</tbody></table>
           {loading && <div className="empty-state"><Activity size={22}/><b>Loading live records…</b><span>Reading student data from MongoDB.</span></div>}{!loading && !error && students.length === 0 && <div className="empty-state"><Search size={22}/><b>No students match these filters</b><span>Try another search or clear the filters.</span><button className="text-button" onClick={clearFilters}>Clear filters</button></div>}</div>
           <div className="table-footer"><span>Showing {students.length} of {total} records from MongoDB</span><div className="pagination"><button aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={15}/></button><span>{page} <i>/</i> {totalPages}</span><button aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)}><ChevronRight size={15}/></button></div></div>
-         </div><p className="status-disclaimer"><ShieldCheck size={14}/> Student records load from MongoDB immediately. Select a target academic term only when you need term-specific schedule assignment status.</p></>
+         <p className="status-disclaimer"><ShieldCheck size={14}/> Student records load from MongoDB immediately. Select a target academic term only when you need term-specific schedule assignment status.</p></>
          </section>)}
       {section === 'Staff' && isDirectoryRole(user.role) && (user.role === 'ADMINISTRATOR' ? <StaffDirectory setToast={setToast}/> : <StaffList/>)}{section === 'Scheduling' && <ProcessedSchedule/>}
       {section === 'Offerings' && user.role === 'ADMINISTRATOR' && <section className="directory-section"><CourseOfferings setToast={setToast} offeringRequest={offeringRequestContext} onOfferingRequestHandled={() => setOfferingRequestContext(null)}/></section>}{section === 'Advisors' && <section className="directory-section advisor-directory" aria-labelledby="advisor-title"><div className="section-heading"><div><h2 id="advisor-title">Advisor directory<span className="title-period">.</span></h2><p>Manage advising membership and review assignments.</p></div><div className="heading-actions"><button className="btn-primary" onClick={openAddAdvisor}><Plus size={16}/>Add advisor</button><button className="subtle-button advisor-remove-button" onClick={() => openRemoveAdvisor()}><X size={15}/>Remove advisor</button></div></div>
@@ -264,16 +313,19 @@ function RegistryApp({ user }) {
       <footer className="portal-footer"><span>PROJECT-X <i>·</i> GERMAN UNIVERSITY IN CAIRO</span><span>Student journeys, thoughtfully managed.</span><button onClick={() => setToast('Help desk · Academic Services')}><CircleHelp size={14}/>Help desk</button></footer></div></main>}
 
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Overview' && <StudentDashboard user={user} onNavigate={setSection}/>}
-    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && ['history', 'transcript', 'preferences', 'wallet', ...(user.role === 'ADVISING_STUDENT' ? ['my-exit-exams'] : [])].includes(section) && <main className="portal-content"><AdvisingDetails key={user.id} self hideTabs activeTab={section}/></main>}
+    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && ['history', 'transcript', 'preferences', 'wallet', ...(user.role === 'ADVISING_STUDENT' ? ['my-exit-exams', 'accepted-plans'] : [])].includes(section) && <main className="portal-content"><AdvisingDetails key={`${user.id}:${section}:${notificationTarget?.recordId || ''}`} self hideTabs activeTab={section} initialRecordId={notificationTarget?.recordId}/></main>}
+    {user.role === 'ADVISING_STUDENT' && section === 'financial-history' && <main className="portal-content"><ExtraHoursFinancialHistory initialRequestId={notificationTarget?.recordId} onBack={() => setSection('history')}/></main>}
     {user.role === 'ADVISING_STUDENT' && section === 'My advisor' && <main className="portal-content self-service"><section className="directory-section"><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
-    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Scheduling' && <ProcessedSchedule key={user.id} />}
+    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Scheduling' && <ProcessedSchedule key={`${user.id}:${notificationTarget?.view || ''}:${notificationTarget?.recordId || ''}`} initialView={notificationTarget?.view} initialTermId={notificationTarget?.academicTermId} initialRecordId={notificationTarget?.recordId}/>}
     {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
+
 
     {selected && <main className="student-record-page"><article className="student-record" aria-labelledby="student-record-title">
       <div className="student-record-toolbar"><button type="button" className="back-button subtle-button dashboard-back-button" onClick={() => { setSelected(null); if (recordFromDashboard) setSection('Overview'); setRecordFromDashboard(false); }}><ArrowLeft size={17} />{recordFromDashboard ? 'Dashboard' : 'Student directory'}</button><div><div className="eyebrow">STUDENT SERVICES <span className="eyebrow-dot">·</span> RECORD</div><p>Student profile and current academic workflow</p></div></div>
       <header className="student-record-identity"><span className="student-record-avatar" aria-hidden="true">{initials(selected.fullName)}</span><div className="student-record-name"><div className="student-record-badges"><span className={`type-label ${String(selected.type).toLowerCase()}`}>{selected.type} student</span><span className={`account-label ${selected.accountStatus === 'ACTIVE' ? 'active' : 'inactive'}`}><i />{selected.accountStatus === 'ACTIVE' ? 'Active account' : 'Inactive account'}</span></div><h1 id="student-record-title">{selected.fullName}</h1><a href={`mailto:${selected.email}`}>{selected.email}</a></div><div className="student-record-id"><span>STUDENT ID</span><b>{selected.studentId}</b></div></header>
       <div className="student-record-layout"><div className="student-record-primary">
         <section className="record-section" aria-labelledby="student-academic-title"><div className="record-section-heading"><div><span className="eyebrow">ACADEMIC PROFILE</span><h2 id="student-academic-title">At a glance</h2></div><span className="record-section-index">01</span></div><dl className="student-facts"><div><dt>Faculty</dt><dd>{selected.faculty || '—'}</dd></div><div><dt>Major</dt><dd>{selected.major || '—'}</dd></div><div><dt>Current semester</dt><dd>{selected.semester ?? '—'}</dd></div><div><dt>Academic standing</dt><dd>{selected.standing || '—'}</dd></div><div><dt>GPA</dt><dd>{selected.gpa ?? '—'}</dd></div><div><dt>Advising reason</dt><dd>{selected.type === 'Advising' ? selected.advisingReason || 'No reason on record' : 'Not applicable'}</dd></div></dl></section>
+        {user.role === 'ADMINISTRATOR' && selected.type === 'Advising' && <section className="record-section" aria-labelledby="semester-standing-history-title"><SemesterStandingHistory studentId={selected.id} /></section>}
         <section className="record-section" aria-labelledby="student-workflow-title"><div className="record-section-heading"><div><span className="eyebrow">SCHEDULING WORKFLOW</span><h2 id="student-workflow-title">Current progress</h2></div><span className="record-section-index">02</span></div><div className="workflow-card record-workflow-card"><div className="workflow-card-head"><span className={`workflow-label ${workflowTone(liveFor(selected).workflowStatus)}`}><i />{liveFor(selected).workflowStatus}</span><span className="table-muted"><Clock3 size={14} />{dateLabel(liveFor(selected).lastUpdated)}</span></div><div className="workflow-detail"><span>Next step</span><b>{liveFor(selected).blockingStep || 'No action needed'}</b></div></div></section>
         {selected.type === 'Advising' && <section className="record-section record-advising-summary" aria-labelledby="student-summary-title"><div className="record-section-heading"><h2 id="student-summary-title">Schedule summary</h2><label className="record-term-select"><span>Term</span><select value={summaryTermId} onChange={(event) => setSummaryTermChoice(event.target.value)} disabled={!academicTerms.length}>{!academicTerms.length && <option value="">No academic terms</option>}{academicTerms.map((term) => <option key={term.id} value={term.id}>{term.name}</option>)}</select><ChevronDown size={14}/></label></div><AdvisingSummaryCard studentId={selected.id} termId={summaryTermId} compactHeader onStatus={(status) => setDrawerLive(status ? { id: selected.id, ...status } : null)}/></section>}
       </div><aside className="student-record-sidebar">

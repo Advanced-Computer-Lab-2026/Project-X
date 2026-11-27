@@ -36,10 +36,12 @@ export function buildExtraHoursCourseOptions(ctx, schedules = []) {
   }).sort((a, b) => a.code.localeCompare(b.code));
 }
 
-export async function loadExtraHoursCourseOptions(student, term, records = null) {
+export async function loadExtraHoursCourseOptions(student, term, records = null, session = null) {
+  let schedulesQuery = StudentSchedule.find({ student: student._id }).select('academicTerm status courses');
+  if (session && typeof schedulesQuery.session === 'function') schedulesQuery = schedulesQuery.session(session);
   const [ctx, schedules] = await Promise.all([
-    loadAdvisingContext({ student, term, records }),
-    StudentSchedule.find({ student: student._id }).select('academicTerm status courses').lean(),
+    loadAdvisingContext({ student, term, records, session }),
+    schedulesQuery.lean(),
   ]);
   return buildExtraHoursCourseOptions(ctx, schedules);
 }
