@@ -24,7 +24,7 @@ const check = (name, passed, details) => {
   if (!passed) result.failed = true;
 };
 try {
-  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 15000, connectTimeoutMS: 10000, socketTimeoutMS: 30000, maxPoolSize: 2, autoIndex: false, autoCreate: false });
+  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 20000, connectTimeoutMS: 20000, socketTimeoutMS: 30000, maxPoolSize: 1, autoIndex: false, autoCreate: false });
   result.database = mongoose.connection.name;
   result.stage = 'load accounts and catalogue';
   const students = await Student.find().lean(), catalogue = await Course.find().lean();
