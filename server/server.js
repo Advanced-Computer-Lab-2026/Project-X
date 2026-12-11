@@ -24,6 +24,7 @@ import courseRoutes from './routes/courseRoutes.js';
 import calendarRoutes from './routes/calendarRoutes.js';
 import graduationPlanRoutes from './routes/graduationPlanRoutes.js';
 import exitExamRoutes from './routes/exitExamRoutes.js';
+import roomReservationRoutes from './routes/roomReservationRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -34,6 +35,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:5175')
   .filter(Boolean);
 
 app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use('/api/room-reservations', express.json({ limit: '4mb' }), roomReservationRoutes);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (_req, res) => {
