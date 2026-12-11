@@ -3,7 +3,7 @@ import StaffDashboard from './components/StaffDashboard.jsx';
 import FilterToolbar from './components/FilterToolbar.jsx';
 import CampusBanner from './components/CampusBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Pin, PinOff, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, DoorOpen, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Pin, PinOff, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import WorkspacePage from './components/ui/WorkspacePage.jsx';
@@ -31,6 +31,7 @@ import PendingWorkDashboard from './advising/PendingWorkDashboard.jsx';
 import { ExtraHoursPaymentReturn, hasSettlementReturn } from './advising/ExtraHoursSettlement.jsx';
 import SemesterStandingHistory from './advising/SemesterStandingHistory.jsx';
 import ExtraHoursFinancialHistory from './advising/ExtraHoursFinancialHistory.jsx';
+import EmptyRoomFinder from './rooms/EmptyRoomFinder.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
@@ -296,7 +297,7 @@ function RegistryApp({ user }) {
         {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Schedule history' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Schedule history'); setSelected(null); setNavOpen(false); }}><History size={17}/><span>Schedule history</span></button>}
         {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && <>
-          {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : [])].map(([id, label, Icon]) =>
+          {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ['rooms','Empty room finder', DoorOpen], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : [])].map(([id, label, Icon]) =>
             <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><Icon size={17}/><span>{label}</span></button>)}
         </>}
       </nav>
@@ -307,7 +308,7 @@ function RegistryApp({ user }) {
 
     {section !== 'Overview' && !selected && <nav className={`workspace-breadcrumb${['Staff', 'Scheduling', 'Academic', 'Advisors'].includes(section) ? ' staff-directory-navigation' : ''}`} aria-label="Page navigation">
       <button className="back-button subtle-button dashboard-back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings', 'Students', 'wallet'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule'})[section] || section}</span>}
+      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings', 'Students', 'wallet'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule', rooms:'Empty room finder'})[section] || section}</span>}
     </nav>}
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : section === 'Academic' ? 'academic-configuration-page' : section === 'Offerings' ? 'offerings-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
@@ -359,6 +360,7 @@ function RegistryApp({ user }) {
     {user.role === 'ADVISING_STUDENT' && section === 'financial-history' && <main className="portal-content"><ExtraHoursFinancialHistory initialRequestId={notificationTarget?.recordId} onBack={() => setSection('history')}/></main>}
     {user.role === 'ADVISING_STUDENT' && section === 'My advisor' && <main className="portal-content self-service"><section className="directory-section"><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Scheduling' && <ProcessedSchedule key={`${user.id}:${notificationTarget?.view || ''}:${notificationTarget?.recordId || ''}`} initialView={notificationTarget?.view} initialTermId={notificationTarget?.academicTermId} initialRecordId={notificationTarget?.recordId}/>}
+    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'rooms' && <EmptyRoomFinder />}
     {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
 
