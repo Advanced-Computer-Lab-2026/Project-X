@@ -105,7 +105,7 @@ export function ScheduleReader({ termId, studentId, role, attempt, onRetry, init
 export default function ProcessedSchedule({ initialView = 'schedule', initialTermId = '', initialRecordId = null }) {
   const { user } = useAuth(); const staff = !user.role.endsWith('_STUDENT');
   const [terms, setTerms] = useState([]), [termId, setTermId] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true);
-  const [view, setView] = useState(initialView === 'eligible' || initialView === 'mine' ? 'destinations' : 'schedule');
+  const [view, setView] = useState(['eligible', 'mine', 'circles'].includes(initialView) ? 'destinations' : 'schedule');
   const [studentInput, setStudentInput] = useState(''), [studentId, setStudentId] = useState(''), [attempt, setAttempt] = useState(0), [termAttempt, setTermAttempt] = useState(0);
   const [studentMatches, setStudentMatches] = useState([]), [studentSearchError, setStudentSearchError] = useState(''), [studentSearchLoading, setStudentSearchLoading] = useState(false);
   useEffect(() => {

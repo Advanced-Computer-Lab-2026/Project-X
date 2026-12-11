@@ -1,6 +1,7 @@
 import express from 'express';
 import * as controller from '../controllers/schedulingController.js';
 import * as swapController from '../controllers/scheduleSwapController.js';
+import * as circleController from '../controllers/scheduleSwapCircleController.js';
 import { requireAuth, requireRoles, requireAdvisingMembership } from '../middleware/auth.js';
 const router = express.Router();
 router.use(requireAuth, requireAdvisingMembership);
@@ -25,6 +26,10 @@ router.post('/my/swap-requests', requireRoles('NORMAL_STUDENT'), swapController.
 router.get('/my/swap-requests', requireRoles('NORMAL_STUDENT'), swapController.getMySwapRequests);
 router.get('/my/open-swap-requests', requireRoles('NORMAL_STUDENT'), swapController.getEligibleOpenSwapRequests);
 router.post('/my/swap-requests/:id/withdraw', requireRoles('NORMAL_STUDENT'), swapController.withdrawSwapRequest);
+router.patch('/my/swap-requests/:id/circles', requireRoles('NORMAL_STUDENT'), swapController.updateCirclePreference);
+router.get('/my/swap-circles', requireRoles('NORMAL_STUDENT'), circleController.listMyCircles);
+router.post('/my/swap-circles/find', requireRoles('NORMAL_STUDENT'), circleController.findMyCircle);
+router.post('/my/swap-circles/:id/respond', requireRoles('NORMAL_STUDENT'), circleController.respondToCircle);
 router.post('/my/open-swap-requests/:id/complete', requireRoles('NORMAL_STUDENT'), swapController.completeSwapRequest);
 router.get('/student/:studentId/weekly-schedule', controller.getStudentWeeklySchedule);
 router.get('/student/:studentId/registered-courses', controller.getRegisteredCourses);

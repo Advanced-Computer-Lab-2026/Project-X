@@ -33,6 +33,10 @@ const scheduleSwapRequestSchema = new mongoose.Schema({
   currentGroup: { type: groupSnapshotSchema, required: true },
   currentSchedule: { type: [courseSnapshotSchema], required: true },
   desiredGroups: { type: [groupSnapshotSchema], required: true },
+  circleOptIn: { type: Boolean, default: false },
+  reservedCircle: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleSwapCircle', default: null },
+  circleRevision: { type: Number, default: 0 },
+  completedCircle: { type: mongoose.Schema.Types.ObjectId, ref: 'ScheduleSwapCircle', default: null },
   status: { type: String, enum: ['Open', 'Completed', 'Withdrawn', 'Expired'], default: 'Open', required: true },
   completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', default: null },
   completedByGroup: { type: groupSnapshotSchema, default: null },
@@ -50,6 +54,7 @@ scheduleSwapRequestSchema.index({ requester: 1 }, {
 scheduleSwapRequestSchema.index({ academicTerm: 1, status: 1, createdAt: -1 });
 scheduleSwapRequestSchema.index({ requester: 1, createdAt: -1 });
 scheduleSwapRequestSchema.index({ completedBy: 1, academicTerm: 1 }, { partialFilterExpression: { status: 'Completed' } });
+scheduleSwapRequestSchema.index({ academicTerm: 1, status: 1, circleOptIn: 1, reservedCircle: 1 });
 
 export default mongoose.models.ScheduleSwapRequest
   || mongoose.model('ScheduleSwapRequest', scheduleSwapRequestSchema);

@@ -201,3 +201,50 @@
 .advising-student-schedule .slot-change-empty { padding:22px 24px 26px;text-align:left; }
 .advising-student-schedule .advising-requests-card > .section-heading + p,
 .advising-student-schedule .advising-requests-card > .requests-container { margin:20px 24px; }
+
+/* Three-student swaps share the scheduling panels, colors, and timetable. */
+.schedule-destinations .circle-discovery { display:flex;align-items:center;gap:16px;padding:20px 24px;margin:18px 0;border-left:3px solid var(--gold); }
+.schedule-destinations .circle-discovery > svg,.swap-circles .circle-symbol { color:var(--teal);flex-shrink:0; }
+.schedule-destinations .circle-discovery > div { flex:1; }
+.schedule-destinations .circle-discovery p,.swap-circles p { margin:6px 0;color:var(--muted);font-size:13px;line-height:1.65; }
+.schedule-destinations .circle-opt-in { display:flex;align-items:flex-start;gap:10px;padding:16px;line-height:1.6; }
+.schedule-destinations .circle-opt-in input { flex-shrink:0;margin-top:5px;accent-color:var(--teal); }
+.swap-circles { display:grid;gap:18px;margin-top:18px; }
+.swap-circles .circle-intro,.swap-circles .circle-start,.swap-circles .circle-card { padding:24px; }
+.swap-circles .circle-intro { background:linear-gradient(115deg,color-mix(in srgb,var(--teal) 7%,var(--surface)),var(--surface)); }
+.swap-circles .circle-heading { display:flex;gap:16px;align-items:flex-start; }
+.swap-circles .circle-heading h3 { margin:0;font-size:22px;line-height:1.35; }
+.swap-circles .circle-symbol { display:grid;place-items:center;width:48px;height:48px;border:1px solid var(--line);border-radius:12px;background:var(--surface); }
+.swap-circles .circle-steps { display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px;color:var(--ink);font-size:12px; }
+.swap-circles .circle-start h3 { margin:0; }
+.swap-circles .circle-start .btn-primary { margin-top:12px; }
+.swap-circles .circle-card.is-pending { border-top:3px solid var(--gold); }
+.swap-circles .circle-card .section-heading { gap:16px;flex-wrap:wrap; }
+.swap-circles .circle-card h3 { margin:12px 0 0;font-size:18px; }
+.swap-circles .circle-card h3 > span { display:flex;gap:12px;align-items:center;margin-top:8px;font-size:24px; }
+.swap-circles .circle-expiry { display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted); }
+.swap-circles .circle-movements { list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0;padding:0; }
+.swap-circles .circle-movements li { display:grid;gap:9px;padding:18px;border:1px solid var(--line);border-radius:9px; }
+.swap-circles .circle-movements .is-you { border-color:var(--teal);background:color-mix(in srgb,var(--teal) 5%,var(--surface)); }
+.swap-circles .circle-movements span { color:var(--muted);font-size:12px; }
+.swap-circles .circle-movements b,.swap-circles .circle-movements small { display:flex;align-items:center;gap:8px; }
+.swap-circles .circle-movements b { font-size:15px; }
+.swap-circles .circle-movements small { color:var(--muted);font-size:12px; }
+.swap-circles .circle-confirmation label { font-weight:600;font-size:13px; }
+.swap-circles progress { display:block;width:100%;height:9px;margin:12px 0;accent-color:var(--teal); }
+.swap-circles .circle-actions { display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px; }
+.swap-circles,.swap-circles .circle-card,.swap-circles .circle-preview { min-width:0;max-width:100%; }
+.swap-circles .circle-preview { margin-top:24px; }
+/* Keep the full week readable inside this preview, including on a narrow screen. */
+:is(.app,.workspace-page) .swap-circles .circle-preview .schedule-timetable-wrap { overflow-x:auto!important; }
+:is(.app,.workspace-page) .swap-circles .circle-preview .schedule-timetable { min-width:940px!important; }
+.swap-circles .schedule-success { display:flex;align-items:center;gap:9px; }
+@media (max-width:700px) {
+  .schedule-destinations .circle-discovery { flex-wrap:wrap;padding:18px; }
+  .schedule-destinations .circle-discovery .subtle-button { width:100%;justify-content:center; }
+  .swap-circles .circle-intro,.swap-circles .circle-start,.swap-circles .circle-card { padding:18px; }
+  .swap-circles .circle-heading h3 { font-size:19px; }
+  .swap-circles .circle-movements { grid-template-columns:1fr; }
+  .swap-circles .circle-actions { align-items:stretch;flex-direction:column; }
+  .swap-circles .circle-actions button { justify-content:center; }
+}

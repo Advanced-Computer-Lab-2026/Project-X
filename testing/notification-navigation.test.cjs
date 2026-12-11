@@ -23,6 +23,11 @@ test('notification timestamps format valid values and safely label absent or mal
 });
 
 test('student notifications stay in student workspaces and preserve record references', async () => {
+  for (const type of ['SWAP_CIRCLE_PROPOSED', 'SWAP_CIRCLE_COMPLETED', 'SWAP_CIRCLE_CLOSED']) {
+    assert.deepEqual(await resolve(type, 'NORMAL_STUDENT'), { section: 'Scheduling', view: 'circles', recordId: id });
+    assert.equal(await resolve(type, 'ADVISING_STUDENT'), null);
+    assert.equal((await loadActions()).notificationActionLabel({ type, relatedEntityId: id }, 'NORMAL_STUDENT'), 'View swap circle');
+  }
   assert.deepEqual(await resolve('WHOLE_SCHEDULE_SWAP_OPENED', 'NORMAL_STUDENT'), { section: 'Scheduling', view: 'eligible', recordId: id });
   assert.deepEqual(await resolve('WHOLE_SCHEDULE_SWAP_COMPLETED', 'NORMAL_STUDENT'), { section: 'Scheduling', view: 'mine', recordId: id });
   for (const type of ['ADVISING_SCHEDULE_READY_FOR_REVIEW', 'ADVISING_SCHEDULE_PROCESSED', 'ADVISING_SCHEDULE_REOPENED', 'ADVISING_SLOT_CHANGE_APPROVED', 'ADVISING_SLOT_CHANGE_REJECTED', 'EXTRA_HOURS_APPROVED', 'EXTRA_HOURS_REJECTED', 'EXTRA_HOURS_DEFERRED', 'EXTRA_HOURS_PAYMENT_CONFIRMED', 'EXTRA_HOURS_PAYMENT_REQUIRES_REVIEW'])

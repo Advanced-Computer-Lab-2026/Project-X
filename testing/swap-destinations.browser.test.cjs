@@ -39,6 +39,7 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
           eligibleDestinationGroups: term === 'term' ? [destination, secondDestination] : [], count: term === 'term' ? 2 : 0 };
       }
       if (url.startsWith('/scheduling/my/schedule?')) return own;
+      if (url.startsWith('/calendar/status')) return { connected: false };
       if (url.startsWith('/scheduling/my/open-swap-requests?')) {
         if (window.destinationMode === 'error') { const error = new Error('Could not load eligible requests.'); throw error; }
         return { requests: term === 'term' && window.viewer && !window.completed ? [swap] : [] };
@@ -60,7 +61,10 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
     stdin: { contents: "import React from 'react'; import { createRoot } from 'react-dom/client'; import ProcessedSchedule from './src/scheduling/ProcessedSchedule.jsx'; createRoot(document.getElementById('root')).render(<ProcessedSchedule/>);", resolveDir: path.resolve(__dirname, '../client'), loader: 'jsx' },
     bundle: true, write: false, platform: 'browser', format: 'iife', loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'fixture-api-and-user', setup(build) {
-      build.onResolve({ filter: /(?:api|useAuth)\.js$/ }, args => ({ path: args.path, namespace: 'fixture' }));
+      build.onResolve({ filter: /(?:api|useAuth)\.js$/ }, args => {
+        if (path.resolve(path.dirname(args.importer), args.path) === path.resolve(__dirname, '../client/src/advising/api.js')) return;
+        return { path: args.path, namespace: 'fixture' };
+      });
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path.includes('useAuth')
         ? "export const useAuth = () => ({ user: { id: 'student', role: window.testRole || 'NORMAL_STUDENT' } });" : mockApi }));
     } }],
@@ -69,8 +73,8 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
-    const css = ['styles.css', 'scheduling/schedule.css'].map(file => fs.readFileSync(path.resolve(__dirname, '../client/src', file), 'utf8')).join('\n').replace(/@import\s+url\([^)]*\)\s*;/g, '');
-    await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    const css = ['styles.css', 'ui-system.css', 'table-fit.css', 'scheduling/schedule.css'].map(file => fs.readFileSync(path.resolve(__dirname, '../client/src', file), 'utf8')).join('\n').replace(/@import\s+url\([^)]*\)\s*;/g, '');
+    await page.setContent(`<style>${css}</style><div class="app"><div id="root"></div></div>`);
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.getByRole('button', { name: 'Swap destination groups', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Choose an academic term to view eligible swap' }).waitFor();
@@ -83,7 +87,7 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
     assert.equal(await complete.locator('.schedule-slot').count(), schedule.length);
     assert.equal(await complete.getByRole('table').count(), 1);
     const earlySlot = await complete.getByRole('cell', { name: 'Thursday, other times' }).innerText();
-    for (const detail of ['CSEN701', 'Lab · meeting 2', '07:00-08:00', 'Early Lab']) assert.ok(earlySlot.includes(detail));
+    for (const detail of ['CSEN701', 'Lab', '07:00-08:00', 'Early Lab']) assert.ok(earlySlot.includes(detail));
     for (const slot of schedule) assert.ok((await complete.innerText()).includes(slot.location));
     assert.ok((await page.locator('.schedule-destination-table').innerText()).includes('CSEN701, CSEN702'));
     const output = process.env.PROJECT_X_SCREENSHOT_DIR;
@@ -126,33 +130,42 @@ test('FR34–39 support destination previews, anonymous completion, history, wit
     await page.getByRole('checkbox', { name: /Include Group 3/ }).check();
     await page.getByRole('checkbox', { name: /Include Group 4/ }).check();
     await submit.click();
+    await page.getByRole('button', { name: 'My requests', exact: true }).click();
     await history.getByText('Open', { exact: true }).waitFor();
-    assert.deepEqual(await page.evaluate(() => window.testRequests.find(r => r.method === 'POST').body), { termId: 'term', desiredTemplateIds: ['group3', 'group4'] });
+    assert.deepEqual(await page.evaluate(() => window.testRequests.find(r => r.method === 'POST').body), { termId: 'term', desiredTemplateIds: ['group3', 'group4'], circleOptIn: false });
     assert.match(await history.innerText(), /Wants: Group 3 .* or Group 4/);
     await history.getByRole('button', { name: 'View saved schedule' }).click();
     assert.equal(await history.locator('.schedule-slot').count(), schedule.length);
-    assert.equal(await history.getByRole('table').count(), 1);
+    assert.equal(await history.getByRole('table').count(), 2);
     await history.getByRole('button', { name: 'Withdraw request' }).click();
     await history.getByText('Withdrawn', { exact: true }).waitFor();
     assert.equal(await history.getByRole('button', { name: 'Withdraw request' }).count(), 0);
     await page.evaluate(() => { window.destinationMode = 'error'; });
     await page.getByRole('button', { name: 'Refresh schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Eligible requests', exact: true }).click();
     await page.getByRole('alert').filter({ hasText: 'Could not load eligible requests.' }).waitFor();
+    await page.getByRole('button', { name: 'My requests', exact: true }).click();
     await history.getByText('Withdrawn', { exact: true }).waitFor();
 
     await page.evaluate(() => { window.destinationMode = ''; window.viewer = true; });
     await page.getByRole('button', { name: 'Refresh schedule', exact: true }).click();
+    await page.getByRole('button', { name: 'Eligible requests', exact: true }).click();
     const incoming = page.getByRole('region', { name: 'Requests you can complete' });
     await incoming.getByText(/Anonymous student · Group 2/).waitFor();
+    await incoming.getByRole('button', { name: 'View complete timetable', exact: true }).click();
     assert.equal(await incoming.locator('.schedule-slot').count(), schedule.length);
-    assert.equal(await incoming.getByRole('table').count(), 1);
+    assert.equal(await incoming.getByRole('table').count(), 2);
     await incoming.getByRole('button', { name: 'Complete whole-schedule swap' }).click();
     await page.getByRole('status').filter({ hasText: 'Whole-schedule swap completed.' }).waitFor();
+    await page.getByRole('button', { name: 'My requests', exact: true }).click();
     await history.getByText('Completed', { exact: true }).waitFor();
     await history.getByText(/Completed by you/).waitFor();
     await history.getByText(/Swapped into Group 2/).waitFor();
+    await page.getByRole('button', { name: 'Destination groups', exact: true }).click();
     await page.getByText(/Current group: Group 2/).waitFor();
+    await page.getByRole('button', { name: 'My requests', exact: true }).click();
     assert.equal(await history.getByRole('button', { name: 'Withdraw request' }).count(), 0);
+    await page.getByRole('button', { name: 'Eligible requests', exact: true }).click();
     assert.equal(await incoming.getByRole('button', { name: 'Complete whole-schedule swap' }).count(), 0);
     assert.deepEqual(errors, []);
     const advising = await browser.newPage();

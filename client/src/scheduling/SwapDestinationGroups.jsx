@@ -1,8 +1,9 @@
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Users } from 'lucide-react';
 import { request } from '../api.js';
 import WeeklyCalendar from './WeeklyCalendar.jsx';
+import SwapCircles from './SwapCircles.jsx';
 
 const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 const groupLabel = group => `Group ${group?.groupNumber || '—'}${group?.name ? ` · ${group.name}` : ''}`;
@@ -29,14 +30,14 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
     return () => controller.abort();
   }, [termId, refreshKey, attempt]);
 
-  const act = async (requestId, action) => {
+  const act = async (requestId, action, circleOptIn) => {
     setBusyId(requestId); setActionError(''); setActionMessage('');
     try {
-      const path = action === 'complete'
+      const path = action === 'circles' ? `/scheduling/my/swap-requests/${encodeURIComponent(requestId)}/circles` : action === 'complete'
         ? `/scheduling/my/open-swap-requests/${encodeURIComponent(requestId)}/complete`
         : `/scheduling/my/swap-requests/${encodeURIComponent(requestId)}/withdraw`;
-      await request(path, { method: 'POST', body: action === 'complete' ? { termId } : {} });
-      setActionMessage(action === 'complete' ? 'Whole-schedule swap completed.' : 'Swap request withdrawn.');
+      await request(path, { method: action === 'circles' ? 'PATCH' : 'POST', body: action === 'circles' ? { circleOptIn } : action === 'complete' ? { termId } : {} });
+      setActionMessage(action === 'circles' ? `Swap circles ${circleOptIn ? 'enabled' : 'disabled'} for your request.` : action === 'complete' ? 'Whole-schedule swap completed.' : 'Swap request withdrawn.');
       onChanged(action);
     } catch (failure) {
       setActionError(failureText(failure));
@@ -75,6 +76,8 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
         <div className="section-heading"><div><b>{item.submittedByViewer ? 'Submitted by you' : 'Completed by you'} · {groupLabel(item.currentGroup)}</b>
           <p className="schedule-help">Wants: {(item.desiredGroups || []).map(group => groupLabel(group)).join(' or ')}</p>
           {item.completedByGroup && <p className="schedule-help">Swapped into {groupLabel(item.submittedByViewer ? item.completedByGroup : item.currentGroup)}</p>}
+          {item.completedCircle && <p className="schedule-help">Completed through a three-student swap circle</p>}
+          {item.reservedCircle && <p className="schedule-help">Reserved for your proposed circle. Withdrawing this request closes that circle.</p>}
           <span className={`workflow-label ${item.status === 'Open' ? 'gold' : item.status === 'Completed' ? 'green' : 'gray'}`}><i/>{item.status}</span>
         </div><div className="swap-request-actions">
           <button type="button" className="subtle-button" aria-expanded={expandedId === item.requestId}
@@ -83,6 +86,8 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
           {item.submittedByViewer && item.status === 'Open' && <button type="button" className="subtle-button" disabled={Boolean(busyId)}
             onClick={() => act(item.requestId, 'withdraw')}>{busyId === item.requestId ? 'Withdrawing…' : 'Withdraw request'}</button>}
         </div></div>
+        {item.submittedByViewer && item.status === 'Open' && !item.reservedCircle && <label className="schedule-check circle-opt-in"><input type="checkbox"
+          checked={Boolean(item.circleOptIn)} disabled={Boolean(busyId)} onChange={event => act(item.requestId, 'circles', event.target.checked)}/>Include this request in three-student swap circles</label>}
         {expandedId === item.requestId && <WeeklyCalendar slots={item.currentSchedule?.schedule}/>}
       </article></td></tr>)}</tbody></DataTable></div>
     </section>}
@@ -90,7 +95,8 @@ function SwapRequestSections({ termId, refreshKey, onChanged, view }) {
 }
 
 export default function SwapDestinationGroups({ termId, initialView = 'destinations' }) {
-  const [view, setView] = useState(['destinations', 'eligible', 'mine'].includes(initialView) ? initialView : 'destinations');
+  const [view, setView] = useState(['destinations', 'eligible', 'mine', 'circles'].includes(initialView) ? initialView : 'destinations');
+  const [circleOptIn, setCircleOptIn] = useState(false);
   const [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [selectedId, setSelectedId] = useState('');
   const [selectedIds, setSelectedIds] = useState([]), [submitting, setSubmitting] = useState(false);
@@ -113,7 +119,7 @@ export default function SwapDestinationGroups({ termId, initialView = 'destinati
     setSubmitting(true); setRequestError(''); setRequestMessage('');
     try {
       const result = await request('/scheduling/my/swap-requests', {
-        method: 'POST', body: { termId, desiredTemplateIds: selectedIds },
+        method: 'POST', body: { termId, desiredTemplateIds: selectedIds, circleOptIn },
       });
       setSelectedIds([]); setRequestMessage(`Swap request submitted for ${result.request.desiredGroups.map(group => `Group ${group.groupNumber}`).join(', ')}.`);
       setRequestRefresh(value => value + 1);
@@ -131,7 +137,10 @@ export default function SwapDestinationGroups({ termId, initialView = 'destinati
       <p className="schedule-help">Choose eligible groups to request. The system saves your current processed schedule automatically.</p></div>
       {data && <span className="member-count">{groups.length} ELIGIBLE GROUP{groups.length === 1 ? '' : 'S'}</span>}
     </div>
-    <nav className="content-tabs" aria-label="Whole-schedule swap views">{[['destinations','Destination groups'],['eligible','Eligible requests'],['mine','My requests']].map(([id,label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>
+    <nav className="content-tabs" aria-label="Whole-schedule swap views">{[['destinations','Destination groups'],['eligible','Eligible requests'],['circles','Swap circles'],['mine','My requests']].map(([id,label]) => <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{id === 'circles' && <Users size={16}/>} {label}</button>)}</nav>
+    {view !== 'circles' && <div className="directory-panel circle-discovery"><Users size={25}/><div><b>More ways to reach your desired group</b><p>A three-student circle can connect requests when a direct exchange is unavailable.</p></div>
+      <button className="subtle-button" onClick={() => setView('circles')}>Explore swap circles <ArrowRight size={16}/></button></div>}
+    {view === 'circles' && <SwapCircles termId={termId} onChanged={refreshAfterAction} onCreateRequest={() => setView('destinations')}/>}
     {view === 'destinations' && loading && <p role="status">Loading eligible destination groups…</p>}
     {error && <p className="api-error" role="alert">{error} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>}
     {data && view === 'destinations' && <>
@@ -158,6 +167,8 @@ export default function SwapDestinationGroups({ termId, initialView = 'destinati
               </tr>;
             })}</tbody>
           </table></div>
+          <label className="schedule-check circle-opt-in"><input type="checkbox" checked={circleOptIn} onChange={event => setCircleOptIn(event.target.checked)}/>
+            Include my request in three-student swap circles. I will review and accept any proposed timetable.</label>
           <div className="section-heading swap-submit-row"><p className="schedule-help">{selectedIds.length} desired group{selectedIds.length === 1 ? '' : 's'} selected</p>
             <button type="button" className="btn-primary" disabled={!selectedIds.length || submitting} onClick={submitRequest}>
               {submitting ? 'Submitting request…' : 'Submit whole-schedule swap request'}</button></div>
@@ -171,6 +182,6 @@ export default function SwapDestinationGroups({ termId, initialView = 'destinati
         </section>}
       </>}
     </>}
-    <SwapRequestSections view={view} termId={termId} refreshKey={requestRefresh} onChanged={refreshAfterAction}/>
+    {view !== 'circles' && <SwapRequestSections view={view} termId={termId} refreshKey={requestRefresh} onChanged={refreshAfterAction}/>}
   </section>;
 }

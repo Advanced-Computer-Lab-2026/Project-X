@@ -64,7 +64,9 @@ test('only Normal students can access whole-schedule swap routes', async () => {
   mock.method(Student, 'findById', account);
   await withHttp(async send => {
     for (const [method, route] of [['POST', '/my/swap-requests'], ['GET', '/my/swap-requests?termId=invalid'],
-      ['GET', '/my/open-swap-requests'], ['POST', '/my/swap-requests/invalid/withdraw'], ['POST', '/my/open-swap-requests/invalid/complete']]) {
+      ['GET', '/my/open-swap-requests'], ['POST', '/my/swap-requests/invalid/withdraw'], ['POST', '/my/open-swap-requests/invalid/complete'],
+      ['PATCH', '/my/swap-requests/invalid/circles'], ['GET', '/my/swap-circles?termId=invalid'],
+      ['POST', '/my/swap-circles/find'], ['POST', '/my/swap-circles/invalid/respond']]) {
       assert.equal((await send(method, route)).status, 401);
       for (role of ['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR', 'ADVISING_STUDENT', 'NORMAL_STUDENT']) {
         assert.equal((await send(method, route, role)).status, role === 'NORMAL_STUDENT' ? 400 : 403);
