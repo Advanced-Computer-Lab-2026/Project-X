@@ -77,10 +77,11 @@ function templateCoursesFromLoaded(template, selections, offeringsById) {
 }
 async function assertCoversCurriculumCourses(template, courses, session = null) {
   const official = await Course.find({ curriculumPlacements: { $elemMatch: { semester: template.semester, scope: { $in: ['Common', template.major] } } } })
-    .select('code').session(session).lean();
-  if (!official.length) return;
+    .select('code curriculumTiming').session(session).lean();
+  const required = official.filter(course => course.curriculumTiming !== 'Flexible');
+  if (!required.length) return;
   const selectedCodes = new Set(courses.map(course => course.courseCode.trim().toUpperCase()));
-  const missing = official.map(course => course.code.trim().toUpperCase()).filter(code => !selectedCodes.has(code));
+  const missing = required.map(course => course.code.trim().toUpperCase()).filter(code => !selectedCodes.has(code));
   requireRule(!missing.length, `This schedule is missing official semester ${template.semester} courses: ${missing.join(', ')}.`, 409,
     'Prepare and open the missing course offerings, add their lecture/tutorial/lab slots, then include them in the schedule.');
 }
@@ -138,13 +139,14 @@ export const getCurriculumCourses = handler(async (req, res) => {
   requireRule(MAJORS.includes(major), `Choose one of these majors: ${MAJORS.join(', ')}.`);
   requireRule(Number.isInteger(semester) && semester >= 1 && semester <= 10, 'Choose a curriculum semester from 1 to 10.');
   const courses = await Course.find({ curriculumPlacements: { $elemMatch: { semester, scope: { $in: ['Common', major] } } } })
-    .select('code name creditHours contactHours prerequisites curriculumPlacements curriculumFlags')
+    .select('code name creditHours contactHours prerequisites curriculumPlacements curriculumFlags curriculumTiming')
     .sort({ code: 1 }).lean();
   const term = await termById(req.query.termId);
   const offerings = courses.length ? await CourseOffering.find({ academicTerm: term._id, course: { $in: courses.map(course => course._id) } })
     .select('course status scheduleSlots eligibleMajors eligibleSemesters eligibleCohorts').lean() : [];
   const byCourse = new Map(offerings.map(offering => [String(offering.course), offering]));
-  res.json({ success: true, data: courses.map(course => ({ ...course, offering: byCourse.get(String(course._id)) || null })) });
+  res.json({ success: true, data: courses.map(course => ({ ...course,
+    requiredForSemester: course.curriculumTiming !== 'Flexible', offering: byCourse.get(String(course._id)) || null })) });
 });
 export const prepareCurriculumOfferings = handler(async (req, res) => {
   const { termId, major } = req.body || {};

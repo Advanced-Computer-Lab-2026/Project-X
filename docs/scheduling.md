@@ -48,6 +48,8 @@ Use existing Normal Student test accounts from the MongoDB database configured i
 
 ## Three-student swap circles
 
+Courses store `curriculumTiming` as `Fixed` (the default) or `Flexible`. Listed placements describe availability for flexible courses, so they are shown in curriculum options without being required in every group's semester timetable. Existing prerequisite checks still read `Course.prerequisites`; they are not bypassed by flexible timing. Flexible courses may be offered in any term, subject to a published offering. The confirmed progression is German 1 → 2 → 3 → 4 and AS → SM → CPS → RPW, with direct entry at AS. AE is excluded as requested. `node server/scripts/syncFlexibleCurriculum.js` previews metadata changes for the existing imported courses; add `--apply` to save only their timing and prerequisite fields transactionally. No timetable, credit hours, account, or course placement is changed by this command.
+
 Normal students can open **Scheduling → Swap destination groups → Swap circles**. The existing swap screen also includes an **Explore swap circles** callout. Circles use the existing panels, tab styles, calendar, notifications, and term selector.
 
 1. Each of three students submits an ordinary whole-schedule request, selecting their desired destination groups and enabling **Include my request in three-student swap circles**. Existing open requests can opt in from **My requests** or **Swap circles**.

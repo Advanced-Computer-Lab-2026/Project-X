@@ -10,6 +10,7 @@ const planningCreditHours = course => {
   return Number.isFinite(total) && total > 0 ? total : null;
 };
 export function graduationOfferingSeasons(course, major) {
+  if (course.curriculumTiming === 'Flexible') return 'Winter/Spring/Summer';
   const placement = (course.curriculumPlacements || []).find(item => item.scope === major)
     || (course.curriculumPlacements || []).find(item => item.scope === 'Common');
   const number = /^(?:\D+)(\d{3,4})$/.exec(normalizeCode(course.code))?.[1];

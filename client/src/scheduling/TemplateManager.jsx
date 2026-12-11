@@ -203,9 +203,9 @@ export default function TemplateManager({ termId, onAssigned }) {
     const closed = form.offerings.filter((entry) => !offerings.some((offering) => offering._id === String(entry.courseOffering)));
     const creditHoursKnown = included.every((offering) => Number.isFinite(Number(offering.course.creditHours)) && Number(offering.course.creditHours) > 0);
     const creditHours = creditHoursKnown ? included.reduce((sum, offering) => sum + Number(offering.course.creditHours), 0) : null;
-    const officialCodes = new Set(curriculumCourses.map((course) => course.code));
+    const officialCodes = new Set(curriculumCourses.filter((course) => course.requiredForSemester !== false).map((course) => course.code));
     const missingOfficial = curriculumCourses
-      .filter((course) => !included.some((offering) => offering.course.code === course.code))
+      .filter((course) => course.requiredForSemester !== false && !included.some((offering) => offering.course.code === course.code))
       .map((course) => course.code);
     const availableRequired = eligible.filter((offering) => officialCodes.has(offering.course.code)
       && !included.some((item) => item._id === offering._id));
@@ -266,7 +266,7 @@ export default function TemplateManager({ termId, onAssigned }) {
             {curriculumCourses.length > 0 && <div className="workflow-card">
               <div className="schedule-panel-head"><div><h4>Official curriculum for {form.major} · semester {form.semester}</h4><p className="schedule-help">Course codes, placement and weekly contact hours come from the imported workbook. This creates Draft offerings only; it does not invent days, times, rooms or capacity.</p></div>
                 <button type="button" className="subtle-button" disabled={busy || curriculumLoading} onClick={prepareOfferings}>Prepare course offerings</button></div>
-              <div className="student-table-wrap"><table className="student-table"><thead><tr><th>COURSE</th><th>WEEKLY CONTACT HOURS</th><th>TERM OFFERING</th></tr></thead><tbody>{curriculumCourses.map((course) => <tr key={course._id}><td><b>{course.code}</b><small className="blocker-label">{course.name}</small></td><td>{contactHoursLabel(course.contactHours)}</td><td>{course.offering ? `${course.offering.status} · ${course.offering.scheduleSlots?.length || 0} slots` : 'Not prepared'}</td></tr>)}</tbody></table></div>
+              <div className="student-table-wrap"><table className="student-table"><thead><tr><th>COURSE</th><th>WEEKLY CONTACT HOURS</th><th>TERM OFFERING</th></tr></thead><tbody>{curriculumCourses.map((course) => <tr key={course._id}><td><b>{course.code}</b><small className="blocker-label">{course.name}</small>{course.requiredForSemester === false && <small className="blocker-label">Flexible semester · subject to prerequisites</small>}</td><td>{contactHoursLabel(course.contactHours)}</td><td>{course.offering ? `${course.offering.status} · ${course.offering.scheduleSlots?.length || 0} slots` : 'Not prepared'}</td></tr>)}</tbody></table></div>
               {curriculumCourses.some((course) => (course.curriculumFlags || []).length) && <p className="schedule-help">Some workbook rows have notes. Review the course notes before defining slots.</p>}
             </div>}
             {curriculumLoading && <p className="schedule-help" role="status">Loading official curriculum entries…</p>}

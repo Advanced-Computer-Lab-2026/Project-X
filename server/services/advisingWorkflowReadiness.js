@@ -206,7 +206,7 @@ export async function deriveTermWorkflowReadiness({
     const [termQuery, recordsQuery, catalogueQuery, offeringsQuery] = [
       AcademicTerm.findById(academicTermId).lean(),
       CourseRecord.find({ student: { $in: reviewStudentIds } }).lean(),
-      Course.find({}).select('code name creditHours contactHours type major recommendedSemester offeringSeason prerequisites curriculumPlacements').lean(),
+      Course.find({}).select('code name creditHours contactHours type major recommendedSemester offeringSeason prerequisites curriculumPlacements curriculumTiming').lean(),
       CourseOffering.find({ academicTerm: academicTermId }).lean(),
     ].map((query) => withSession(query, session));
     const [term, records, catalogue, offerings] = await Promise.all([termQuery, recordsQuery, catalogueQuery, offeringsQuery]);
