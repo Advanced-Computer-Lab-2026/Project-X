@@ -69,6 +69,12 @@ Project-X is engineered strictly on the **MERN** technology stack:
 
 ## Features
 
+### GPA converter (Sprint 3)
+- All five roles can open **GPA converter** from the header for manual input. **Convert to US GPA** beside GPA values in academic history and staff student profiles expands the conversion in place, with US GPA, letter, performance and honors; **Hide conversion** collapses it. On the manual page, results refresh as you type without submitting. The arrows step by 0.10, repeat when held, and speed up after 1.2 and 2.5 seconds, stopping at the scale limits.
+- Displays an estimated US GPA, letter grade, cumulative performance and honors band using the [Sherlemious reference key and interpolation](https://www.gpa-converter.sherlemious.com/). Values must be numeric and within 0.70–5.00, and are rounded to two decimal places. The reference maps 5.00 (F) to US GPA 2.00; this behavior is explicitly explained in the result.
+- Conversion does not change student records or certify official equivalence or honors eligibility. Authenticated endpoints: `GET /api/gpa-converter/key` and `POST /api/gpa-converter/convert` with `{ "gpa": 1.7 }`. Invalid GPA inputs return HTTP 400 with a corrective hint.
+- Validate with `cd server` then `node --test test/gpaConverter.test.js test/studentAcademicRoutes.test.js`, and `cd client` then `npm run build`.
+
 ### 1. Authentication & Role-Based Access Control
 - Five distinct user roles: `NORMAL_STUDENT`, `ADVISING_STUDENT`, `ADVISOR`, `COORDINATOR`, and `ADMINISTRATOR`.
 - Secure JWT-based authentication with token revocation and password reset via automated email links.

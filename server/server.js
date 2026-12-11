@@ -24,6 +24,7 @@ import courseRoutes from './routes/courseRoutes.js';
 import calendarRoutes from './routes/calendarRoutes.js';
 import graduationPlanRoutes from './routes/graduationPlanRoutes.js';
 import exitExamRoutes from './routes/exitExamRoutes.js';
+import gpaConverterRoutes from './routes/gpaConverterRoutes.js';
 import roomReservationRoutes from './routes/roomReservationRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
@@ -65,6 +66,7 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/graduation-plans', graduationPlanRoutes);
 app.use('/api/exit-exams', exitExamRoutes);
+app.use('/api/gpa-converter', gpaConverterRoutes);
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,
