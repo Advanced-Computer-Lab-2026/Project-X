@@ -448,3 +448,63 @@ test('the search box also finds books by field and by course code or course name
   assert.deepEqual(await titles('engineering'), ['Embedded C'], 'field');
   assert.deepEqual(await titles('zzz nothing'), []);
 });
+
+test('two copies come back with three students waiting: the first two are each offered a copy, the third waits, outsiders cannot borrow', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [h1, h2, a, b, c, outsider] = [await h.student(), await h.student(), await h.student(), await h.student(), await h.student(), await h.student()];
+  const book = await h.book('Two copies', { copies: 2 });
+  const loan1 = await h.service.borrowBook({ studentId: h1._id, bookId: book._id, days: 3, now: day(0) });
+  const loan2 = await h.service.borrowBook({ studentId: h2._id, bookId: book._id, days: 3, now: day(0) });
+  for (const [student, minute] of [[a, 1], [b, 2], [c, 3]]) await h.service.joinQueue({ studentId: student._id, bookId: book._id, now: day(0, minute) });
+
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan1._id, now: day(1, 0) });
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan2._id, now: day(1, 5) });
+
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1, 'first in line is notified');
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', b).length, 1, 'second in line is notified for the second copy');
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', c).length, 0, 'third in line is not notified');
+  const copies = await h.Copy.find({ book: book._id });
+  assert.deepEqual(copies.map((copy) => copy.status), ['Reserved', 'Reserved']);
+  assert.notEqual(String(copies[0].reservedFor), String(copies[1].reservedFor), 'each copy is held for a different student');
+
+  // someone who is not in the line cannot take either held copy
+  await rejects(h.service.borrowBook({ studentId: outsider._id, bookId: book._id, days: 1, now: day(1, 10) }), 'NO_COPY_AVAILABLE');
+  const row = (await h.service.listBooks({ studentId: outsider._id, now: day(1, 10) })).books[0];
+  assert.equal(row.availableCopies, 0);
+  assert.equal(row.heldCopies, 2);
+  assert.equal(row.queueLength, 3, 'the offered students and the waiting one all still count in the line');
+
+  // the third student cannot jump in, and the two offers run on their own clocks
+  const cEntry = await h.Waitlist.findOne({ student: c._id });
+  await rejects(h.service.claimOffer({ studentId: c._id, entryId: cEntry._id, days: 1, now: day(1, 10) }), 'NO_ACTIVE_OFFER');
+  await h.service.runMaintenance({ now: day(1, 33) }); // 33 min: the first offer (made at :00) has expired, the second (made at :05) has not
+  assert.equal(h.sent('LIBRARY_OFFER_EXPIRED', a).length, 1);
+  assert.equal(h.sent('LIBRARY_OFFER_EXPIRED', b).length, 0);
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', c).length, 1, 'the expired copy passes to the third student');
+
+  // the second student still has a valid offer and can claim it
+  const bEntry = await h.Waitlist.findOne({ student: b._id });
+  const claimed = await h.service.claimOffer({ studentId: b._id, entryId: bEntry._id, days: 2, now: day(1, 34) });
+  assert.equal(claimed.days, 2);
+});
+
+test('two copies come back with one student waiting: one copy is offered, the other goes on the shelf for anyone', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [h1, h2, a, anyone] = [await h.student(), await h.student(), await h.student(), await h.student()];
+  const book = await h.book('Two copies, one waiting', { copies: 2 });
+  const loan1 = await h.service.borrowBook({ studentId: h1._id, bookId: book._id, days: 3, now: day(0) });
+  const loan2 = await h.service.borrowBook({ studentId: h2._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 1) });
+
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan1._id, now: day(1, 0) });
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan2._id, now: day(1, 5) });
+
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1);
+  assert.equal(h.notifications.filter((n) => n.type === 'LIBRARY_BOOK_AVAILABLE').length, 1, 'only one notification: the spare copy is not announced');
+  const statuses = (await h.Copy.find({ book: book._id })).map((copy) => copy.status).sort();
+  assert.deepEqual(statuses, ['Available', 'Reserved']);
+  const loan = await h.service.borrowBook({ studentId: anyone._id, bookId: book._id, days: 1, now: day(1, 10) });
+  assert.ok(loan, 'anyone can borrow the spare copy straight away');
+});
