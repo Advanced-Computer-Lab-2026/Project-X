@@ -121,3 +121,28 @@ test('slotOccupiesPeriod matches by both time interval and period number', () =>
   assert.equal(slotOccupiesPeriod({ day: 'Monday', startTime: '10:00', endTime: '11:30' }, 'Sunday', slot2), false);
   assert.equal(slotOccupiesPeriod({ day: 'Sunday', startTime: '11:45', endTime: '13:15' }, 'Sunday', slot2), false);
 });
+
+test('buildRoomCatalog adds active dedicated study rooms and flags them', () => {
+  const catalog = buildRoomCatalog([], [
+    { roomCode: 'b3.401', name: 'Study Room B3-1', isActive: true },
+    { roomCode: 'D4.401', name: 'Closed room', isActive: false },
+    { roomCode: 'H5', name: 'Lecture hall', isActive: true },
+    { roomCode: 'E2.401', name: 'Wrong building', isActive: true },
+  ]);
+  const study = catalog.filter((r) => r.isStudyRoom);
+  assert.deepEqual(study.map((r) => r.roomCode), ['B3.401']);
+  assert.equal(study[0].name, 'Study Room B3-1');
+  assert.equal(catalog.find((r) => r.roomCode === 'A2.101').isStudyRoom, false);
+  assert.equal(catalog.some((r) => r.roomCode === 'D4.401'), false);
+});
+
+test('a dedicated study room is empty with no classes and allows study seats but never a meeting', () => {
+  const normal = evaluateCellAvailability([], [], 'stu1');
+  assert.equal(normal.canReserveMeeting, true);
+
+  const study = evaluateCellAvailability([], [], 'stu1', { studyOnly: true });
+  assert.equal(study.status, 'empty');
+  assert.equal(study.canReserveStudy, true);
+  assert.equal(study.canReserveMeeting, false);
+  assert.equal(study.remainingSeats, MAX_ROOM_CAPACITY);
+});

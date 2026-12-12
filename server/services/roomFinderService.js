@@ -80,10 +80,10 @@ export const DEFAULT_CAMPUS_ROOMS = VALID_BUILDINGS.flatMap((building) =>
   ])
 );
 
-export function buildRoomCatalog(offerings = []) {
+export function buildRoomCatalog(offerings = [], studyRooms = []) {
   const map = new Map();
   for (const room of DEFAULT_CAMPUS_ROOMS) {
-    map.set(room.roomCode, { ...room, maxCapacity: MAX_ROOM_CAPACITY });
+    map.set(room.roomCode, { ...room, maxCapacity: MAX_ROOM_CAPACITY, isStudyRoom: false });
   }
   for (const offering of offerings) {
     for (const slot of offering.scheduleSlots || []) {
@@ -95,14 +95,35 @@ export function buildRoomCatalog(offerings = []) {
           building: parsed.building,
           branch: parsed.branch,
           maxCapacity: MAX_ROOM_CAPACITY,
+          isStudyRoom: false,
         });
       }
     }
   }
+  // Dedicated study rooms come from the database (StudyRoom collection). Inactive ones are left out.
+  for (const room of studyRooms) {
+    if (room.isActive === false) continue;
+    const parsed = parseRoomCode(room.roomCode);
+    if (!parsed) continue; // a malformed or lecture-hall code is never offered
+    map.set(parsed.roomCode, {
+      roomCode: parsed.roomCode,
+      building: parsed.building,
+      branch: parsed.branch,
+      maxCapacity: MAX_ROOM_CAPACITY,
+      isStudyRoom: true,
+      name: room.name || '',
+    });
+  }
   return [...map.values()].sort((a, b) => a.roomCode.localeCompare(b.roomCode));
 }
 
-export function evaluateCellAvailability(academicSlots = [], activeReservations = [], currentStudentId = null) {
+// Dedicated study rooms are shared study space only: nobody can lock one for an exclusive meeting.
+export function evaluateCellAvailability(academicSlots = [], activeReservations = [], currentStudentId = null, options = {}) {
+  const result = evaluateRoomCell(academicSlots, activeReservations, currentStudentId);
+  return options.studyOnly ? { ...result, canReserveMeeting: false } : result;
+}
+
+function evaluateRoomCell(academicSlots = [], activeReservations = [], currentStudentId = null) {
   if (academicSlots.length > 0) {
     return {
       status: 'occupied_class',
