@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Library,
   LoaderCircle,
+  PackageX,
+  Undo2,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,12 +19,15 @@ import {
 import {
   confirmReturn,
   createBook,
+  cancelBooking,
   denyReturn,
   getAdminLoans,
   getLibraryBooks,
   getLibraryFilters,
   lookupStudent,
   removeBook,
+  restoreCopy,
+  setBookCirculation,
   updateBook,
 } from './api.js';
 import { dueText, errorText, formatDate, formatDateTime } from './libraryFormat.js';
@@ -44,7 +49,7 @@ function StatusBadge({ loan }) {
   return <span className="room-badge free">{loan.daysLeft === 0 ? 'Due today' : `Due ${dueText(loan.daysLeft)}`}</span>;
 }
 
-function LoanActions({ loan, busy, onConfirm, onDeny }) {
+function LoanActions({ loan, busy, onConfirm, onDeny, onCancel }) {
   if (loan.status === 'Returned') return <span className="table-muted">{loan.returnMethod === 'Admin-received' ? 'Received at the desk' : 'Confirmed'}</span>;
   return (
     <div className="room-row-actions">
@@ -56,11 +61,16 @@ function LoanActions({ loan, busy, onConfirm, onDeny }) {
           <X size={14} /> Not found
         </button>
       )}
+      {loan.status === 'Active' && (
+        <button type="button" className="subtle-button" disabled={busy} onClick={() => onCancel(loan)}>
+          <PackageX size={14} /> Cancel booking
+        </button>
+      )}
     </div>
   );
 }
 
-function LoansTable({ loans, busyId, onConfirm, onDeny, showReturned }) {
+function LoansTable({ loans, busyId, onConfirm, onDeny, onCancel, showReturned }) {
   return (
     <div className="student-table-wrap">
       <table className="student-table library-table admin-loans" aria-label="Library loans">
@@ -100,7 +110,7 @@ function LoansTable({ loans, busyId, onConfirm, onDeny, showReturned }) {
                   </>
                 )}
               </td>
-              <td><LoanActions loan={loan} busy={busyId === loan.id} onConfirm={onConfirm} onDeny={onDeny} /></td>
+              <td><LoanActions loan={loan} busy={busyId === loan.id} onConfirm={onConfirm} onDeny={onDeny} onCancel={onCancel} /></td>
             </tr>
           ))}
         </tbody>
@@ -115,7 +125,7 @@ function BookDialog({ book, fields, onClose, onSaved }) {
   const editing = Boolean(book);
   const [form, setForm] = useState(
     editing
-      ? { ...EMPTY_FORM, ...book, courses: (book.courses || []).join(', '), year: book.year ?? '', copies: book.totalCopies }
+      ? { ...EMPTY_FORM, ...book, courses: (book.courses || []).join(', '), year: book.year ?? '', copies: book.ownedCopies }
       : EMPTY_FORM
   );
   const [busy, setBusy] = useState(false);
@@ -191,6 +201,148 @@ function BookDialog({ book, fields, onClose, onSaved }) {
   );
 }
 
+function ReasonDialog({ eyebrow, title, intro, label, placeholder, confirmLabel, required = false, onClose, onConfirm }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await onConfirm(reason.trim());
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="room-modal-backdrop" onClick={() => !busy && onClose()}>
+      <div className="room-modal library-modal" role="dialog" aria-modal="true" aria-labelledby="reason-dialog-title" onClick={(e) => e.stopPropagation()}>
+        <div className="room-modal-head">
+          <div>
+            <div className="eyebrow">{eyebrow}</div>
+            <h3 id="reason-dialog-title">{title}</h3>
+          </div>
+          <button type="button" className="room-modal-close" aria-label="Close" disabled={busy} onClick={onClose}><X size={17} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="room-modal-body">
+            <p className="library-dialog-sub">{intro}</p>
+            <label className="room-modal-field wide">
+              {label}
+              <input required={required} maxLength={200} placeholder={placeholder} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+            </label>
+            {error && <div className="form-error" role="alert">{error}</div>}
+          </div>
+          <div className="room-modal-footer">
+            <button type="button" className="subtle-button" disabled={busy} onClick={onClose}>Back</button>
+            <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Working…' : confirmLabel}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+const COPY_STATE_LABEL = {
+  Available: 'On the shelf',
+  OnLoan: 'Borrowed',
+  Reserved: 'Held for a student',
+  Unavailable: 'Not found, see Copy found',
+  Withdrawn: 'Out of circulation',
+};
+
+// Choose which copies of a book leave circulation or come back. A copy that is on loan leaves when it is returned.
+function CirculationDialog({ book, onClose, onDone }) {
+  const [picked, setPicked] = useState(() => new Set());
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const isOut = (copy) => copy.status === 'Withdrawn' || copy.withdrawPending;
+  const canPick = (copy) => copy.status !== 'Unavailable';
+  const chosen = book.copyStates.filter((copy) => picked.has(copy.copyNumber));
+  const toWithdraw = chosen.filter((copy) => !isOut(copy));
+  const toRestore = chosen.filter(isOut);
+  const toggle = (number) =>
+    setPicked((current) => {
+      const next = new Set(current);
+      if (next.has(number)) next.delete(number); else next.add(number);
+      return next;
+    });
+  const pickAllInCirculation = () =>
+    setPicked(new Set(book.copyStates.filter((copy) => canPick(copy) && !isOut(copy)).map((copy) => copy.copyNumber)));
+
+  const run = async (inCirculation, list) => {
+    setBusy(true);
+    setError('');
+    try {
+      const numbers = list.map((copy) => copy.copyNumber);
+      await setBookCirculation(book.id, inCirculation, reason.trim(), numbers);
+      const label = numbers.length === 1 ? `Copy ${numbers[0]}` : `Copies ${numbers.join(', ')}`;
+      onDone(inCirculation ? `${label} of "${book.title}" back in circulation. Students waiting for it were notified.` : `${label} of "${book.title}" out of circulation.`);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="room-modal-backdrop" onClick={() => !busy && onClose()}>
+      <div className="room-modal library-modal" role="dialog" aria-modal="true" aria-labelledby="circulation-title" onClick={(e) => e.stopPropagation()}>
+        <div className="room-modal-head">
+          <div>
+            <div className="eyebrow">LIBRARY · CIRCULATION</div>
+            <h3 id="circulation-title">{book.title}</h3>
+          </div>
+          <button type="button" className="room-modal-close" aria-label="Close" disabled={busy} onClick={onClose}><X size={17} /></button>
+        </div>
+        <div className="room-modal-body">
+          <p className="library-dialog-sub">
+            Choose the copies to take out of circulation, or to put back. Withdrawn copies cannot be borrowed.
+          </p>
+          <ul className="library-copy-list">
+            {book.copyStates.map((copy) => (
+              <li key={copy.copyNumber}>
+                <label>
+                  <input type="checkbox" disabled={!canPick(copy) || busy} checked={picked.has(copy.copyNumber)} onChange={() => toggle(copy.copyNumber)} />
+                  <b>Copy {copy.copyNumber}</b>
+                  <span className={isOut(copy) ? 'is-out' : ''}>
+                    {copy.withdrawPending ? 'Borrowed · leaves circulation when returned' : COPY_STATE_LABEL[copy.status] || copy.status}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="text-button" disabled={busy} onClick={pickAllInCirculation}>Select every copy in circulation</button>
+          {toWithdraw.some((copy) => copy.status === 'OnLoan') && (
+            <p className="library-dialog-sub" role="note">
+              A selected copy is with a student. Their booking will be cancelled, they will be told it is not available and they move to the front of the waiting list.
+            </p>
+          )}
+          {toWithdraw.length > 0 && (
+            <label className="room-modal-field wide">
+              Reason (optional, shown to students)
+              <input maxLength={200} placeholder="e.g. Reserved for exam week" value={reason} onChange={(e) => setReason(e.target.value)} />
+            </label>
+          )}
+          {error && <div className="form-error" role="alert">{error}</div>}
+        </div>
+        <div className="room-modal-footer">
+          <button type="button" className="subtle-button" disabled={busy} onClick={onClose}>Close</button>
+          <button type="button" className="subtle-button" disabled={busy || toRestore.length === 0 || toWithdraw.length > 0} onClick={() => run(true, toRestore)}>
+            <Undo2 size={14} /> Put back{toRestore.length ? ` (${toRestore.length})` : ''}
+          </button>
+          <button type="button" className="btn-primary" disabled={busy || toWithdraw.length === 0 || toRestore.length > 0} onClick={() => run(false, toWithdraw)}>
+            <PackageX size={14} /> Take out of circulation{toWithdraw.length ? ` (${toWithdraw.length})` : ''}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Pager({ pagination, loading, onPage, noun }) {
   if (!pagination.total) return null;
   return (
@@ -239,6 +391,8 @@ export default function AdminLibrary() {
   const [fields, setFields] = useState([]);
   const [bookDialog, setBookDialog] = useState(null); // { book } | {}
   const [confirmRemove, setConfirmRemove] = useState('');
+  const [reasonDialog, setReasonDialog] = useState(null); // { kind: 'cancel', loan }
+  const [circulationBook, setCirculationBook] = useState(null);
 
   useEffect(() => {
     const timer = setTimeout(() => { setQ(searchInput.trim()); setPage(1); }, 300);
@@ -314,6 +468,8 @@ export default function AdminLibrary() {
     act(loan.id, () => confirmReturn(loan.id), `Confirmed: ${loan.student.fullName} returned "${loan.bookTitle}". The student was notified.`);
   const onDeny = (loan) =>
     act(loan.id, () => denyReturn(loan.id), `Marked as not found. ${loan.student.fullName} was told to check and bring "${loan.bookTitle}" back.`);
+
+  const onCancel = (loan) => setReasonDialog({ kind: 'cancel', loan });
 
   async function doLookup(id, quiet = false) {
     if (!quiet) {
@@ -407,7 +563,7 @@ export default function AdminLibrary() {
             </div>
           )}
           {loansData.loans.length > 0 && (
-            <LoansTable loans={loansData.loans} busyId={busyId} onConfirm={onConfirm} onDeny={onDeny} showReturned={view === 'returned'} />
+            <LoansTable loans={loansData.loans} busyId={busyId} onConfirm={onConfirm} onDeny={onDeny} onCancel={onCancel} showReturned={view === 'returned'} />
           )}
           <Pager pagination={loansData.pagination} loading={loansLoading} onPage={setPage} noun="loans" />
         </div>
@@ -443,7 +599,7 @@ export default function AdminLibrary() {
               {lookup.loans.length === 0 ? (
                 <div className="empty-state"><Library size={22} /><b>This student has no books on loan</b></div>
               ) : (
-                <LoansTable loans={lookup.loans} busyId={busyId} onConfirm={onConfirm} onDeny={onDeny} showReturned={false} />
+                <LoansTable loans={lookup.loans} busyId={busyId} onConfirm={onConfirm} onDeny={onDeny} onCancel={onCancel} showReturned={false} />
               )}
             </>
           )}
@@ -497,13 +653,32 @@ export default function AdminLibrary() {
                         </div>
                       </td>
                       <td>
-                        <span className={`room-badge ${book.availableCopies > 0 ? 'free' : 'library-borrowed'}`}>{book.availableCopies} of {book.totalCopies} on the shelf</span>
+                        <span className={`room-badge ${book.status === 'OutOfCirculation' ? 'library-waiting' : book.availableCopies > 0 ? 'free' : 'library-borrowed'}`}>
+                          {book.status === 'OutOfCirculation' ? 'All out of circulation' : `${book.availableCopies} of ${book.totalCopies} on the shelf`}
+                        </span>
+                        {book.withdrawnCopies.length > 0 && (
+                          <div className="library-author">
+                            Out of circulation: {book.withdrawnCopies.map((item) => `copy ${item.copyNumber}${item.pending ? ' (when returned)' : ''}`).join(', ')}
+                            {book.circulationReason ? ` · ${book.circulationReason}` : ''}
+                          </div>
+                        )}
+                        {book.unavailableCopies.map((item) => (
+                          <div key={item.copyNumber} className="library-author">
+                            Copy {item.copyNumber} unavailable{item.reason ? ` · ${item.reason}` : ''}{' '}
+                            <button type="button" className="text-button" disabled={busyId === book.id} onClick={() => act(book.id, () => restoreCopy(book.id, item.copyNumber), `Copy ${item.copyNumber} of "${book.title}" is back. The first student in line was notified.`)}>
+                              <Undo2 size={12} /> Copy found
+                            </button>
+                          </div>
+                        ))}
                         {book.returns.length > 0 && <div className="library-author">{book.returns.map((r) => `copy ${r.copyNumber}: ${r.pendingConfirmation ? 'being returned' : r.overdue ? 'overdue' : dueText(r.daysLeft)}`).join(' · ')}</div>}
                       </td>
                       <td>{book.queueLength > 0 ? `${book.queueLength} waiting${book.queueFull ? ' (full)' : ''}` : <span className="table-muted">No waiting list</span>}</td>
                       <td>
                         <div className="room-row-actions">
                           <button type="button" className="subtle-button" onClick={() => setBookDialog({ book })}><Pencil size={14} /> Edit</button>
+                          <button type="button" className="subtle-button" onClick={() => setCirculationBook(book)}>
+                            <PackageX size={14} /> Circulation
+                          </button>
                           {confirmRemove === book.id ? (
                             <>
                               <button type="button" className="danger-button" disabled={busyId === book.id} onClick={() => { setConfirmRemove(''); act(book.id, () => removeBook(book.id), `"${book.title}" removed from the library.`); }}>Yes, remove</button>
@@ -524,6 +699,30 @@ export default function AdminLibrary() {
         </div>
       )}
 
+      {reasonDialog?.kind === 'cancel' && (
+        <ReasonDialog
+          eyebrow="LIBRARY · CANCEL BOOKING"
+          title={`Cancel ${reasonDialog.loan.student.fullName}'s booking?`}
+          intro={`"${reasonDialog.loan.bookTitle}" (copy ${reasonDialog.loan.copyNumber}) will be marked unavailable, and the student moves to the front of the waiting list. They are notified and get the book as soon as a copy is ready.`}
+          label="Reason shown to the student"
+          placeholder="e.g. The copy is not on the shelf"
+          confirmLabel="Cancel booking"
+          onClose={() => setReasonDialog(null)}
+          onConfirm={async (reason) => {
+            await cancelBooking(reasonDialog.loan.id, reason);
+            setFeedback(`Booking cancelled. ${reasonDialog.loan.student.fullName} is first in line for "${reasonDialog.loan.bookTitle}".`);
+            setReasonDialog(null);
+            refresh();
+          }}
+        />
+      )}
+      {circulationBook && (
+        <CirculationDialog
+          book={circulationBook}
+          onClose={() => setCirculationBook(null)}
+          onDone={(message) => { setCirculationBook(null); setFeedback(message); loadBooks(); }}
+        />
+      )}
       {bookDialog && (
         <BookDialog
           book={bookDialog.book}

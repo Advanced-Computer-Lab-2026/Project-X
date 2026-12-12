@@ -99,6 +99,15 @@ export function createLibraryService(overrides = {}) {
   // ---------------------------------------------------------------- queue and copies
   // A copy just came back (or was released): offer it to the first student in line, or put it on the shelf.
   async function releaseCopy(copyId, bookId, now) {
+    // A copy the Administrator withdrew while it was on loan leaves circulation now instead of going back on the shelf.
+    const returning = await Copy.findOne({ _id: copyId }).lean();
+    if (returning?.withdrawAfterReturn) {
+      await Copy.updateOne(
+        { _id: copyId },
+        { $set: { status: 'Withdrawn', withdrawAfterReturn: false, reservedFor: null, reservedUntil: null } }
+      );
+      return null;
+    }
     for (let guard = 0; guard < 20; guard += 1) {
       const next = await Waitlist.findOne({ book: bookId, status: 'Waiting' }).sort({ joinedAt: 1 }).lean();
       if (!next) {
@@ -274,7 +283,7 @@ export function createLibraryService(overrides = {}) {
       throw new LibraryError(
         409,
         'NO_COPY_AVAILABLE',
-        'Every copy of this book is borrowed or held for another student.',
+        'Every copy of this book is borrowed, held for another student or out of circulation.',
         'Join the waiting list to be notified when a copy is returned.'
       );
     }
@@ -539,6 +548,8 @@ export function createLibraryService(overrides = {}) {
       returnRequestedAt: loan.returnRequestedAt || null,
       returnedAt: loan.returnedAt || null,
       returnDeniedAt: loan.returnDeniedAt || null,
+      cancelledAt: loan.cancelledAt || null,
+      cancelReason: loan.cancelReason || '',
     };
   }
 
@@ -659,7 +670,9 @@ export function createLibraryService(overrides = {}) {
     const loans =
       view === 'current'
         ? await Loan.find({ student: studentId, status: { $in: HOLDING_LOAN_STATUSES } }).sort({ dueDate: 1 }).lean()
-        : await Loan.find({ student: studentId, status: 'Returned' }).sort({ returnedAt: -1 }).lean();
+        : (await Loan.find({ student: studentId, status: { $in: ['Returned', 'Cancelled'] } }).lean()).sort(
+            (a, b) => new Date(b.returnedAt || b.cancelledAt || 0) - new Date(a.returnedAt || a.cancelledAt || 0)
+          );
     const books = loans.length ? await Book.find({ _id: { $in: loans.map((loan) => loan.book) } }).lean() : [];
     const byId = new Map(books.map((book) => [idOf(book), book]));
     const queue = view === 'current'
@@ -862,10 +875,14 @@ export function createLibraryService(overrides = {}) {
         const inUse = () =>
           new LibraryError(409, 'COPIES_IN_USE', 'Some of those copies are borrowed or held right now.', 'Wait for the copies to be returned, then lower the number again.');
         // Only copies on the shelf can be withdrawn. Check first so nothing changes when it cannot be done.
-        if (active.filter((copy) => copy.status === 'Available').length < toRemove) throw inUse();
+        const removable = ['Available', 'Unavailable', 'Withdrawn'];
+        if (active.filter((copy) => removable.includes(copy.status)).length < toRemove) throw inUse();
+        // Copies that cannot be found go first.
+        const outOfUse = (copy) => copy.status === 'Unavailable' || copy.status === 'Withdrawn';
+        active.sort((a, b) => outOfUse(b) - outOfUse(a) || b.copyNumber - a.copyNumber);
         for (const copy of active) {
           if (toRemove === 0) break;
-          const removed = await Copy.findOneAndUpdate({ _id: copy._id, status: 'Available', active: true }, { $set: { active: false } }).lean();
+          const removed = await Copy.findOneAndUpdate({ _id: copy._id, status: { $in: removable }, active: true }, { $set: { active: false } }).lean();
           if (removed) toRemove -= 1;
         }
         if (toRemove > 0) throw inUse();
@@ -887,6 +904,204 @@ export function createLibraryService(overrides = {}) {
     return { removed: true };
   }
 
+  // ---------------------------------------------------------------- circulation and cancelled bookings
+  function cleanReason(value, fallback = '') {
+    const text = String(value ?? '').trim();
+    if (text.length > 200) throw new LibraryError(400, 'REASON_TOO_LONG', 'The reason must be at most 200 characters.', 'Shorten the text.');
+    return text || fallback;
+  }
+
+  function selectedCopyNumbers(copies) {
+    if (copies === undefined || copies === null) return null;
+    if (!Array.isArray(copies) || copies.length === 0 || copies.some((n) => !Number.isInteger(n) || n < 1)) {
+      throw new LibraryError(400, 'INVALID_COPIES', 'Copies must be a list of copy numbers.', 'Choose one or more copies, for example [1, 2]. Leave it out to choose every copy.');
+    }
+    return new Set(copies);
+  }
+
+  // Take copies of a book out of circulation, or put them back. Leave `copies` out to choose every copy.
+  // A withdrawn copy cannot be borrowed. If a student is borrowing the copy, their booking is cancelled: they are told and
+  // placed first in the waiting list. If they already reported the return, it leaves circulation once that is confirmed.
+  // Putting copies back offers them to the waiting list, exactly like a returned book.
+  async function adminSetCirculation({ adminId = null, bookId, inCirculation, copies = null, reason = '', now = new Date() }) {
+    if (typeof inCirculation !== 'boolean') {
+      throw new LibraryError(400, 'INVALID_CIRCULATION', 'inCirculation must be true or false.', 'Send { "inCirculation": false } to withdraw copies or true to put them back.');
+    }
+    const note = cleanReason(reason);
+    const wanted = selectedCopyNumbers(copies);
+    const book = await Book.findOne({ _id: bookId, active: true }).lean();
+    if (!book) throw new LibraryError(404, 'BOOK_NOT_FOUND', 'That book was not found.', 'Refresh the book list.');
+    const all = await Copy.find({ book: bookId, active: true }).sort({ copyNumber: 1 }).lean();
+    if (wanted) {
+      const known = new Set(all.map((copy) => copy.copyNumber));
+      const missing = [...wanted].filter((n) => !known.has(n));
+      if (missing.length) throw new LibraryError(404, 'COPY_NOT_FOUND', `This book has no copy ${missing.join(', ')}.`, 'Refresh the book list.');
+    }
+    const chosen = all.filter((copy) => !wanted || wanted.has(copy.copyNumber));
+
+    if (!inCirculation) {
+      const pausedStudents = [];
+      const cancelledLoans = [];
+      let withdrawn = 0;
+      let pendingReturn = 0;
+      for (const copy of chosen) {
+        if (['Withdrawn', 'Unavailable'].includes(copy.status)) continue;
+        const set = { status: 'Withdrawn', withdrawnReason: note, reservedFor: null, reservedUntil: null };
+        // The copy is on the shelf.
+        if (await Copy.findOneAndUpdate({ _id: copy._id, status: 'Available' }, { $set: set }).lean()) {
+          withdrawn += 1;
+          continue;
+        }
+        // The copy is held for a student: that student keeps their place and may be offered another copy.
+        const held = await Copy.findOneAndUpdate({ _id: copy._id, status: 'Reserved' }, { $set: set }).lean();
+        if (held) {
+          const offer = await Waitlist.findOneAndUpdate(
+            { book: bookId, copy: copy._id, status: 'Offered' },
+            { $set: { status: 'Waiting', offeredAt: null, offerExpiresAt: null, copy: null } },
+            { new: true }
+          ).lean();
+          if (offer) pausedStudents.push(offer.student);
+          withdrawn += 1;
+          continue;
+        }
+        // The copy is with a student who is borrowing it: the booking is cancelled, the student is told and goes first in line.
+        const borrowing = await Loan.findOne({ copy: copy._id, status: 'Active' }).lean();
+        if (borrowing) {
+          const cancelledLoan = await Loan.findOneAndUpdate(
+            { _id: borrowing._id, status: 'Active' },
+            { $set: { status: 'Cancelled', cancelledAt: now, cancelledBy: adminId, cancelReason: `Taken out of circulation${note ? `: ${note}` : ''}` } },
+            { new: true }
+          ).lean();
+          if (cancelledLoan) {
+            await Copy.updateOne(
+              { _id: copy._id },
+              { $set: { status: 'Withdrawn', withdrawnReason: note, withdrawAfterReturn: false, reservedFor: null, reservedUntil: null } }
+            );
+            cancelledLoans.push(cancelledLoan);
+            withdrawn += 1;
+            continue;
+          }
+        }
+        // The student already says they returned it: it leaves circulation once the Administrator confirms the return.
+        if (await Copy.findOneAndUpdate({ _id: copy._id, status: 'OnLoan', withdrawAfterReturn: { $ne: true } }, { $set: { withdrawAfterReturn: true, withdrawnReason: note } }).lean()) {
+          pendingReturn += 1;
+        }
+      }
+      if (withdrawn + pendingReturn === 0) {
+        throw new LibraryError(409, 'NOTHING_TO_WITHDRAW', 'Those copies are already out of circulation.', 'Refresh the book list.');
+      }
+      for (const cancelledLoan of cancelledLoans) {
+        await putCancelledStudentFirst(
+          cancelledLoan,
+          `this copy was taken out of circulation${note ? ` (${note})` : ''}`,
+          now
+        );
+      }
+      if (pausedStudents.length || cancelledLoans.length) {
+        await handOutAvailableCopies(bookId, now);
+        for (const studentId of pausedStudents) {
+          const entry = await Waitlist.findOne({ book: bookId, student: studentId, status: 'Waiting' }).lean();
+          if (!entry) continue; // another copy was offered to them right away
+          await notifyStudent(
+            studentId,
+            'LIBRARY_OFFER_PAUSED',
+            'Your reserved book was taken out of circulation',
+            `The copy of "${book.title}" held for you was taken out of circulation${note ? ` (${note})` : ''}. You keep your place in the waiting list and will be notified when a copy is ready.`,
+            bookId
+          );
+        }
+      }
+      return { withdrawn, pendingReturn, cancelledBookings: cancelledLoans.length };
+    }
+
+    let restored = 0;
+    for (const copy of chosen) {
+      if (copy.status === 'Withdrawn') {
+        const back = await Copy.findOneAndUpdate(
+          { _id: copy._id, status: 'Withdrawn' },
+          { $set: { status: 'OnLoan', withdrawnReason: '' } },
+          { new: true }
+        ).lean();
+        if (back) {
+          restored += 1;
+          await releaseCopy(back._id, bookId, now);
+        }
+      } else if (copy.withdrawAfterReturn) {
+        const cleared = await Copy.findOneAndUpdate(
+          { _id: copy._id, withdrawAfterReturn: true },
+          { $set: { withdrawAfterReturn: false, withdrawnReason: '' } }
+        ).lean();
+        if (cleared) restored += 1;
+      }
+    }
+    if (restored === 0) throw new LibraryError(409, 'NOTHING_TO_RESTORE', 'Those copies are already in circulation.', 'Refresh the book list.');
+    return { restored };
+  }
+
+  // After a booking was cancelled: the student goes to the front of the waiting list and is told.
+  async function putCancelledStudentFirst(cancelled, note, now) {
+    const line = await Waitlist.find({ book: cancelled.book, status: { $in: QUEUE_STATUSES } }).lean();
+    const earliest = line.reduce((min, entry) => Math.min(min, new Date(entry.joinedAt).getTime()), now.getTime());
+    try {
+      await Waitlist.create({ book: cancelled.book, student: cancelled.student, status: 'Waiting', joinedAt: new Date(earliest - 1), priority: true });
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+    }
+    await notifyStudent(
+      cancelled.student,
+      'LIBRARY_BOOKING_CANCELLED',
+      'Your book booking was cancelled',
+      `The library had to cancel your booking of "${cancelled.bookTitle}": ${note.replace(/[.!?\s]*$/, '')}. You are first in line and will be notified as soon as a copy is ready.`,
+      cancelled._id
+    );
+  }
+
+  // The student booked a copy but it is not really available. Cancel the booking, mark the copy unavailable and
+  // put the student at the front of the waiting list.
+  async function adminCancelLoan({ adminId, loanId, reason = '', now = new Date() }) {
+    const note = cleanReason(reason, 'The copy could not be found.');
+    const loan = await Loan.findOne({ _id: loanId }).lean();
+    if (!loan) throw new LibraryError(404, 'LOAN_NOT_FOUND', 'That loan was not found.', 'Refresh the list.');
+    const cancelled = await Loan.findOneAndUpdate(
+      { _id: loanId, status: 'Active' },
+      { $set: { status: 'Cancelled', cancelledAt: now, cancelledBy: adminId, cancelReason: note } },
+      { new: true }
+    ).lean();
+    if (!cancelled) {
+      throw new LibraryError(
+        409,
+        'CANNOT_CANCEL',
+        loan.status === 'ReturnRequested' ? 'This student already says they returned the book.' : 'Only a book the student is borrowing can be cancelled.',
+        loan.status === 'ReturnRequested' ? 'Confirm or reject the return instead.' : 'Refresh the list.'
+      );
+    }
+    await Copy.updateOne({ _id: cancelled.copy }, { $set: { status: 'Unavailable', unavailableReason: note, reservedFor: null, reservedUntil: null } });
+
+    await putCancelledStudentFirst(cancelled, note, now);
+    // Another copy may already be on the shelf: the student gets it straight away.
+    await handOutAvailableCopies(cancelled.book, now);
+    return cancelled;
+  }
+
+  // A copy marked unavailable has been found: put it back. The first student in line is offered it.
+  async function adminRestoreCopy({ bookId, copyNumber = null, now = new Date() }) {
+    const book = await Book.findOne({ _id: bookId, active: true }).lean();
+    if (!book) throw new LibraryError(404, 'BOOK_NOT_FOUND', 'That book was not found.', 'Refresh the book list.');
+    const filter = { book: bookId, active: true, status: 'Unavailable' };
+    if (copyNumber !== null && copyNumber !== undefined) {
+      if (!Number.isInteger(copyNumber) || copyNumber < 1) throw new LibraryError(400, 'INVALID_COPY', 'Copy number must be a whole number.', 'Choose one of the unavailable copies.');
+      filter.copyNumber = copyNumber;
+    }
+    const copy = await Copy.findOneAndUpdate(
+      filter,
+      { $set: { status: 'OnLoan', unavailableReason: '' } },
+      { sort: { copyNumber: 1 }, new: true }
+    ).lean();
+    if (!copy) throw new LibraryError(409, 'NO_UNAVAILABLE_COPY', 'This book has no unavailable copy to put back.', 'Refresh the book list.');
+    await releaseCopy(copy._id, bookId, now);
+    return { restored: copy.copyNumber };
+  }
+
   return {
     // students
     listBooks,
@@ -906,6 +1121,9 @@ export function createLibraryService(overrides = {}) {
     adminCreateBook,
     adminUpdateBook,
     adminRemoveBook,
+    adminSetCirculation,
+    adminCancelLoan,
+    adminRestoreCopy,
     // background work
     releaseExpiredOffers,
     sweepReminders,

@@ -114,3 +114,20 @@ export const adminRemoveBook = handle(async (req) => {
   const bookId = requireId(req.params.bookId, 'book');
   return libraryService.adminRemoveBook({ bookId });
 });
+
+export const adminSetCirculation = handle(async (req) => {
+  const bookId = requireId(req.params.bookId, 'book');
+  const { inCirculation, reason, copies } = body(req);
+  return libraryService.adminSetCirculation({ adminId: req.user.id, bookId, inCirculation, copies, reason });
+});
+
+export const adminCancelLoan = handle(async (req) => {
+  const loanId = requireId(req.params.loanId, 'loan');
+  return { loan: await libraryService.adminCancelLoan({ adminId: req.user.id, loanId, reason: body(req).reason }) };
+});
+
+export const adminRestoreCopy = handle(async (req) => {
+  const bookId = requireId(req.params.bookId, 'book');
+  const { copyNumber } = body(req);
+  return libraryService.adminRestoreCopy({ bookId, copyNumber: copyNumber === undefined ? null : copyNumber });
+});

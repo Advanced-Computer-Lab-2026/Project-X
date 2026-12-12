@@ -6,6 +6,7 @@ import './LibraryCopy.js';
 //   Active          - the student has the book
 //   ReturnRequested - the student says they returned it; waiting for an Administrator to confirm
 //   Returned        - an Administrator confirmed the return
+//   Cancelled       - an Administrator cancelled the booking (for example the copy was not really there)
 const libraryLoanSchema = new mongoose.Schema(
   {
     book: { type: mongoose.Schema.Types.ObjectId, ref: 'LibraryBook', required: true },
@@ -20,9 +21,12 @@ const libraryLoanSchema = new mongoose.Schema(
     borrowedOn: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     days: { type: Number, required: true, min: 1, max: 3 },
     dueDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
-    status: { type: String, enum: ['Active', 'ReturnRequested', 'Returned'], default: 'Active' },
+    status: { type: String, enum: ['Active', 'ReturnRequested', 'Returned', 'Cancelled'], default: 'Active' },
     returnRequestedAt: { type: Date, default: null },
     returnedAt: { type: Date, default: null },
+    cancelledAt: { type: Date, default: null },
+    cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    cancelReason: { type: String, trim: true, maxlength: 200, default: '' },
     returnConfirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     // 'Student-reported' = the student said they returned it; 'Admin-received' = the Administrator recorded it directly.
     returnMethod: { type: String, enum: ['Student-reported', 'Admin-received', null], default: null },

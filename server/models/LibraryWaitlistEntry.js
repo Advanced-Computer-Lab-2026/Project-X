@@ -17,6 +17,8 @@ const libraryWaitlistEntrySchema = new mongoose.Schema(
     offeredAt: { type: Date, default: null },
     offerExpiresAt: { type: Date, default: null },
     copy: { type: mongoose.Schema.Types.ObjectId, ref: 'LibraryCopy', default: null },
+    // Set when an Administrator cancelled the student's booking and moved them to the front of the line.
+    priority: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

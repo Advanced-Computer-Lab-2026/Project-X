@@ -508,3 +508,231 @@ test('two copies come back with one student waiting: one copy is offered, the ot
   const loan = await h.service.borrowBook({ studentId: anyone._id, bookId: book._id, days: 1, now: day(1, 10) });
   assert.ok(loan, 'anyone can borrow the spare copy straight away');
 });
+
+test('withdrawing some copies leaves the others borrowable, and students never see the withdrawn ones', async () => {
+  const h = harness();
+  const [a, b] = [await h.student(), await h.student()];
+  const book = await h.book('Three copies', { copies: 3 });
+
+  await rejects(h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [9], now: day(0) }), 'COPY_NOT_FOUND');
+  await rejects(h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [], now: day(0) }), 'INVALID_COPIES');
+  await rejects(h.service.adminSetCirculation({ bookId: book._id, inCirculation: 'no', now: day(0) }), 'INVALID_CIRCULATION');
+
+  const result = await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [2, 3], reason: 'Exam week', now: day(0) });
+  assert.deepEqual(result, { withdrawn: 2, pendingReturn: 0, cancelledBookings: 0 });
+  let row = (await h.service.listBooks({ studentId: a._id, now: day(0, 1) })).books[0];
+  assert.equal(row.status, 'Available');
+  assert.equal(row.availableCopies, 1);
+  assert.equal(row.totalCopies, 1, 'students only count copies that are in circulation');
+  assert.equal(row.ownedCopies, 3);
+  assert.deepEqual(row.withdrawnCopies.map((c) => c.copyNumber), [2, 3]);
+
+  await h.service.borrowBook({ studentId: a._id, bookId: book._id, days: 1, now: day(0, 2) });
+  await rejects(h.service.borrowBook({ studentId: b._id, bookId: book._id, days: 1, now: day(0, 3) }), 'NO_COPY_AVAILABLE');
+  await h.service.joinQueue({ studentId: b._id, bookId: book._id, now: day(0, 4) });
+  await rejects(h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [2, 3], now: day(0, 5) }), 'NOTHING_TO_WITHDRAW');
+
+  // putting copy 2 back offers it to the student waiting
+  const back = await h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, copies: [2], now: day(1) });
+  assert.deepEqual(back, { restored: 1 });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', b).length, 1);
+  row = (await h.service.listBooks({ studentId: a._id, now: day(1, 1) })).books[0];
+  assert.deepEqual(row.withdrawnCopies.map((c) => c.copyNumber), [3]);
+  await rejects(h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, copies: [2], now: day(1, 2) }), 'NOTHING_TO_RESTORE');
+});
+
+test('withdrawing every copy: nobody can borrow, students can still wait, and putting copies back notifies the line', async () => {
+  const h = harness();
+  const [a, b, anyone] = [await h.student(), await h.student(), await h.student()];
+  const book = await h.book('Kept in the library', { copies: 1 });
+
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, reason: 'Used for the exam week', now: day(0) });
+  await rejects(h.service.borrowBook({ studentId: anyone._id, bookId: book._id, days: 1, now: day(0, 1) }), 'NO_COPY_AVAILABLE');
+  const row = (await h.service.listBooks({ studentId: a._id, now: day(0, 1) })).books[0];
+  assert.equal(row.status, 'OutOfCirculation');
+  assert.equal(row.circulationReason, 'Used for the exam week');
+
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 2) });
+  await h.service.joinQueue({ studentId: b._id, bookId: book._id, now: day(0, 3) });
+  assert.equal(h.notifications.length, 0, 'nobody is notified while the copies are withdrawn');
+
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, now: day(1) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1, 'first in line is notified when it is back');
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', b).length, 0);
+  await rejects(h.service.borrowBook({ studentId: anyone._id, bookId: book._id, days: 1, now: day(1, 1) }), 'NO_COPY_AVAILABLE');
+  const entry = await h.Waitlist.findOne({ student: a._id });
+  assert.ok(await h.service.claimOffer({ studentId: a._id, entryId: entry._id, days: 1, now: day(1, 5) }), 'and can borrow it');
+});
+
+test('withdrawing a copy a student is borrowing cancels their booking, tells them and puts them first in line', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [holder, a] = [await h.student(), await h.student()];
+  const book = await h.book('Taken from a student', { copies: 1 });
+  const loan = await h.service.borrowBook({ studentId: holder._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 1) });
+
+  const result = await h.service.adminSetCirculation({ adminId: admin._id, bookId: book._id, inCirculation: false, reason: 'Water damage', now: day(0, 5) });
+  assert.deepEqual(result, { withdrawn: 1, pendingReturn: 0, cancelledBookings: 1 });
+  assert.equal((await h.Loan.findOne({ _id: loan._id })).status, 'Cancelled');
+  assert.equal(h.sent('LIBRARY_BOOKING_CANCELLED', holder).length, 1, 'the student is told their book is not available');
+  assert.match(h.sent('LIBRARY_BOOKING_CANCELLED', holder)[0].message, /taken out of circulation \(Water damage\)/);
+
+  const row = (await h.service.listBooks({ studentId: holder._id, now: day(0, 6) })).books[0];
+  assert.equal(row.myQueueEntry.position, 1, 'and is first in line, ahead of the student already waiting');
+  assert.equal(row.myLoan, null);
+  assert.deepEqual(row.returns, [], 'the copy no longer shows a return date');
+  assert.deepEqual(row.withdrawnCopies, [{ copyNumber: 1, reason: 'Water damage', pending: false }]);
+  assert.equal(row.status, 'OutOfCirculation');
+  assert.equal((await h.service.listMyLoans({ studentId: holder._id, view: 'current', now: day(0, 6) })).loans.length, 0);
+
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, now: day(1) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', holder).length, 1, 'the cancelled student is offered the copy first');
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 0);
+});
+
+test('withdrawing a borrowed copy while another copy is on the shelf hands the student that copy at once', async () => {
+  const h = harness();
+  const [holder] = [await h.student()];
+  const book = await h.book('Spare on the shelf', { copies: 2 });
+  await h.service.borrowBook({ studentId: holder._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [1], now: day(0, 5) });
+  assert.equal(h.sent('LIBRARY_BOOKING_CANCELLED', holder).length, 1);
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', holder).length, 1, 'copy 2 is offered right away');
+});
+
+test('a copy whose return the student already reported leaves circulation once the return is confirmed', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [holder, a] = [await h.student(), await h.student()];
+  const book = await h.book('Returned, then withdrawn', { copies: 1 });
+  const loan = await h.service.borrowBook({ studentId: holder._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 1) });
+  await h.service.requestReturn({ studentId: holder._id, loanId: loan._id, now: day(0, 2) });
+
+  const result = await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, reason: 'Torn cover', now: day(0, 5) });
+  assert.deepEqual(result, { withdrawn: 0, pendingReturn: 1, cancelledBookings: 0 });
+  assert.equal(h.sent('LIBRARY_BOOKING_CANCELLED', holder).length, 0, 'their return is still being checked');
+
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan._id, now: day(1) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 0, 'the returned copy is not offered');
+  assert.equal((await h.Copy.findOne({ book: book._id })).status, 'Withdrawn');
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, now: day(2) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1);
+});
+
+test('cancelling a pending withdrawal keeps the copy in circulation', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [holder, a] = [await h.student(), await h.student()];
+  const book = await h.book('Changed my mind', { copies: 1 });
+  const loan = await h.service.borrowBook({ studentId: holder._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 1) });
+  await h.service.requestReturn({ studentId: holder._id, loanId: loan._id, now: day(0, 2) });
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, now: day(0, 5) });
+  assert.deepEqual(await h.service.adminSetCirculation({ bookId: book._id, inCirculation: true, now: day(0, 6) }), { restored: 1 });
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan._id, now: day(1) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1, 'it goes to the waiting student as usual');
+});
+
+test('withdrawing a copy held for a student: they get another copy at once, or keep their place if none is left', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [h1, h2, a, b] = [await h.student(), await h.student(), await h.student(), await h.student()];
+  const book = await h.book('Held copies', { copies: 2 });
+  const loan1 = await h.service.borrowBook({ studentId: h1._id, bookId: book._id, days: 3, now: day(0) });
+  const loan2 = await h.service.borrowBook({ studentId: h2._id, bookId: book._id, days: 3, now: day(0) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 1) });
+  await h.service.joinQueue({ studentId: b._id, bookId: book._id, now: day(0, 2) });
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan1._id, now: day(1) }); // copy 1 is held for a
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 1);
+
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [1], reason: 'Torn cover', now: day(1, 5) });
+  assert.equal(h.sent('LIBRARY_OFFER_PAUSED', a).length, 1, 'no other copy is free, so a keeps their place and is told');
+  assert.equal((await h.Waitlist.findOne({ student: a._id })).status, 'Waiting');
+
+  // the other copy comes back: a is first in line and gets it, b still waits
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan2._id, now: day(1, 10) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 2);
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', b).length, 0);
+});
+
+test('withdrawing a held copy when another copy is on the shelf offers that copy without a pause notice', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [holder, a] = [await h.student(), await h.student()];
+  const book = await h.book('Spare copy', { copies: 2 });
+  const loan = await h.service.borrowBook({ studentId: holder._id, bookId: book._id, days: 3, now: day(0) });
+  const other = await h.service.borrowBook({ studentId: (await h.student())._id, bookId: book._id, days: 3, now: day(0, 1) });
+  await h.service.joinQueue({ studentId: a._id, bookId: book._id, now: day(0, 2) });
+  await h.service.confirmReturn({ adminId: admin._id, loanId: loan._id, now: day(1) }); // copy 1 held for a
+  await h.service.confirmReturn({ adminId: admin._id, loanId: other._id, now: day(1, 1) }); // copy 2 goes on the shelf
+  await h.service.adminSetCirculation({ bookId: book._id, inCirculation: false, copies: [1], now: day(1, 5) });
+  assert.equal(h.sent('LIBRARY_OFFER_PAUSED', a).length, 0);
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', a).length, 2, 'offered the spare copy');
+  assert.equal((await h.Waitlist.findOne({ student: a._id })).status, 'Offered');
+});
+
+test('cancelling a booking: the copy is unavailable and the student goes to the front of the line', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [booked, waiting, outsider] = [await h.student(), await h.student(), await h.student()];
+  const book = await h.book('Missing from the shelf', { copies: 1 });
+  const loan = await h.service.borrowBook({ studentId: booked._id, bookId: book._id, days: 2, now: day(0) });
+  await h.service.joinQueue({ studentId: waiting._id, bookId: book._id, now: day(0, 5) });
+
+  await rejects(h.service.adminCancelLoan({ adminId: admin._id, loanId: loan._id, reason: 'x'.repeat(201), now: day(0, 10) }), 'REASON_TOO_LONG');
+  const cancelled = await h.service.adminCancelLoan({ adminId: admin._id, loanId: loan._id, reason: 'Not on the shelf', now: day(0, 10) });
+  assert.equal(cancelled.status, 'Cancelled');
+  assert.equal((await h.Copy.findOne({ book: book._id })).status, 'Unavailable');
+  assert.equal(h.sent('LIBRARY_BOOKING_CANCELLED', booked).length, 1);
+  await rejects(h.service.adminCancelLoan({ adminId: admin._id, loanId: loan._id, now: day(0, 11) }), 'CANNOT_CANCEL');
+
+  const row = (await h.service.listBooks({ studentId: booked._id, now: day(0, 11) })).books[0];
+  assert.equal(row.status, 'Unavailable');
+  assert.equal(row.myQueueEntry.position, 1, 'the cancelled student is first');
+  assert.equal(row.queueLength, 2);
+  assert.deepEqual(row.unavailableCopies, [{ copyNumber: 1, reason: 'Not on the shelf' }]);
+  assert.equal(row.myLoan, null, 'the cancelled booking no longer counts as a loan');
+  await rejects(h.service.borrowBook({ studentId: outsider._id, bookId: book._id, days: 1, now: day(0, 12) }), 'NO_COPY_AVAILABLE');
+
+  // the cancelled booking is in the student's history, not in their current books
+  assert.equal((await h.service.listMyLoans({ studentId: booked._id, view: 'current', now: day(0, 12) })).loans.length, 0);
+  const history = (await h.service.listMyLoans({ studentId: booked._id, view: 'history', now: day(0, 12) })).loans;
+  assert.equal(history[0].status, 'Cancelled');
+  assert.equal(history[0].cancelReason, 'Not on the shelf');
+
+  // the copy is found: the cancelled student is offered it before the student who was already waiting
+  await h.service.adminRestoreCopy({ bookId: book._id, now: day(1) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', booked).length, 1);
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', waiting).length, 0);
+  await rejects(h.service.adminRestoreCopy({ bookId: book._id, now: day(1) }), 'NO_UNAVAILABLE_COPY');
+});
+
+test('cancelling a booking when another copy is on the shelf offers that copy straight away; returns under review cannot be cancelled', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const [booked, other] = [await h.student(), await h.student()];
+  const book = await h.book('Two copies, one missing', { copies: 2 });
+  const loan = await h.service.borrowBook({ studentId: booked._id, bookId: book._id, days: 2, now: day(0) });
+  await h.service.adminCancelLoan({ adminId: admin._id, loanId: loan._id, now: day(0, 5) });
+  assert.equal(h.sent('LIBRARY_BOOK_AVAILABLE', booked).length, 1, 'copy 2 is offered to the student whose booking was cancelled');
+  const statuses = (await h.Copy.find({ book: book._id })).map((copy) => copy.status).sort();
+  assert.deepEqual(statuses, ['Reserved', 'Unavailable']);
+
+  const loan2 = await h.service.borrowBook({ studentId: other._id, bookId: (await h.book('Another', { copies: 1 }))._id, days: 1, now: day(0, 6) });
+  await h.service.requestReturn({ studentId: other._id, loanId: loan2._id, now: day(0, 7) });
+  await rejects(h.service.adminCancelLoan({ adminId: admin._id, loanId: loan2._id, now: day(0, 8) }), 'CANNOT_CANCEL');
+});
+
+test('lowering the number of copies removes an unavailable copy first', async () => {
+  const h = harness();
+  const admin = await h.admin();
+  const student = await h.student();
+  const book = await h.book('Lost copy', { copies: 2 });
+  const loan = await h.service.borrowBook({ studentId: student._id, bookId: book._id, days: 1, now: day(0) });
+  await h.service.adminCancelLoan({ adminId: admin._id, loanId: loan._id, now: day(0, 1) });
+  await h.service.adminUpdateBook({ bookId: book._id, input: { copies: 1 }, now: day(0, 2) });
+  const copies = await h.Copy.find({ book: book._id });
+  assert.deepEqual(copies.filter((copy) => copy.active).map((copy) => copy.status), ['Reserved']);
+});

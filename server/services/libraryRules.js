@@ -116,6 +116,11 @@ export function summarizeBook({ copies, loans, queue, today, studentId }) {
     loans.filter((loan) => HOLDING_LOAN_STATUSES.includes(loan.status)).map((loan) => [String(loan.copy), loan])
   );
   const available = activeCopies.filter((copy) => copy.status === 'Available');
+  const unavailable = activeCopies.filter((copy) => copy.status === 'Unavailable');
+  const withdrawn = activeCopies.filter((copy) => copy.status === 'Withdrawn');
+  const pendingWithdrawal = activeCopies.filter((copy) => copy.withdrawAfterReturn && copy.status === 'OnLoan');
+  // Copies that are out of circulation are not counted in what students see.
+  const circulating = activeCopies.filter((copy) => copy.status !== 'Withdrawn');
   const reserved = activeCopies.filter((copy) => copy.status === 'Reserved');
 
   const returns = activeCopies
@@ -138,10 +143,27 @@ export function summarizeBook({ copies, loans, queue, today, studentId }) {
   const queueOrder = [...waiting].sort((a, b) => new Date(a.joinedAt) - new Date(b.joinedAt));
 
   return {
-    totalCopies: activeCopies.length,
+    totalCopies: circulating.length,
+    ownedCopies: activeCopies.length,
     availableCopies: available.length,
     heldCopies: reserved.length,
-    status: available.length > 0 ? 'Available' : 'Borrowed',
+    unavailableCopies: unavailable.map((copy) => ({ copyNumber: copy.copyNumber, reason: copy.unavailableReason || '' })),
+    // OutOfCirculation: every copy was withdrawn. Unavailable: the copies not on loan cannot be found.
+    status:
+      available.length > 0
+        ? 'Available'
+        : returns.length === 0 && reserved.length === 0 && withdrawn.length > 0 && unavailable.length === 0
+          ? 'OutOfCirculation'
+          : returns.length === 0 && reserved.length === 0 && unavailable.length + withdrawn.length > 0
+            ? 'Unavailable'
+            : 'Borrowed',
+    withdrawnCopies: withdrawn.map((copy) => ({ copyNumber: copy.copyNumber, reason: copy.withdrawnReason || '', pending: false })).concat(
+      pendingWithdrawal.map((copy) => ({ copyNumber: copy.copyNumber, reason: copy.withdrawnReason || '', pending: true }))
+    ),
+    circulationReason: (withdrawn[0] || pendingWithdrawal[0])?.withdrawnReason || '',
+    copyStates: activeCopies
+      .map((copy) => ({ copyNumber: copy.copyNumber, status: copy.status, withdrawPending: Boolean(copy.withdrawAfterReturn && copy.status === 'OnLoan') }))
+      .sort((a, b) => a.copyNumber - b.copyNumber),
     returns,
     queueLength: waiting.length,
     queueFull: waiting.length >= MAX_QUEUE_LENGTH,

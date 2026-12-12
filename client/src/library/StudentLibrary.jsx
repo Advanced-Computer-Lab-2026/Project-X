@@ -104,6 +104,10 @@ function AvailabilityCell({ book, now }) {
         <span className="room-badge free">
           Available · {availableCopies} of {totalCopies} cop{totalCopies === 1 ? 'y' : 'ies'}
         </span>
+      ) : book.status === 'OutOfCirculation' ? (
+        <span className="room-badge library-waiting">Out of circulation</span>
+      ) : book.status === 'Unavailable' ? (
+        <span className="room-badge library-waiting">Temporarily unavailable</span>
       ) : (
         <span className="room-badge library-borrowed">Borrowed · all {totalCopies} cop{totalCopies === 1 ? 'y' : 'ies'} out</span>
       )}
@@ -120,6 +124,14 @@ function AvailabilityCell({ book, now }) {
             </li>
           ))}
         </ul>
+      )}
+      {book.status === 'OutOfCirculation' && (
+        <small className="library-note">
+          {book.circulationReason ? `${book.circulationReason}. ` : ''}Join the list to be told when it is back.
+        </small>
+      )}
+      {book.status === 'Unavailable' && (
+        <small className="library-note">The library is looking for the copy. Join the list to be told when it is ready.</small>
       )}
       {heldCopies > 0 && <small className="library-note">{heldCopies} cop{heldCopies === 1 ? 'y is' : 'ies are'} held for students on the waiting list</small>}
       {queueLength > 0 && (
@@ -314,7 +326,7 @@ export default function StudentLibrary() {
     }
     return (
       <button type="button" className="subtle-button" disabled={busy} onClick={() => run(book.id, () => joinWaitingList(book.id), `We will notify you when "${book.title}" is ready. You then have 30 minutes to borrow it.`)}>
-        <Bell size={14} /> Notify me when available
+        <Bell size={14} /> {book.status === 'OutOfCirculation' ? 'Notify me when it is back' : 'Notify me when available'}
       </button>
     );
   };
@@ -543,7 +555,16 @@ export default function StudentLibrary() {
                       </td>
                       <td>{formatDate(loan.borrowedOn)} <span className="table-muted">· {dayWord(loan.days)}</span></td>
                       {loanView === 'history' ? (
-                        <td>{formatDateTime(loan.returnedAt)}</td>
+                        <td>
+                          {loan.status === 'Cancelled' ? (
+                            <>
+                              <span className="room-badge library-waiting">Cancelled by the library</span>
+                              <div className="library-author">{loan.cancelReason || formatDateTime(loan.cancelledAt)}</div>
+                            </>
+                          ) : (
+                            formatDateTime(loan.returnedAt)
+                          )}
+                        </td>
                       ) : (
                         <>
                           <td>

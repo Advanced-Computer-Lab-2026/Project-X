@@ -30,5 +30,8 @@ router.post('/admin/loans/:loanId/deny-return', adminOnly, library.adminDenyRetu
 router.post('/admin/books', adminOnly, library.adminCreateBook);
 router.patch('/admin/books/:bookId', adminOnly, library.adminUpdateBook);
 router.delete('/admin/books/:bookId', adminOnly, library.adminRemoveBook);
+router.post('/admin/books/:bookId/circulation', adminOnly, library.adminSetCirculation);
+router.post('/admin/books/:bookId/restore-copy', adminOnly, library.adminRestoreCopy);
+router.post('/admin/loans/:loanId/cancel', adminOnly, library.adminCancelLoan);
 
 export default router;

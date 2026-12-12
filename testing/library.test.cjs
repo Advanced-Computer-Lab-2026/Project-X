@@ -8,7 +8,7 @@ const id = '64b000000000000000000001';
 
 test('library notifications open the Library page for students and Administrators only', async () => {
   const { notificationDestination, notificationActionLabel } = await load('notifications/notificationDestinations.js');
-  const types = ['LIBRARY_DUE_TOMORROW', 'LIBRARY_DUE_TODAY', 'LIBRARY_OVERDUE', 'LIBRARY_BOOK_AVAILABLE', 'LIBRARY_RETURN_CONFIRMED', 'LIBRARY_RETURN_DENIED'];
+  const types = ['LIBRARY_DUE_TOMORROW', 'LIBRARY_DUE_TODAY', 'LIBRARY_OVERDUE', 'LIBRARY_BOOK_AVAILABLE', 'LIBRARY_RETURN_CONFIRMED', 'LIBRARY_RETURN_DENIED', 'LIBRARY_BOOKING_CANCELLED', 'LIBRARY_OFFER_PAUSED'];
   for (const type of types) {
     for (const role of ['NORMAL_STUDENT', 'ADVISING_STUDENT']) {
       assert.deepEqual(notificationDestination({ type, relatedEntityId: id }, role), { section: 'library' }, `${type} for ${role}`);

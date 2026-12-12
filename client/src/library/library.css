@@ -390,3 +390,36 @@
 .library-page .library-table.catalogue .library-returns li {
   text-align: center;
 }
+
+/* Circulation dialog: pick copies */
+.library-modal .library-copy-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.library-modal .library-copy-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.library-modal .library-copy-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.library-modal .library-copy-list span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.library-modal .library-copy-list span.is-out {
+  color: var(--ink);
+  font-weight: 600;
+}
