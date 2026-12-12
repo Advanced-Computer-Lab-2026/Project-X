@@ -10,7 +10,7 @@ import { normalizeCode, latestAttemptsByCode, passedCodeSet, curriculumSemester 
 
 export { normalizeCode };
 
-const CATALOGUE_FIELDS = 'code name creditHours contactHours type major recommendedSemester offeringSeason prerequisites curriculumPlacements';
+const CATALOGUE_FIELDS = 'code name creditHours contactHours type major recommendedSemester offeringSeason prerequisites curriculumPlacements curriculumTiming';
 const SEASONS = ['Winter', 'Spring', 'Summer'];
 
 // DECIDED: "semester progression" means a student may take courses placed up to their own semester
@@ -26,6 +26,7 @@ export function termSeason(term) {
 // GUC curriculum semesters alternate: odd semesters run in Winter, even ones in Spring.
 // Used only when the catalogue has no explicit offeringSeason for the course.
 export function courseSeason(course, major) {
+  if (course.curriculumTiming === 'Flexible') return 'All';
   if (isGermanCourse(course)) return 'All';
   if (course.offeringSeason) return String(course.offeringSeason).trim();
   const placement = (course.curriculumPlacements || []).find(p => p.scope === major)

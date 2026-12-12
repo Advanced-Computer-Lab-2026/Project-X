@@ -11,6 +11,8 @@ export function notificationDestination(item, role) {
     return null;
   }
   if (role === 'NORMAL_STUDENT') {
+    if (['SWAP_CIRCLE_PROPOSED', 'SWAP_CIRCLE_COMPLETED', 'SWAP_CIRCLE_CLOSED'].includes(type))
+      return { section: 'Scheduling', view: 'circles', recordId: id };
     if (type === 'WHOLE_SCHEDULE_SWAP_OPENED') return { section: 'Scheduling', view: 'eligible', recordId: id };
     if (type === 'WHOLE_SCHEDULE_SWAP_COMPLETED') return { section: 'Scheduling', view: 'mine', recordId: id };
     return null;
@@ -51,6 +53,7 @@ export function notificationDestination(item, role) {
 export function notificationActionLabel(item, role) {
   const destination = notificationDestination(item, role);
   if (!destination) return null;
+  if (destination.view === 'circles') return 'View swap circle';
   if (typeof item?.type === 'string' && item.type.startsWith('LIBRARY_')) return 'View library';
   if (item?.type === 'COURSE_OFFERING_REQUEST') return 'Create this course offering';
   if (['WHOLE_SCHEDULE_SWAP_OPENED', 'WHOLE_SCHEDULE_SWAP_COMPLETED'].includes(item?.type)) return 'View swap requests';

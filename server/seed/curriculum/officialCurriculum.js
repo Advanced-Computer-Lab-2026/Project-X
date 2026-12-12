@@ -105,17 +105,17 @@ const ALL_SEMESTERS = Array.from({ length: 10 }, (_, index) => index + 1);
 const language = (row, code, title, total, category, extra = {}) => ({
   code, title, category, type: category === 'German' ? 'huma' : 'core', hours: { lecture: null, tutorial: null, lab: null, total }, prerequisites: [],
   placements: ALL_SEMESTERS.map((semester) => ({ semester, scope: 'Common', row })), row,
-  flags: ['The workbook says usually semesters 1–4; the project rule makes this language course available in semesters 1–10. The workbook gives no lecture/tutorial split or prerequisites.'], ...extra,
+  flags: ['The workbook says usually semesters 1–4; the project rule makes this language course available in semesters 1–10. The workbook gives no lecture/tutorial split. Course progression is supplied by the project owner.'], ...extra,
 });
 export const LANGUAGE_COURSES = [
   language(119, 'AS 102', 'English for Academic Pruposes', 2, 'English', { titleNote: 'Title spelled as in the workbook.' }),
-  language(120, 'SM 101', 'Scientific Methods', 2, 'English'),
-  language(121, 'CPS 402', 'Communication and Presentation Skills', 2, 'English'),
-  language(122, 'RPW 401', 'Research Paper Writing', 2, 'English'),
+  language(120, 'SM 101', 'Scientific Methods', 2, 'English', { prerequisites: ['AS 102'] }),
+  language(121, 'CPS 402', 'Communication and Presentation Skills', 2, 'English', { prerequisites: ['SM 101'] }),
+  language(122, 'RPW 401', 'Research Paper Writing', 2, 'English', { prerequisites: ['CPS 402'] }),
   language(125, 'DE 101', 'German 1', 4, 'German', { type: 'huma' }),
-  language(126, 'DE 202', 'German 2', 4, 'German', { type: 'huma' }),
-  language(127, 'DE 303', 'German 3', 4, 'German', { type: 'huma' }),
-  language(128, 'DE 404', 'German 4', 4, 'German', { type: 'huma' }),
+  language(126, 'DE 202', 'German 2', 4, 'German', { type: 'huma', prerequisites: ['DE 101'] }),
+  language(127, 'DE 303', 'German 3', 4, 'German', { type: 'huma', prerequisites: ['DE 202'] }),
+  language(128, 'DE 404', 'German 4', 4, 'German', { type: 'huma', prerequisites: ['DE 303'] }),
 ];
 
 // The workbook lists electives only as placeholders ("Elective I", "Elective II", code "xxxx",

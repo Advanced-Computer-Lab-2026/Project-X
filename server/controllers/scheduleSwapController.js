@@ -1,86 +1,16 @@
-import mongoose from 'mongoose';
-import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
 import ScheduleSwapRequest from '../models/ScheduleSwapRequest.js';
 import ScheduleTemplate from '../models/ScheduleTemplate.js';
 import Student from '../models/Student.js';
 import StudentSchedule from '../models/StudentSchedule.js';
-import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView, inclusiveDeadline } from '../services/schedulingRules.js';
+import { SchedulingError, assertCompleteCourses, canViewSchedule, requireRule, sameSubjects, scheduleCourseView } from '../services/schedulingRules.js';
 import { findSwapDestinationGroups } from './schedulingController.js';
 import { notifyStudentWorkflowTransition } from '../services/studentWorkflowNotifications.js';
 import { expireOpenRequests } from '../services/scheduleSwapExpiry.js';
+import ScheduleSwapCircle from '../models/ScheduleSwapCircle.js';
+import { closeCircle, refreshReservedCircle } from '../services/scheduleSwapCircles.js';
 
-const objectId = (value, name) => requireRule(typeof value === 'string' && /^[a-f\d]{24}$/i.test(value), `Choose a valid ${name}.`);
-const swapHandler = fn => async (req, res) => {
-  try { await fn(req, res); } catch (error) {
-    const duplicate = error.code === 11000;
-    const status = error instanceof SchedulingError ? error.status : duplicate ? 409 : 500;
-    if (status === 500) console.error('Schedule swap operation failed:', error.name);
-    res.status(status).json({ success: false, error: {
-      code: duplicate ? 'ACTIVE_SWAP_REQUEST_EXISTS' : error.code || 'SCHEDULE_SWAP_FAILED',
-      message: duplicate ? 'You already have an open whole-schedule swap request.' : status === 500 ? 'Unable to complete the whole-schedule swap operation.' : error.message,
-      hint: error.hint || 'Refresh the schedule and retry. If the problem continues, ask the Coordinator to review the term and schedule records.',
-    } });
-  }
-};
-
-async function transaction(work) {
-  const session = await mongoose.startSession();
-  try { let result; await session.withTransaction(async () => { result = await work(session); }); return result; }
-  finally { await session.endSession(); }
-}
-
-async function termById(id, session = null) {
-  objectId(id, 'academic term');
-  const term = await AcademicTerm.findById(id).session(session);
-  requireRule(term, 'Academic term not found.', 404);
-  return term;
-}
-
-async function currentStudentSchedule(studentId, termId, session = null) {
-  objectId(String(studentId), 'student');
-  const term = await termById(termId, session);
-  const student = await Student.findById(studentId).session(session);
-  requireRule(student && student.type === 'Normal' && student.role === 'NORMAL_STUDENT', 'Whole-schedule swaps are available only to Normal Students.', 403);
-  requireRule(student.active && student.accountStatus === 'ACTIVE', 'Your student account is not active for whole-schedule swaps.', 403);
-  const record = await StudentSchedule.findOne({ student: student._id, academicTerm: term._id }).session(session);
-  requireRule(record && canViewSchedule('NORMAL_STUDENT', 'Normal', record) && record.status === 'Processed',
-    'A processed schedule is required before using whole-schedule swaps.', 409,
-    'Ask the Coordinator to assign or process your standard schedule for this term.');
-  requireRule(record.template && record.groupNumber && record.courses?.length, 'Your processed schedule is missing its standard group or selected courses.', 409,
-    'Ask the Coordinator to reconcile the schedule assignment before starting a swap.');
-  assertCompleteCourses(record.courses);
-  return { student, term, record };
-}
-
-function groupSnapshot(template, schedule) {
-  return { templateId: template._id, name: template.name, groupNumber: schedule.groupNumber };
-}
-
-function plainCourses(courses = []) {
-  return courses.map(course => {
-    const value = { ...(course?.toObject ? course.toObject() : course) };
-    delete value._id;
-    return { ...value, slots: (value.slots || []).map(slot => {
-      const slotValue = { ...(slot?.toObject ? slot.toObject() : slot) };
-      delete slotValue._id;
-      return slotValue;
-    }) };
-  });
-}
-
-function sameCourseOfferings(left = [], right = []) {
-  const offeringsByCode = courses => new Map(courses.map(course => [String(course.courseCode || '').trim().toUpperCase(), String(course.offeringId)]));
-  const a = offeringsByCode(left), b = offeringsByCode(right);
-  return a.size === b.size && [...a].every(([code, offeringId]) => b.get(code) === offeringId);
-}
-
-function swapDeadline(term) {
-  const deadline = term.swapDeadline ? inclusiveDeadline(term.swapDeadline) : NaN;
-  requireRule(Number.isFinite(deadline), 'This term has no configured swap deadline.', 409,
-    'Ask the Administrator to set the whole-schedule swap deadline for this term.');
-  return deadline;
-}
+import { objectId, swapHandler, transaction, termById, currentStudentSchedule, groupSnapshot, plainCourses, sameCourseOfferings, swapDeadline } from '../services/scheduleSwapRules.js';
 
 function serializeRequest(request, viewerId, termName = '') {
   return {
@@ -90,6 +20,8 @@ function serializeRequest(request, viewerId, termName = '') {
     currentGroup: request.currentGroup, currentSchedule: scheduleCourseView(request.currentSchedule),
     desiredGroups: request.desiredGroups, completedByGroup: request.completedByGroup,
     completedAt: request.completedAt, withdrawnAt: request.withdrawnAt, expiredAt: request.expiredAt,
+    reservedCircle: request.reservedCircle ? String(request.reservedCircle) : null,
+    completedCircle: request.completedCircle ? String(request.completedCircle) : null,
   };
 }
 
@@ -99,7 +31,9 @@ export const getMySwapRequests = swapHandler(async (req, res) => {
   await expireOpenRequests({ requesterId: req.user.id, termId });
   const filter = { $or: [{ requester: req.user.id }, { completedBy: req.user.id, status: 'Completed' }] };
   if (termId) filter.academicTerm = termId;
-  const requests = await ScheduleSwapRequest.find(filter).populate('academicTerm', 'name').sort({ updatedAt: -1 }).lean();
+  let requests = await ScheduleSwapRequest.find(filter).populate('academicTerm', 'name').sort({ updatedAt: -1 }).lean();
+  for (const request of requests) if (request.reservedCircle) await refreshReservedCircle(request.reservedCircle);
+  if (requests.some(request => request.reservedCircle)) requests = await ScheduleSwapRequest.find(filter).populate('academicTerm', 'name').sort({ updatedAt: -1 }).lean();
   res.json({ success: true, data: requests.map(request => serializeRequest(request, req.user.id)) });
 });
 
@@ -170,8 +104,12 @@ export const getEligibleOpenSwapRequests = swapHandler(async (req, res) => {
   await expireOpenRequests({ termId: term._id });
   const academicTerm = { termId: String(term._id), name: term.name };
   if (swapDeadline(term) <= Date.now()) return res.json({ success: true, data: { requests: [], academicTerm } });
-  const requests = await ScheduleSwapRequest.find({ academicTerm: term._id, status: 'Open', 'desiredGroups.templateId': record.template })
+  let requests = await ScheduleSwapRequest.find({ academicTerm: term._id, status: 'Open', 'desiredGroups.templateId': record.template })
     .sort({ createdAt: 1 }).lean();
+  for (const request of requests) if (request.reservedCircle) await refreshReservedCircle(request.reservedCircle);
+  if (requests.some(request => request.reservedCircle)) requests = await ScheduleSwapRequest.find({ academicTerm: term._id, status: 'Open', reservedCircle: null,
+    'desiredGroups.templateId': record.template }).sort({ createdAt: 1 }).lean();
+  requests = requests.filter(request => !request.reservedCircle);
   if (!requests.length) return res.json({ success: true, data: { requests: [], academicTerm } });
 
   const requesterIds = [...new Set(requests.map(request => String(request.requester)).filter(id => id !== String(student._id)))];
@@ -226,12 +164,26 @@ export const completeSwapRequest = swapHandler(async (req, res) => {
   objectId(req.params.id, 'swap request');
   const { termId } = req.body || {};
   objectId(termId, 'academic term');
+  // Release an expired proposal before direct completion begins.
+  const before = await ScheduleSwapRequest.findById(req.params.id).select('reservedCircle');
+  if (before?.reservedCircle) await refreshReservedCircle(before.reservedCircle);
+  const ownBefore = await ScheduleSwapRequest.findOne({ requester: req.user.id, academicTerm: termId, status: 'Open' }).select('reservedCircle');
+  if (ownBefore?.reservedCircle) await refreshReservedCircle(ownBefore.reservedCircle);
   const result = await transaction(async session => {
     const { student: completer, term, record: completerSchedule } = await currentStudentSchedule(req.user.id, termId, session);
     const request = await ScheduleSwapRequest.findById(req.params.id).session(session);
     requireRule(request && String(request.academicTerm) === String(term._id), 'Swap request not found for this term.', 404);
     requireRule(String(request.requester) !== String(completer._id), 'You cannot complete your own swap request.', 409);
     requireRule(request.status === 'Open', `This swap request is ${String(request.status || 'closed').toLowerCase()} and can no longer be completed.`, 409);
+    requireRule(!request.reservedCircle, 'This request is reserved for a swap circle.', 409, 'Wait for the circle to close or ask its participant to leave it.');
+    // Touch the completer's own request so a concurrent circle reservation conflicts
+    // with this transaction and is revalidated on retry.
+    const ownRequest = await ScheduleSwapRequest.findOne({ requester: req.user.id, academicTerm: term._id, status: 'Open' }).session(session);
+    if (ownRequest && String(ownRequest.requester) === String(completer._id)) {
+      const available = await ScheduleSwapRequest.findOneAndUpdate({ _id: ownRequest._id, status: 'Open', reservedCircle: null },
+        { $inc: { circleRevision: 1 } }, { new: true, session });
+      requireRule(available, 'You are participating in a swap circle.', 409, 'Open Swap circles and leave the circle before completing a direct swap.');
+    }
     const deadline = swapDeadline(term);
     if (deadline <= Date.now()) return expireRequest(request, session);
     requireRule(request.desiredGroups.some(group => String(group.templateId) === String(completerSchedule.template)),
@@ -273,7 +225,7 @@ export const completeSwapRequest = swapHandler(async (req, res) => {
     completerSchedule.processedAt = new Date();
     await requesterSchedule.save({ session }); await completerSchedule.save({ session });
 
-    const completed = await ScheduleSwapRequest.findOneAndUpdate({ _id: request._id, status: 'Open',
+    const completed = await ScheduleSwapRequest.findOneAndUpdate({ _id: request._id, status: 'Open', reservedCircle: null,
       'desiredGroups.templateId': completerTemplate._id },
     { $set: { status: 'Completed', completedBy: completer._id, completedByGroup: completerGroup, completedAt: new Date() } },
     { new: true, session });
@@ -300,6 +252,10 @@ export const withdrawSwapRequest = swapHandler(async (req, res) => {
     const request = await ScheduleSwapRequest.findOne({ _id: req.params.id, requester: req.user.id }).session(session);
     requireRule(request, 'Your swap request was not found.', 404);
     if (request.status === 'Open') {
+      if (request.reservedCircle) {
+        const circle = await ScheduleSwapCircle.findById(request.reservedCircle).session(session);
+        if (circle) await closeCircle(circle, 'Declined', 'A participant withdrew their request. The other requests are available again.', req.user.id, session);
+      }
       const term = await termById(String(request.academicTerm), session);
       if (swapDeadline(term) <= Date.now()) return expireRequest(request, session);
       const updated = await ScheduleSwapRequest.findOneAndUpdate({ _id: request._id, requester: req.user.id, status: 'Open' },
@@ -311,4 +267,11 @@ export const withdrawSwapRequest = swapHandler(async (req, res) => {
   });
   requireRule(!result.expired, 'The swap deadline has passed; this request is now expired.', 409);
   res.json({ success: true, data: { status: 'Withdrawn' } });
+});
+
+// Legacy endpoint retained for a clear response to older clients. Circle
+// matching is automatic and can no longer be toggled off per request.
+export const updateCirclePreference = swapHandler(async (_req, _res) => {
+  requireRule(false, 'Circle matching is automatic and cannot be disabled.', 400,
+    'Keep an open whole-schedule request; it will be considered for a compatible circle.');
 });

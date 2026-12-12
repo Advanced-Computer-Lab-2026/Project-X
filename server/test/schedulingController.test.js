@@ -64,7 +64,9 @@ test('only Normal students can access whole-schedule swap routes', async () => {
   mock.method(Student, 'findById', account);
   await withHttp(async send => {
     for (const [method, route] of [['POST', '/my/swap-requests'], ['GET', '/my/swap-requests?termId=invalid'],
-      ['GET', '/my/open-swap-requests'], ['POST', '/my/swap-requests/invalid/withdraw'], ['POST', '/my/open-swap-requests/invalid/complete']]) {
+      ['GET', '/my/open-swap-requests'], ['POST', '/my/swap-requests/invalid/withdraw'], ['POST', '/my/open-swap-requests/invalid/complete'],
+      ['PATCH', '/my/swap-requests/invalid/circles'], ['GET', '/my/swap-circles?termId=invalid'],
+      ['POST', '/my/swap-circles/find'], ['POST', '/my/swap-circles/invalid/respond']]) {
       assert.equal((await send(method, route)).status, 401);
       for (role of ['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR', 'ADVISING_STUDENT', 'NORMAL_STUDENT']) {
         assert.equal((await send(method, route, role)).status, role === 'NORMAL_STUDENT' ? 400 : 403);
@@ -337,6 +339,33 @@ test('template creation requires every official curriculum course for the semest
   assert.equal(result.status,409);
   assert.match(result.body.error.message,/CSEN302/);
   assert.equal(created.mock.calls.length,0);
+});
+
+test('flexible catalogue courses remain optional while fixed semester courses are required', async () => {
+  writes({ curriculum: [{ code: 'CSEN301' }, { code: 'AVAILABLE901', curriculumTiming: 'Flexible' }] });
+  const create = mock.method(ScheduleTemplate, 'create', async () => [template()]);
+  mock.method(ScheduleTemplateOffering, 'insertMany', async () => []);
+  const result = await call(controller.createTemplate, { body: templateBody });
+  assert.equal(result.status, 201);
+  assert.equal(create.mock.calls.length, 1);
+});
+
+test('reassignment does not force flexible courses into a complete standard schedule', async () => {
+  const { saved } = writes({ existing: { ...record(), save: async () => {} },
+    curriculum: [{ code: 'CSEN301', curriculumTiming: 'Fixed' }, { code: 'AVAILABLE901', curriculumTiming: 'Flexible' }] });
+  const result = await call(controller.reassignStudent, { body: assignment });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.data.registeredCourses.map(course => course.courseCode), ['CSEN301']);
+});
+
+test('curriculum API distinguishes semester requirements from flexible available courses', async () => {
+  mock.method(AcademicTerm, 'findById', () => query(term));
+  mock.method(Course, 'find', () => query([{ _id: id(70), code: 'REQUIRED101' },
+    { _id: id(71), code: 'AVAILABLE901', curriculumTiming: 'Flexible' }]));
+  mock.method(CourseOffering, 'find', () => query([]));
+  const result = await call(controller.getCurriculumCourses, { query: { termId: TERM, major: 'CS', semester: '1' } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.data.map(course => course.requiredForSemester), [true, false]);
 });
 test('assigned templates can be edited for future assignments, but stale revisions cannot',async()=>{
   writes();

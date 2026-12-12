@@ -40,7 +40,7 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const mode = flag('--apply') ? 'apply' : flag('--compare') ? 'compare' : 'offline';
 const PROTECTED_DATABASES = ['test', 'admin', 'local', 'config'];
 const COURSE_FIELDS = ['code', 'name', 'creditHours', 'type', 'major', 'recommendedSemester', 'offeringSeason', 'prerequisites'];
-const CURRICULUM_FIELDS = ['name', 'creditHours', 'type', 'prerequisites', 'contactHours', 'curriculumPlacements', 'curriculumSource', 'curriculumFlags', 'curriculumOnly'];
+const CURRICULUM_FIELDS = ['name', 'creditHours', 'type', 'prerequisites', 'curriculumTiming', 'contactHours', 'curriculumPlacements', 'curriculumSource', 'curriculumFlags', 'curriculumOnly'];
 const PLACEHOLDER_HASH = '<hashed from SEED_INITIAL_PASSWORD at apply time>';
 
 const offeringDocument = ({ courseCode, courseName, creditHours, placements, ...document }) => document;

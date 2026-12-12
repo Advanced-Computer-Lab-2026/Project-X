@@ -18,6 +18,8 @@ const courseSchema = new mongoose.Schema(
     recommendedSemester: { type: Number, min: [1, 'Recommended semester must be positive.'], validate: { validator: (value) => value == null || Number.isInteger(value), message: 'Recommended semester must be a whole number.' }, default: null },
     offeringSeason: { type: String, trim: true, default: null },
     prerequisites: { type: [String], default: [], set: (codes) => codes.map((code) => code.trim().toUpperCase()) },
+    // Placements describe availability. Flexible courses are not compulsory in every listed semester.
+    curriculumTiming: { type: String, enum: ['Fixed', 'Flexible'], default: 'Fixed' },
     curriculumPlacements: [{ semester: { type: Number, min: 1, max: 10, required: true }, scope: { type: String, enum: ['Common', 'CS', 'DMET'], required: true }, worksheetRow: { type: Number, min: 1, required: true } }],
     curriculumSource: { workbook: { type: String, trim: true }, sheet: { type: String, trim: true }, worksheetRows: [{ type: Number, min: 1 }] },
     curriculumFlags: [{ type: String, trim: true }],
