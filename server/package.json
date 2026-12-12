@@ -10,7 +10,9 @@
     "reminders:fr121": "node scripts/runAdvisorDeadlineReminders.js",
     "reminders:fr121:indexes": "node scripts/migrateAdvisorDeadlineReminderIndexes.js",
     "probation:fr118": "node scripts/runProbationWarnings.js",
-    "probation:fr118:indexes": "node scripts/migrateFr118Indexes.js"
+    "probation:fr118:indexes": "node scripts/migrateFr118Indexes.js",
+    "recovery-planner:demo": "node scripts/seedRecoveryPlannerDemo.js",
+    "recovery-planner:cohort": "node scripts/seedRecoveryPlannerCohort.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

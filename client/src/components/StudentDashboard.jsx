@@ -1,6 +1,6 @@
 import CampusBanner from './CampusBanner.jsx';
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CalendarDays, ClipboardList, GraduationCap, Clock3 } from 'lucide-react';
+import { BookOpen, CalendarDays, ClipboardList, GraduationCap, Clock3, Sparkles } from 'lucide-react';
 import { getAcademicTerms, request } from '../api.js';
 
 export default function StudentDashboard({ user, onNavigate }) {
@@ -49,6 +49,7 @@ export default function StudentDashboard({ user, onNavigate }) {
         <button className="dashboard-shortcut shortcut-schedule" onClick={() => onNavigate('Scheduling')}><span className="shortcut-symbol"><CalendarDays size={21}/></span>My schedule</button>
         <button className="dashboard-shortcut" onClick={() => onNavigate('history')}><span className="shortcut-symbol"><BookOpen size={21}/></span>Academic history</button>
         <button className="dashboard-shortcut" onClick={() => onNavigate(user.role === 'ADVISING_STUDENT' ? 'preferences' : 'transcript')}><span className="shortcut-symbol"><ClipboardList size={21}/></span>{user.role === 'ADVISING_STUDENT' ? 'Scheduling preferences' : 'Transcript'}</button>
+        {user.role === 'ADVISING_STUDENT' && <button className="dashboard-shortcut" onClick={() => onNavigate('recovery-planner')}><span className="shortcut-symbol"><Sparkles size={21}/></span>Recovery planner</button>}
       </nav>
     </section>
     <section className="portal-content dashboard-content" aria-label="Student overview">

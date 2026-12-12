@@ -6,6 +6,7 @@ import AcademicRecordTabs from './AcademicRecordTabs.jsx';
 import ExitExamReview from './ExitExamReview.jsx';
 import SubmittedGraduationPlans from './SubmittedGraduationPlans.jsx';
 import AcceptedGraduationPlans from './AcceptedGraduationPlans.jsx';
+import { RecoveryPlanner, RecoveryPlanInbox } from './RecoveryPlanner.jsx';
 import StudentExitExamRequests from './StudentExitExamRequests.jsx';
 import ExtraHoursFinancialHistory from './ExtraHoursFinancialHistory.jsx';
 import './academic-record-term.css';
@@ -833,6 +834,8 @@ function SchedulingPreferences({ student }) {
 }
 
 function TabContent({ tab, student, self, termId, initialRecordId, onPreferencesSaved }) {
+  if (tab.id === 'recovery-planner' && self) return <RecoveryPlanner/>;
+  if (tab.id === 'recovery-plans' && !self) return <RecoveryPlanInbox/>;
   if (tab.id === 'my-exit-exams' && self) return <StudentExitExamRequests key={student._id} initialRecordId={initialRecordId}/>;
   if (tab.id === 'accepted-plans' && self) return <AcceptedGraduationPlans key={student._id} initialRecordId={initialRecordId}/>;
   if (tab.id === 'submitted-plans') return <SubmittedGraduationPlans key={student._id} studentId={student._id}/>;
@@ -873,14 +876,15 @@ function AdvisingDetails({ studentId, onBack, self = false, initialTermId = '', 
   const scheduleStaff = ['ADVISOR', 'COORDINATOR'].includes(user?.role);
   const staffTabs = tabs.filter((item) => item.id !== 'draft-schedule' || scheduleStaff);
   const submittedTab = { id: 'submitted-plans', label: 'Submitted graduation plans' };
+  const recoveryPlansTab = { id: 'recovery-plans', label: 'Recovery plan reviews' };
   const pageTabs = self
     ? user?.role === 'ADVISING_STUDENT'
-      ? [...selfTabs, { id: 'accepted-plans', label: 'Accepted graduation plan' }, { id: 'my-exit-exams', label: 'Exit-exam requests' }]
+      ? [...selfTabs, { id: 'recovery-planner', label: 'Recovery planner' }, { id: 'accepted-plans', label: 'Accepted graduation plan' }, { id: 'my-exit-exams', label: 'Exit-exam requests' }]
       : selfTabs
     : user?.role === 'ADVISOR'
-      ? [...staffTabs, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
+      ? [...staffTabs, recoveryPlansTab, { id: 'graduation', label: 'Graduation drafts' }, submittedTab]
       : user?.role === 'COORDINATOR'
-        ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
+        ? [...staffTabs, recoveryPlansTab, { id: 'schedule-history', label: 'Schedule history' }, { id: 'exit-exams', label: 'Exit-exam requests' }, submittedTab]
         : user?.role === 'ADMINISTRATOR'
           ? [...staffTabs, { id: 'schedule-history', label: 'Schedule history' }]
           : staffTabs;
