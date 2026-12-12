@@ -16,7 +16,7 @@ export const listMyCircles = swapHandler(async (req, res) => {
   });
   const ownRequest = await ScheduleSwapRequest.findOne({ requester: req.user.id, academicTerm: term._id, status: 'Open' }).lean();
   res.json({ success: true, data: { circles: circles.map(circle => serializeCircle(circle, req.user.id)),
-    openRequest: ownRequest ? { requestId: String(ownRequest._id), circleOptIn: Boolean(ownRequest.circleOptIn), reserved: Boolean(ownRequest.reservedCircle) } : null } });
+    openRequest: ownRequest ? { requestId: String(ownRequest._id), reserved: Boolean(ownRequest.reservedCircle) } : null } });
 });
 
 export const findMyCircle = swapHandler(async (req, res) => {

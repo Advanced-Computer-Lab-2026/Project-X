@@ -7,7 +7,7 @@ const failureText = error => `${error.message} ${error.hint || ''}`.trim();
 const formatTime = value => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }).format(new Date(value));
 
 export default function SwapCircles({ termId, onChanged, onCreateRequest }) {
-  const [data, setData] = useState(null), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [data, setData] = useState(null), [error, setError] = useState(''), [message, setMessage] = useState(''), [messageCircleId, setMessageCircleId] = useState('');
   const [attempt, setAttempt] = useState(0), [loading, setLoading] = useState(true), [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(''), [now, setNow] = useState(Date.now());
   const active = useRef(true);
@@ -24,6 +24,29 @@ export default function SwapCircles({ termId, onChanged, onCreateRequest }) {
   }, [termId, attempt]);
 
   const pending = data?.circles?.find(circle => circle.status === 'Awaiting confirmations');
+  // Open whole-schedule requests are always eligible. While this view is open,
+  // periodically check whether compatible requests have formed a complete circle.
+  useEffect(() => {
+    const requestId = data?.openRequest?.requestId;
+    if (!requestId || pending || loading) return undefined;
+    let stopped = false, checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const result = await request('/scheduling/my/swap-circles/find', { method: 'POST', body: { termId } });
+        if (!stopped && result.circle) setData(current => current ? {
+          ...current,
+          circles: [result.circle, ...(current.circles || []).filter(item => item.circleId !== result.circle.circleId)],
+          openRequest: { ...current.openRequest, reserved: true },
+        } : current);
+      } catch { /* Keep the request eligible; the manual refresh shows actionable errors. */ }
+      finally { checking = false; }
+    };
+    check();
+    const timer = setInterval(check, 20000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [data?.openRequest?.requestId, pending?.circleId, termId, loading]);
   // Refresh decisions from the other two sessions, and resolve expiry on the server.
   useEffect(() => {
     if (!pending) return;
@@ -32,24 +55,26 @@ export default function SwapCircles({ termId, onChanged, onCreateRequest }) {
   }, [pending?.circleId]);
 
   const act = async (kind, circleId) => {
-    setBusy(kind); setError(''); setMessage('');
+    setBusy(kind); setError(''); setMessage(''); setMessageCircleId('');
     try {
-      if (kind === 'enable') {
-        await request(`/scheduling/my/swap-requests/${data.openRequest.requestId}/circles`, { method: 'PATCH', body: { circleOptIn: true } });
-        if (active.current) setMessage('Your request can now match with two other students. Choose Find a swap circle.');
-      } else {
-        const result = await request(kind === 'find' ? '/scheduling/my/swap-circles/find' : `/scheduling/my/swap-circles/${circleId}/respond`, {
-          method: 'POST', body: kind === 'find' ? { termId } : { decision: kind },
-        });
-        if (!active.current) return;
-        if (kind === 'find') setMessage(result.circle ? 'Your circle is ready. Review the destination timetable before accepting.'
-          : 'No complete circle yet. Your request stays open. Try again when more students have joined.');
-        else if (result.circle.status === 'Completed') {
+      const result = await request(kind === 'find' ? '/scheduling/my/swap-circles/find' : `/scheduling/my/swap-circles/${circleId}/respond`, {
+        method: 'POST', body: kind === 'find' ? { termId } : { decision: kind },
+      });
+      if (!active.current) return;
+      const affectedCircleId = result.circle?.circleId || (kind === 'find' ? '' : circleId);
+      setMessageCircleId(affectedCircleId);
+      if (result.circle) setData(current => current ? {
+        ...current,
+        circles: [result.circle, ...(current.circles || []).filter(item => item.circleId !== result.circle.circleId)],
+        openRequest: { ...current.openRequest, reserved: result.circle.status === 'Awaiting confirmations' },
+      } : current);
+      if (kind === 'find') setMessage(result.circle ? 'A compatible circle is ready. Review your timetable and accept when you are ready.'
+        : 'No complete circle yet. Your request remains in automatic matching while this page is open.');
+      else if (result.circle.status === 'Completed') {
           setMessage('All three students accepted. Your new timetable is ready in My schedule.');
           onChanged('complete');
-        } else if (result.circle.status === 'Awaiting confirmations') setMessage('Your acceptance is saved. Waiting for the other students.');
-        else setMessage(result.circle.closedReason || `This circle is ${result.circle.status.toLowerCase()}.`);
-      }
+      } else if (result.circle.status === 'Awaiting confirmations') setMessage('Your acceptance is saved. Waiting for the other students.');
+      else setMessage(result.circle.closedReason || `This circle is ${result.circle.status.toLowerCase()}.`);
       if (active.current) setAttempt(value => value + 1);
     } catch (failure) { if (active.current) setError(failureText(failure)); }
     finally { if (active.current) setBusy(''); }
@@ -61,20 +86,18 @@ export default function SwapCircles({ termId, onChanged, onCreateRequest }) {
         <h3 id="swap-circles-title">Three students. Three moves. One circle.</h3>
         <p>Find a route to your desired group with two other students. Review your new timetable and accept. Everyone moves together once all three confirm.</p>
       </div></div>
-      <div className="circle-steps"><span>Submit your desired groups</span><ArrowRight size={16}/><span>Review a matching circle</span><ArrowRight size={16}/><span>All three accept and move</span></div>
+      <div className="circle-steps"><span>Submit a swap request</span><ArrowRight size={16}/><span>Matching checks for compatibility</span><ArrowRight size={16}/><span>All three accept and move</span></div>
     </div>
 
     {error && <p className="api-error" role="alert">{error} <button className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>}
-    {message && <p className="schedule-success" role="status"><CheckCircle2 size={16}/>{message}</p>}
     {!data && loading && <p role="status">Checking your swap circles…</p>}
     {data && <>
       {!pending && <div className="directory-panel circle-start">
-        {!data.openRequest ? <><h3>Start with a swap request</h3><p>Choose the groups you would like to join and enable three-student circles when you submit.</p>
+        {!data.openRequest ? <><h3>Start with a swap request</h3><p>Choose the groups you would like to join. Every open request is automatically included in three-student matching.</p>
           <button className="btn-primary" onClick={onCreateRequest}>Choose destination groups <ArrowRight size={16}/></button></>
-          : !data.openRequest.circleOptIn ? <><h3>Use your existing request</h3><p>Include your open request in three-student matching. You will review and confirm any proposed move.</p>
-            <button className="btn-primary" disabled={Boolean(busy)} onClick={() => act('enable')}>{busy === 'enable' ? 'Enabling…' : 'Enable swap circles'}</button></>
-            : <><h3>Ready to find your circle</h3><p>We match your desired groups with other opted-in students in this term who take the same subjects.</p>
-              <button className="btn-primary" disabled={Boolean(busy)} onClick={() => act('find')}><Users size={17}/>{busy === 'find' ? 'Finding a match…' : 'Find a swap circle'}</button></>}
+          : <><h3>Automatic circle matching is active</h3><p>Your request is automatically eligible. While this page is open, compatibility checks continue for students taking the same courses. Proposed moves require your approval before any schedule changes.</p>
+            <button className="btn-primary" disabled={Boolean(busy)} onClick={() => act('find')}><Users size={17}/>{busy === 'find' ? 'Checking compatibility…' : 'Check for a circle now'}</button></>}
+        {message && !messageCircleId && <p className="schedule-success circle-start-feedback" role="status"><CheckCircle2 size={16}/>{message}</p>}
       </div>}
       <div className="section-heading"><h3>{pending ? 'Your proposed circle' : 'Circle history'}</h3>
         <button className="subtle-button" disabled={Boolean(busy) || loading} onClick={() => setAttempt(value => value + 1)}><RefreshCw size={15}/>{loading ? 'Refreshing…' : 'Refresh circles'}</button></div>
@@ -102,6 +125,7 @@ export default function SwapCircles({ termId, onChanged, onCreateRequest }) {
               {busy === 'accept' ? 'Saving acceptance…' : circle.acceptedByYou ? 'Accepted by you' : 'Accept this circle'}</button>
               <button className="text-button" disabled={Boolean(busy)} onClick={() => act('decline', circle.circleId)}>{busy === 'decline' ? 'Leaving…' : circle.acceptedByYou ? 'Leave circle' : 'Decline circle'}</button></>}
           </div>
+          {message && messageCircleId === circle.circleId && <p className="schedule-success circle-action-feedback" role="status"><CheckCircle2 size={17}/><span>{message}</span></p>}
           {expanded === circle.circleId && <section className="circle-preview" aria-label="Your destination timetable">
             <p className="schedule-help">Your complete proposed timetable. On smaller screens, scroll across the calendar to see the full week.</p>
             <WeeklyCalendar slots={circle.destinationSchedule.schedule}/></section>}

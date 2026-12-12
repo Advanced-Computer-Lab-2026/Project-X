@@ -20,7 +20,7 @@ function serializeRequest(request, viewerId, termName = '') {
     currentGroup: request.currentGroup, currentSchedule: scheduleCourseView(request.currentSchedule),
     desiredGroups: request.desiredGroups, completedByGroup: request.completedByGroup,
     completedAt: request.completedAt, withdrawnAt: request.withdrawnAt, expiredAt: request.expiredAt,
-    circleOptIn: Boolean(request.circleOptIn), reservedCircle: request.reservedCircle ? String(request.reservedCircle) : null,
+    reservedCircle: request.reservedCircle ? String(request.reservedCircle) : null,
     completedCircle: request.completedCircle ? String(request.completedCircle) : null,
   };
 }
@@ -38,8 +38,7 @@ export const getMySwapRequests = swapHandler(async (req, res) => {
 });
 
 export const createSwapRequest = swapHandler(async (req, res) => {
-  const { termId, desiredTemplateIds, circleOptIn = false } = req.body || {};
-  requireRule(typeof circleOptIn === 'boolean', 'Choose whether to participate in swap circles.');
+  const { termId, desiredTemplateIds } = req.body || {};
   objectId(termId, 'academic term');
   requireRule(Array.isArray(desiredTemplateIds) && desiredTemplateIds.length > 0, 'Select one or more eligible destination groups.');
   requireRule(desiredTemplateIds.every(id => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)), 'Choose valid destination groups.');
@@ -70,7 +69,7 @@ export const createSwapRequest = swapHandler(async (req, res) => {
     requireRule(deadline > Date.now(), 'The whole-schedule swap deadline has passed.', 409, 'Choose a term whose swap deadline is still open.');
     const [request] = await ScheduleSwapRequest.create([{
       requester: student._id, academicTerm: term._id, requesterSchedule: record._id,
-      currentGroup: groupSnapshot(currentTemplate, record), currentSchedule: plainCourses(record.courses), desiredGroups, circleOptIn,
+      currentGroup: groupSnapshot(currentTemplate, record), currentSchedule: plainCourses(record.courses), desiredGroups,
     }], { session });
     const destinationSchedules = await StudentSchedule.find({
       academicTerm: term._id, template: { $in: desiredGroups.map(group => group.templateId) },
@@ -270,25 +269,9 @@ export const withdrawSwapRequest = swapHandler(async (req, res) => {
   res.json({ success: true, data: { status: 'Withdrawn' } });
 });
 
-export const updateCirclePreference = swapHandler(async (req, res) => {
-  objectId(req.params.id, 'swap request');
-  requireRule(typeof req.body?.circleOptIn === 'boolean', 'Choose whether to participate in swap circles.');
-  const current = await ScheduleSwapRequest.findOne({ _id: req.params.id, requester: req.user.id }).select('reservedCircle academicTerm');
-  requireRule(current, 'Your swap request was not found.', 404);
-  if (current.reservedCircle) await refreshReservedCircle(current.reservedCircle);
-  await expireOpenRequests({ requesterId: req.user.id, termId: current.academicTerm });
-  const result = await transaction(async session => {
-    const request = await ScheduleSwapRequest.findOne({ _id: req.params.id, requester: req.user.id }).session(session);
-    requireRule(request?.status === 'Open', 'Only an open request can join swap circles.', 409);
-    if (Boolean(request.circleOptIn) === req.body.circleOptIn) return request;
-    if (request.reservedCircle) {
-      const circle = await ScheduleSwapCircle.findById(request.reservedCircle).session(session);
-      if (circle) await closeCircle(circle, 'Declined', 'A participant left swap circles. The original requests are available again.', req.user.id, session);
-    }
-    request.circleOptIn = req.body.circleOptIn;
-    request.reservedCircle = null;
-    await request.save({ session });
-    return request;
-  });
-  res.json({ success: true, data: { request: serializeRequest(result, req.user.id) } });
+// Legacy endpoint retained for a clear response to older clients. Circle
+// matching is automatic and can no longer be toggled off per request.
+export const updateCirclePreference = swapHandler(async (_req, _res) => {
+  requireRule(false, 'Circle matching is automatic and cannot be disabled.', 400,
+    'Keep an open whole-schedule request; it will be considered for a compatible circle.');
 });

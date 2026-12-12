@@ -96,7 +96,7 @@ async function loadMemberRecords(requests, term, session) {
 }
 
 function validateMember(request, term, records, circle = null) {
-    requireRule(request.status === 'Open' && request.circleOptIn && sameId(request.academicTerm, term._id),
+    requireRule(request.status === 'Open' && sameId(request.academicTerm, term._id),
       'A participant’s request is no longer open for swap circles.', 409);
     requireRule(circle ? sameId(request.reservedCircle, circle._id) : !request.reservedCircle,
       'A participant has joined another swap circle.', 409);
@@ -195,7 +195,7 @@ export async function findCircleForStudent(studentId, termId) {
     const term = await termById(termId, session);
     requireRule(swapDeadline(term) > Date.now(), 'The term swap deadline has passed.', 409, 'Choose a term whose swap deadline is still open.');
     const mine = await ScheduleSwapRequest.findOne({ requester: studentId, academicTerm: term._id, status: 'Open' }).session(session);
-    requireRule(mine?.circleOptIn, 'Enable swap circles on your open request first.', 409, 'Create a swap request or enable circles in My requests.');
+    requireRule(mine, 'Create a whole-schedule swap request first.', 409, 'Choose your desired destination groups to join circle matching.');
     if (mine.reservedCircle) {
       const existing = await ScheduleSwapCircle.findById(mine.reservedCircle).session(session);
       if (existing) {
@@ -206,7 +206,7 @@ export async function findCircleForStudent(studentId, termId) {
     // Clear expired/stale reservations before searching; each cleanup commits with this proposal.
     const pending = await ScheduleSwapCircle.find({ academicTerm: term._id, status: PENDING_CIRCLE }).session(session);
     for (const circle of pending) await refreshCircle(circle, session);
-    const candidates = await ScheduleSwapRequest.find({ academicTerm: term._id, status: 'Open', circleOptIn: true, reservedCircle: null })
+    const candidates = await ScheduleSwapRequest.find({ academicTerm: term._id, status: 'Open', reservedCircle: null })
       .sort({ createdAt: 1, _id: 1 }).session(session);
     const records = await loadMemberRecords(candidates, term, session);
     const usable = [];
@@ -232,7 +232,7 @@ export async function findCircleForStudent(studentId, termId) {
       }),
     }], { session });
     for (const member of members) {
-      const claimed = await ScheduleSwapRequest.updateOne({ _id: member.request._id, status: 'Open', circleOptIn: true, reservedCircle: null },
+      const claimed = await ScheduleSwapRequest.updateOne({ _id: member.request._id, status: 'Open', reservedCircle: null },
         { $set: { reservedCircle: circle._id }, $inc: { circleRevision: 1 } }, { session });
       requireRule(claimed.matchedCount === 1, 'A request changed while finding your circle.', 409, 'Refresh and find a circle again.');
     }
