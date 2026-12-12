@@ -63,7 +63,7 @@ function LoanActions({ loan, busy, onConfirm, onDeny }) {
 function LoansTable({ loans, busyId, onConfirm, onDeny, showReturned }) {
   return (
     <div className="student-table-wrap">
-      <table className="student-table" aria-label="Library loans">
+      <table className="student-table library-table admin-loans" aria-label="Library loans">
         <thead>
           <tr>
             <th scope="col">STUDENT</th>
@@ -476,7 +476,7 @@ export default function AdminLibrary() {
           {!booksLoading && !booksError && books.length === 0 && <div className="empty-state"><Library size={22} /><b>No books found</b></div>}
           {books.length > 0 && (
             <div className="student-table-wrap">
-              <table className="student-table" aria-label="Library catalogue">
+              <table className="student-table library-table admin-books" aria-label="Library catalogue">
                 <thead>
                   <tr>
                     <th scope="col">BOOK</th>

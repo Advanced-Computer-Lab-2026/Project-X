@@ -437,11 +437,11 @@ export default function StudentLibrary() {
 
           {books.length > 0 && (
             <div className="student-table-wrap">
-              <table className="student-table" aria-label="Library books">
+              <table className="student-table library-table catalogue" aria-label="Library books">
                 <thead>
                   <tr>
                     <th scope="col">BOOK</th>
-                    <th scope="col">AVAILABILITY</th>
+                    <th scope="col" style={{ textAlign: 'center' }}>AVAILABILITY</th>
                     <th scope="col" style={{ textAlign: 'center' }}>ACTIONS</th>
                   </tr>
                 </thead>
@@ -525,7 +525,7 @@ export default function StudentLibrary() {
 
           {loans.loans.length > 0 && (
             <div className="student-table-wrap">
-              <table className="student-table" aria-label={loanView === 'current' ? 'Books you are borrowing' : 'Books you returned'}>
+              <table className="student-table library-table my-books" aria-label={loanView === 'current' ? 'Books you are borrowing' : 'Books you returned'}>
                 <thead>
                   <tr>
                     <th scope="col">BOOK</th>

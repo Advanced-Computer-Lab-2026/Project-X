@@ -324,3 +324,69 @@
   color: var(--muted);
   cursor: default;
 }
+
+/* Tables: fixed column widths so nothing floats in empty space, content centred in each row */
+.library-page .student-table.library-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.library-page .student-table.library-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.library-page .student-table.library-table td {
+  padding: 14px 16px;
+  vertical-align: middle;
+}
+
+.library-page .library-table.catalogue th:nth-child(1) { width: 46%; }
+.library-page .library-table.catalogue th:nth-child(2) { width: 32%; }
+.library-page .library-table.catalogue th:nth-child(3) { width: 22%; }
+
+.library-page .library-table.my-books th:nth-child(1) { width: 38%; }
+.library-page .library-table.my-books th:nth-child(2) { width: 18%; }
+.library-page .library-table.my-books th:nth-child(3) { width: 18%; }
+.library-page .library-table.my-books th:nth-child(4) { width: 26%; }
+
+.library-page .library-table.admin-loans th:nth-child(1) { width: 26%; }
+.library-page .library-table.admin-loans th:nth-child(2) { width: 24%; }
+.library-page .library-table.admin-loans th:nth-child(3) { width: 14%; }
+.library-page .library-table.admin-loans th:nth-child(4) { width: 18%; }
+.library-page .library-table.admin-loans th:nth-child(5) { width: 18%; }
+
+.library-page .library-table.admin-books th:nth-child(1) { width: 46%; }
+.library-page .library-table.admin-books th:nth-child(2) { width: 22%; }
+.library-page .library-table.admin-books th:nth-child(3) { width: 14%; }
+.library-page .library-table.admin-books th:nth-child(4) { width: 18%; }
+
+.library-page .library-table .room-row-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.library-page .library-table .library-chips {
+  margin-top: 6px;
+}
+
+@media (max-width: 900px) {
+  .library-page .student-table.library-table {
+    min-width: 720px;
+  }
+}
+
+/* Availability column is centred, like Actions */
+.library-page .library-table.catalogue td:nth-child(2) {
+  text-align: center;
+}
+
+.library-page .library-table.catalogue .library-availability {
+  align-items: center;
+  text-align: center;
+}
+
+.library-page .library-table.catalogue .library-returns li {
+  text-align: center;
+}
