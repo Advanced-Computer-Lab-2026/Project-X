@@ -27,6 +27,7 @@ import {
   reportReturned,
 } from './api.js';
 import { addDaysKey, dayWord, dueDateFromToday, dueText, errorText, formatDate, formatDateTime, minutesLeft } from './libraryFormat.js';
+import TypeaheadFilter from './TypeaheadFilter.jsx';
 import '../scheduling/schedule.css';
 import '../rooms/roomFinder.css';
 import './library.css';
@@ -372,23 +373,25 @@ export default function StudentLibrary() {
               Search
               <div className="room-search-input">
                 <Search size={14} />
-                <input type="search" placeholder="Title, author or ISBN" aria-label="Search books" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+                <input type="search" placeholder="Title, author, field or course" aria-label="Search books" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
               </div>
             </label>
-            <label className="room-filter-field">
-              Field
-              <select value={field} onChange={(e) => { setField(e.target.value); setPage(1); }}>
-                <option value="">All fields</option>
-                {options.fields.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
-            </label>
-            <label className="room-filter-field">
-              Course
-              <select value={course} onChange={(e) => { setCourse(e.target.value); setPage(1); }}>
-                <option value="">All courses</option>
-                {options.courses.map((c) => <option key={c.code} value={c.code}>{c.code}{c.name ? ` · ${c.name}` : ''}</option>)}
-              </select>
-            </label>
+            <TypeaheadFilter
+              label="Field"
+              placeholder="Type or pick a field"
+              value={field}
+              options={options.fields.map((name) => ({ value: name, label: name }))}
+              onChange={(next) => { setField(next); setPage(1); }}
+              emptyText="No field matches"
+            />
+            <TypeaheadFilter
+              label="Course"
+              placeholder="Type a course code or name"
+              value={course}
+              options={options.courses.map((c) => ({ value: c.code, label: c.code, detail: c.name }))}
+              onChange={(next) => { setCourse(next); setPage(1); }}
+              emptyText="No course matches"
+            />
             <div className="library-filter-actions">
               <button
                 type="button"

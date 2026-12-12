@@ -247,3 +247,80 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Typeable filters (Field, Course) */
+.library-page .library-typeahead {
+  position: relative;
+}
+
+.library-page .library-typeahead .room-search-input input {
+  padding-right: 34px;
+}
+
+.library-page .library-typeahead-clear,
+.library-page .library-typeahead-chevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.library-page .library-typeahead-clear {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.library-page .library-typeahead-chevron {
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.library-page .library-typeahead-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 240px;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.library-page .library-typeahead-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.library-page .library-typeahead-list li span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.library-page .library-typeahead-list li.is-active {
+  background: color-mix(in srgb, var(--teal) 12%, var(--surface));
+}
+
+.library-page .library-typeahead-list li.is-selected b {
+  color: var(--teal);
+}
+
+.library-page .library-typeahead-list .library-typeahead-empty {
+  color: var(--muted);
+  cursor: default;
+}

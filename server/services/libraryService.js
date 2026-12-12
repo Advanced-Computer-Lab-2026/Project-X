@@ -568,8 +568,19 @@ export function createLibraryService(overrides = {}) {
       and.push({ courses: { $in: myCourses.length ? myCourses : ['__none__'] } });
     }
     if (trimmed) {
+      // The search box also finds a book by its field and by its course (code like "csen701" or course name).
       const rx = { $regex: escapeRegex(trimmed), $options: 'i' };
-      and.push({ $or: [{ title: rx }, { author: rx }, { isbn: rx }, { description: rx }] });
+      const spaced = trimmed.replace(/\s+/g, '').replace(/([A-Za-z])(\d)/g, '$1 $2');
+      const courseMatches = await deps.Course.find({
+        $or: [{ code: { $regex: escapeRegex(spaced), $options: 'i' } }, { name: rx }],
+      }).limit(50).lean();
+      const codes = courseMatches.map((match) => match.code);
+      and.push({
+        $or: [
+          { title: rx }, { author: rx }, { isbn: rx }, { description: rx }, { field: rx },
+          ...(codes.length ? [{ courses: { $in: codes } }] : []),
+        ],
+      });
     }
     if (and.length) filter.$and = and;
 

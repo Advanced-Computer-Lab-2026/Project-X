@@ -430,3 +430,21 @@ test('copies that are borrowed cannot be withdrawn, and nothing changes when the
   await h.service.adminUpdateBook({ bookId: book._id, input: { copies: 2 } });
   assert.equal(await h.Copy.countDocuments({ book: book._id, active: true }), 2, 'the free copy can be withdrawn');
 });
+
+test('the search box also finds books by field and by course code or course name', async () => {
+  const h = harness();
+  await h.Course.create({ code: 'CSEN 701', name: 'Embedded System Architecture' });
+  await h.Course.create({ code: 'CSEN 703', name: 'Analysis and Design of Algorithms' });
+  await h.book('Embedded C', { courses: ['CSEN 701'], field: 'Computer Engineering', author: 'Michael Barr' });
+  await h.book('Algorithms', { courses: ['CSEN 703'], field: 'Computer Science', author: 'Cormen' });
+  await h.book('Atomic Habits', { courses: [], field: 'General Reading', author: 'James Clear' });
+
+  const titles = async (q) => (await h.service.listBooks({ q, now: day(0) })).books.map((b) => b.title);
+  assert.deepEqual(await titles('csen701'), ['Embedded C'], 'course code typed without a space');
+  assert.deepEqual(await titles('CSEN 703'), ['Algorithms']);
+  assert.deepEqual(await titles('csen 70'), ['Algorithms', 'Embedded C'], 'part of a course code');
+  assert.deepEqual(await titles('embedded system'), ['Embedded C'], 'course name');
+  assert.deepEqual(await titles('general'), ['Atomic Habits'], 'field');
+  assert.deepEqual(await titles('engineering'), ['Embedded C'], 'field');
+  assert.deepEqual(await titles('zzz nothing'), []);
+});
