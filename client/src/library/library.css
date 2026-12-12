@@ -1,0 +1,425 @@
+/* Library pages. They reuse the Empty Room Finder look (roomFinder.css) and add only what the library needs. */
+.library-page .room-filters-bar.library-filters {
+  grid-template-columns: minmax(200px, 1.6fr) minmax(150px, 1fr) minmax(180px, 1.2fr) auto;
+}
+
+.library-page .library-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.library-page .subtle-button.library-toggle.is-on,
+.library-page .library-subtabs .subtle-button.is-on {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 10%, var(--surface));
+}
+
+.library-page .library-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-page .library-title {
+  display: block;
+  font-size: 14px;
+}
+
+.library-page .library-author {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.library-page .library-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.library-page .library-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.library-page .library-chip.course {
+  border-color: color-mix(in srgb, var(--teal) 30%, var(--line));
+  color: var(--teal);
+}
+
+.library-page .library-availability {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.library-page .library-returns {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.library-page .library-returns li.is-overdue {
+  color: var(--red);
+}
+
+.library-page .library-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.library-page .library-note.library-offer {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.room-finder-page .room-badge.library-borrowed {
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+  color: var(--red);
+  border: 1px solid color-mix(in srgb, var(--red) 28%, var(--line));
+}
+
+.room-finder-page .room-badge.library-waiting {
+  background: color-mix(in srgb, var(--gold) 15%, var(--surface));
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line));
+}
+
+.library-page .library-waiting-block {
+  padding: 16px 18px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.library-page .library-waiting-block h4 {
+  margin: 0 0 10px;
+}
+
+.library-page .library-waiting-block ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.library-page .library-waiting-block li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.library-modal .library-dialog-sub {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Administrator page */
+.library-page .library-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-page .library-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.library-page .library-stat.is-on {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 10%, var(--surface));
+  color: var(--teal);
+}
+
+.library-page .library-stat b {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, var(--surface));
+  text-align: center;
+  font-size: 12px;
+}
+
+.library-page .library-stat.alert b {
+  background: color-mix(in srgb, var(--red) 14%, var(--surface));
+  color: var(--red);
+}
+
+.library-page .library-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-page .library-search-row .room-filter-field {
+  flex: 1 1 260px;
+}
+
+.library-page .library-student-card {
+  display: grid;
+  gap: 2px;
+  margin: 16px 18px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--teal) 35%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal) 8%, var(--surface));
+}
+
+.library-page .library-student-card small {
+  color: var(--muted);
+}
+
+.library-page .library-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.library-page .library-form-grid .wide,
+.library-modal .library-form-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.library-modal .library-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.library-modal .room-modal-field textarea,
+.library-modal .room-modal-field input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+@media (max-width: 900px) {
+  .library-page .room-filters-bar.library-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .library-page .room-filters-bar.library-filters,
+  .library-modal .library-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Typeable filters (Field, Course) */
+.library-page .library-typeahead {
+  position: relative;
+}
+
+.library-page .library-typeahead .room-search-input input {
+  padding-right: 34px;
+}
+
+.library-page .library-typeahead-clear,
+.library-page .library-typeahead-chevron {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.library-page .library-typeahead-clear {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.library-page .library-typeahead-chevron {
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.library-page .library-typeahead-list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 240px;
+  max-height: 260px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+.library-page .library-typeahead-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.library-page .library-typeahead-list li span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.library-page .library-typeahead-list li.is-active {
+  background: color-mix(in srgb, var(--teal) 12%, var(--surface));
+}
+
+.library-page .library-typeahead-list li.is-selected b {
+  color: var(--teal);
+}
+
+.library-page .library-typeahead-list .library-typeahead-empty {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Tables: fixed column widths so nothing floats in empty space, content centred in each row */
+.library-page .student-table.library-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.library-page .student-table.library-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.library-page .student-table.library-table td {
+  padding: 14px 16px;
+  vertical-align: middle;
+}
+
+.library-page .library-table.catalogue th:nth-child(1) { width: 46%; }
+.library-page .library-table.catalogue th:nth-child(2) { width: 32%; }
+.library-page .library-table.catalogue th:nth-child(3) { width: 22%; }
+
+.library-page .library-table.my-books th:nth-child(1) { width: 38%; }
+.library-page .library-table.my-books th:nth-child(2) { width: 18%; }
+.library-page .library-table.my-books th:nth-child(3) { width: 18%; }
+.library-page .library-table.my-books th:nth-child(4) { width: 26%; }
+
+.library-page .library-table.admin-loans th:nth-child(1) { width: 26%; }
+.library-page .library-table.admin-loans th:nth-child(2) { width: 24%; }
+.library-page .library-table.admin-loans th:nth-child(3) { width: 14%; }
+.library-page .library-table.admin-loans th:nth-child(4) { width: 18%; }
+.library-page .library-table.admin-loans th:nth-child(5) { width: 18%; }
+
+.library-page .library-table.admin-books th:nth-child(1) { width: 46%; }
+.library-page .library-table.admin-books th:nth-child(2) { width: 22%; }
+.library-page .library-table.admin-books th:nth-child(3) { width: 14%; }
+.library-page .library-table.admin-books th:nth-child(4) { width: 18%; }
+
+.library-page .library-table .room-row-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.library-page .library-table .library-chips {
+  margin-top: 6px;
+}
+
+@media (max-width: 900px) {
+  .library-page .student-table.library-table {
+    min-width: 720px;
+  }
+}
+
+/* Availability column is centred, like Actions */
+.library-page .library-table.catalogue td:nth-child(2) {
+  text-align: center;
+}
+
+.library-page .library-table.catalogue .library-availability {
+  align-items: center;
+  text-align: center;
+}
+
+.library-page .library-table.catalogue .library-returns li {
+  text-align: center;
+}
+
+/* Circulation dialog: pick copies */
+.library-modal .library-copy-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.library-modal .library-copy-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.library-modal .library-copy-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.library-modal .library-copy-list span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.library-modal .library-copy-list span.is-out {
+  color: var(--ink);
+  font-weight: 600;
+}

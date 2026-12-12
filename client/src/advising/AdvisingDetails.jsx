@@ -1,3 +1,4 @@
+import { GpaConverterButton } from '../gpa/GpaConverter.jsx';
 import FilterToolbar from '../components/FilterToolbar.jsx';
 import DataTable from '../components/ui/DataTable.jsx';
 import React, { useEffect, useRef, useState } from 'react';
@@ -294,7 +295,7 @@ function Overview({ student, termId }) {
             <div><small>MAJOR</small><b>{student.major}</b></div>
             <div><small>CURRENT SEMESTER</small><b>{student.semester}</b></div>
             <div><small>ACADEMIC STANDING</small><b>{student.standing}</b></div>
-            <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
+            <div><small>GPA</small><div className="gpa-inline-value"><b>{student.gpa?.toFixed(2) ?? '—'}</b><GpaConverterButton gpa={student.gpa} studentName={student.fullName}/></div></div>
           </div>
 
           <div className="drawer-section-title spaced">Advising <span>02</span></div>
@@ -344,7 +345,7 @@ function AcademicHistory({ student }) {
           <div className="detail-grid">
             <div><small>ASSIGNED ADVISOR</small><b>{student.advisor ? student.advisor.fullName : 'Unassigned'}</b></div>
             <div><small>MAJOR</small><b>{student.major}</b></div>
-            <div><small>GPA</small><b>{student.gpa?.toFixed(2) ?? '—'}</b></div>
+            <div><small>GPA</small><div className="gpa-inline-value"><b>{student.gpa?.toFixed(2) ?? '—'}</b><GpaConverterButton gpa={student.gpa} studentName={student.fullName}/></div></div>
             <div><small>COMPLETED HOURS</small><b>{student.completedHours ?? '—'}</b></div>
             <div><small>CURRENT SEMESTER</small><b>{student.semester}</b></div>
           </div>

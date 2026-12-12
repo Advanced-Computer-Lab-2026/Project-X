@@ -10,6 +10,7 @@ import CourseOffering from '../models/CourseOffering.js';
 import { hashPassword } from '../utils/password.js';
 import { buildRecoveryAnalysis } from '../services/academicRecoveryPlanner.js';
 import { normalizeCode } from '../services/advisingAllowance.js';
+import { assertConnectedRecoveryPlannerDatabase, validateRecoveryPlannerSeedTarget } from './recoveryPlannerSeedTarget.js';
 
 const DEMO = Object.freeze({
   studentId: '99-77881',
@@ -132,10 +133,10 @@ function checkDemoAnalysis(analysis) {
 }
 
 async function run() {
-  if (!process.env.MONGO_URI) throw new Error('MONGO_URI_REQUIRED');
-  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000, socketTimeoutMS: 20000 });
+  const target = validateRecoveryPlannerSeedTarget(process.env, { apply: process.argv.includes('--apply') });
+  await mongoose.connect(target.uri, { serverSelectionTimeoutMS: 10000, socketTimeoutMS: 20000 });
   try {
-    if (!/m2test/i.test(mongoose.connection.name)) throw new Error('REFUSING_NON_TEST_DATABASE');
+    assertConnectedRecoveryPlannerDatabase(mongoose.connection.name, target);
     const [identityConflict, advisor, catalogue, terms] = await Promise.all([
       Student.findOne({ $or: [{ studentId: DEMO.studentId }, { email: DEMO.email }] }).lean(),
       User.findOne({ email: DEMO.advisorEmail, role: 'ADVISOR', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' })
@@ -212,7 +213,7 @@ async function run() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   run().catch((error) => {
-    const known = /^(?:REFUSING_NON_TEST_DATABASE|DEMO_[A-Z0-9_:, -]+|COURSE_HOURS_MISSING:[A-Z0-9 ]+|MONGO_URI_REQUIRED|SEED_INITIAL_PASSWORD_REQUIRED)$/;
+    const known = /^(?:RECOVERY_SEED_[A-Z_]+|DEMO_[A-Z0-9_:, -]+|COURSE_HOURS_MISSING:[A-Z0-9 ]+|SEED_INITIAL_PASSWORD_REQUIRED)$/;
     console.error(JSON.stringify({ error: known.test(error.message) ? error.message : error.name }));
     process.exitCode = 1;
   });

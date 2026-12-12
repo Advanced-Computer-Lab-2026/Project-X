@@ -48,6 +48,7 @@ import {
 } from '../controllers/advisingScheduleSlotController.js';
 import {
     addRecoveryPlanFeedback,
+    deletePrivateRecoveryPlan,
     getMyRecoveryAnalysis,
     getMyRecoveryPlan,
     getSharedRecoveryPlan,
@@ -75,6 +76,7 @@ router.get('/me/recovery-plans', advisingStudentOnly, ownRecord(listMyRecoveryPl
 router.post('/me/recovery-plans', advisingStudentOnly, ownRecord(saveRecoveryPlan));
 router.get('/me/recovery-plans/:planId', advisingStudentOnly, ownRecord(getMyRecoveryPlan));
 router.post('/me/recovery-plans/:planId/share', advisingStudentOnly, ownRecord(shareRecoveryPlan));
+router.delete('/me/recovery-plans/:planId', advisingStudentOnly, ownRecord(deletePrivateRecoveryPlan));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
 router.get('/me/wallet', selfOnly, getMyWallet);
 router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));

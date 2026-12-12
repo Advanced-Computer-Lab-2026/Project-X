@@ -11,6 +11,7 @@ import { hashPassword } from '../utils/password.js';
 import { buildRecoveryAnalysis } from '../services/academicRecoveryPlanner.js';
 import { normalizeCode } from '../services/advisingAllowance.js';
 import { findDuplicationConflicts, findSlotsWithoutInstructor } from '../services/offeringDuplication.js';
+import { assertConnectedRecoveryPlannerDatabase, validateRecoveryPlannerSeedTarget } from './recoveryPlannerSeedTarget.js';
 
 const ADVISOR_EMAIL = 'noura.hassan@guc.edu.eg';
 const DEMO_OPEN_WINTER_2027_CODES = [
@@ -163,10 +164,10 @@ function verifyAnalysis(demo, analysis) {
 }
 
 async function run() {
-  if (!process.env.MONGO_URI) throw new Error('MONGO_URI_REQUIRED');
-  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000, socketTimeoutMS: 20000 });
+  const target = validateRecoveryPlannerSeedTarget(process.env, { apply: process.argv.includes('--apply') });
+  await mongoose.connect(target.uri, { serverSelectionTimeoutMS: 10000, socketTimeoutMS: 20000 });
   try {
-    if (!/m2test/i.test(mongoose.connection.name)) throw new Error('REFUSING_NON_TEST_DATABASE');
+    assertConnectedRecoveryPlannerDatabase(mongoose.connection.name, target);
     const [advisor, catalogue, terms] = await Promise.all([
       User.findOne({ email: ADVISOR_EMAIL, role: 'ADVISOR', accountStatus: 'ACTIVE', advisingStatus: 'ACTIVE' })
         .select('_id fullName email').lean(),
@@ -265,7 +266,7 @@ async function run() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   run().catch((error) => {
-    const safeMessage = /^(?:REFUSING_NON_TEST_DATABASE|DEMO_[A-Z0-9_:, -]+|COURSE_HOURS_MISSING:[A-Z0-9 ]+|MONGO_URI_REQUIRED|SEED_INITIAL_PASSWORD_REQUIRED)$/;
+    const safeMessage = /^(?:RECOVERY_SEED_[A-Z_]+|DEMO_[A-Z0-9_:, -]+|COURSE_HOURS_MISSING:[A-Z0-9 ]+|SEED_INITIAL_PASSWORD_REQUIRED)$/;
     console.error(JSON.stringify({ error: safeMessage.test(error.message) ? error.message : error.name }));
     process.exitCode = 1;
   });

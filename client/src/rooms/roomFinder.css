@@ -1,0 +1,506 @@
+/* Empty Room Finder — scoped to .room-finder-page to preserve shared Project-X styles. */
+.room-finder-page {
+  width: min(1240px, calc(100% - 36px));
+  margin: 0 auto;
+  padding: 20px 0 40px;
+}
+
+.room-finder-page .room-finder-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.room-finder-page .room-finder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.room-finder-page .room-finder-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+
+.room-finder-page .room-finder-tab.active {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 10%, var(--surface));
+  color: var(--teal);
+}
+
+.room-finder-page .room-finder-tab .tab-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--surface));
+  font: 600 10px 'DM Mono', monospace;
+}
+
+.room-finder-page .room-filters-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.3fr) repeat(5, minmax(120px, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.room-finder-page .room-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.room-finder-page .room-filter-field input,
+.room-finder-page .room-filter-field select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.room-finder-page .room-search-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.room-finder-page .room-search-input svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.room-finder-page .room-search-input input {
+  padding-left: 32px;
+}
+
+.room-finder-page .room-info-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.room-finder-page .room-info-strip strong {
+  color: var(--ink);
+}
+
+.room-finder-page .room-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.room-finder-page .room-badge.free {
+  background: color-mix(in srgb, var(--teal) 12%, var(--surface));
+  color: var(--teal);
+  border: 1px solid color-mix(in srgb, var(--teal) 28%, var(--line));
+}
+
+.room-finder-page .room-badge.study {
+  background: color-mix(in srgb, var(--gold) 15%, var(--surface));
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line));
+}
+
+.room-finder-page .room-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.room-finder-page .room-badge.meeting {
+  background: color-mix(in srgb, var(--red) 11%, var(--surface));
+  color: var(--red);
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--line));
+}
+
+.room-finder-page .room-row-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+}
+
+.room-finder-page .room-row-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Only reservation buttons show pointer cursor; table rows stay default */
+.room-finder-page .student-table tbody tr,
+.room-finder-page .student-table tbody tr:hover {
+  cursor: default;
+}
+
+.room-finder-page .room-row-actions .subtle-button,
+.room-finder-page .room-row-actions .danger-button {
+  cursor: default;
+}
+
+.room-finder-page .room-reserve-btn:not(:disabled),
+.room-finder-page .reserve-slot-btn:not(:disabled) {
+  cursor: pointer;
+}
+
+.room-finder-page .room-schedule-note {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--red);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--red));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.room-finder-page .room-schedule-note strong {
+  color: var(--ink);
+}
+
+/* Weekly room timetable — mirrors WeeklyCalendar.jsx */
+.room-finder-page .schedule-legend .legend-study::before {
+  background: var(--gold);
+}
+
+.room-finder-page .schedule-legend .legend-meeting::before {
+  background: var(--red);
+}
+
+.room-finder-page .schedule-slot.slot-study {
+  border-left-color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 9%, var(--paper));
+}
+
+.room-finder-page .schedule-slot.slot-meeting {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--paper));
+}
+
+.room-finder-page .student-table.schedule-timetable td {
+  height: 68px;
+  vertical-align: middle;
+}
+
+.room-finder-page .room-cell-off {
+  text-align: center;
+  opacity: 0.45;
+}
+
+.room-finder-page .room-cell-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+}
+
+.room-finder-page .room-cell-clash {
+  display: inline-block;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.room-finder-page .reserve-slot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.room-finder-page .reserve-slot-btn:hover:not(:disabled),
+.room-finder-page .reserve-slot-btn:focus-visible {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #fff;
+}
+
+.room-finder-page .reserve-slot-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Reservation modal */
+.room-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(10, 20, 18, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.room-modal {
+  position: relative;
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  border: 1px solid color-mix(in srgb, var(--teal) 24%, var(--line));
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.28);
+}
+
+.room-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 22px;
+  border-bottom: 3px solid var(--gold);
+  background: linear-gradient(115deg, #153f39, #23695c);
+  color: #fffdf8;
+}
+
+.room-modal-head .eyebrow {
+  color: #f0d391;
+}
+
+.room-modal-head h3 {
+  margin: 4px 0 0;
+  font-size: 20px;
+  color: #fffdf8;
+}
+
+.room-modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fffdf8;
+  cursor: pointer;
+}
+
+.room-modal-body {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+}
+
+.room-modal-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+}
+
+.room-modal-summary small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.room-modal-summary strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.room-radio-group {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.room-radio-group legend {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.room-radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.room-radio-card.selected {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 7%, var(--surface));
+}
+
+.room-radio-card.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.room-radio-card input[type="radio"] {
+  margin-top: 3px;
+  accent-color: var(--teal);
+}
+
+.room-radio-card b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.room-radio-card span {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.room-modal-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.room-modal-field select {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.room-proof-upload {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px dashed color-mix(in srgb, var(--teal) 45%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--teal) 3%, var(--surface));
+}
+
+.room-proof-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.room-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.room-success-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 15px;
+  margin-bottom: 16px;
+  border: 1px solid color-mix(in srgb, #1b7f4b 45%, var(--line));
+  border-left: 4px solid #1b7f4b;
+  border-radius: 7px;
+  background: color-mix(in srgb, #1b7f4b 10%, var(--surface));
+  color: #166534;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.app.dark .room-success-banner {
+  color: #86efac;
+}
+
+@media (max-width: 960px) {
+  .room-finder-page .room-filters-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .room-finder-page .room-filters-bar,
+  .room-modal-summary {
+    grid-template-columns: 1fr;
+  }
+}

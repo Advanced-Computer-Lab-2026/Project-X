@@ -24,6 +24,10 @@ import courseRoutes from './routes/courseRoutes.js';
 import calendarRoutes from './routes/calendarRoutes.js';
 import graduationPlanRoutes from './routes/graduationPlanRoutes.js';
 import exitExamRoutes from './routes/exitExamRoutes.js';
+import gpaConverterRoutes from './routes/gpaConverterRoutes.js';
+import roomReservationRoutes from './routes/roomReservationRoutes.js';
+import libraryRoutes from './routes/libraryRoutes.js';
+import { startLibraryScheduler } from './services/libraryScheduler.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -34,6 +38,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:5175')
   .filter(Boolean);
 
 app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use('/api/room-reservations', express.json({ limit: '4mb' }), roomReservationRoutes);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -63,6 +68,8 @@ app.use('/api/courses', courseRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/graduation-plans', graduationPlanRoutes);
 app.use('/api/exit-exams', exitExamRoutes);
+app.use('/api/gpa-converter', gpaConverterRoutes);
+app.use('/api/library', libraryRoutes);
 app.use(errorHandler);
 app.use((_req, res) => res.status(404).json({
   success: false,
@@ -81,6 +88,7 @@ async function startServer() {
   await new Promise((resolve, reject) => {
     const server = app.listen(port, () => {
       console.log('API listening on http://localhost:' + port);
+      startLibraryScheduler();
       resolve();
     });
     server.once('error', reject);
