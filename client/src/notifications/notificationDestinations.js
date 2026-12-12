@@ -5,6 +5,11 @@ const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 export function notificationDestination(item, role) {
   const id = isId(item?.relatedEntityId) ? item.relatedEntityId : null;
   const type = item?.type;
+  if (typeof type === 'string' && type.startsWith('LIBRARY_')) {
+    if (role === 'NORMAL_STUDENT' || role === 'ADVISING_STUDENT') return { section: 'library' };
+    if (role === 'ADMINISTRATOR') return { section: 'Library' };
+    return null;
+  }
   if (role === 'NORMAL_STUDENT') {
     if (['SWAP_CIRCLE_PROPOSED', 'SWAP_CIRCLE_COMPLETED', 'SWAP_CIRCLE_CLOSED'].includes(type))
       return { section: 'Scheduling', view: 'circles', recordId: id };
@@ -49,6 +54,7 @@ export function notificationActionLabel(item, role) {
   const destination = notificationDestination(item, role);
   if (!destination) return null;
   if (destination.view === 'circles') return 'View swap circle';
+  if (typeof item?.type === 'string' && item.type.startsWith('LIBRARY_')) return 'View library';
   if (item?.type === 'COURSE_OFFERING_REQUEST') return 'Create this course offering';
   if (['WHOLE_SCHEDULE_SWAP_OPENED', 'WHOLE_SCHEDULE_SWAP_COMPLETED'].includes(item?.type)) return 'View swap requests';
   if (['ADVISOR_STUDENT_ASSIGNED', 'ADVISING_SLOT_CHANGE_SUBMITTED', 'ADVISING_SLOT_CHANGE_WITHDRAWN'].includes(item?.type) && destination.studentId) return 'View student';

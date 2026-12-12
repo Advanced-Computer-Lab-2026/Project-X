@@ -21,6 +21,16 @@ export const getAdvisingStudent = (id, signal, termId) => request(`/${encodeURIC
 export const getTranscript = (id, signal) => request(`/${encodeURIComponent(id)}/transcript`, { signal });
 export const getMandatoryCandidates = (id, signal) => request(`/${encodeURIComponent(id)}/mandatory-candidates`, { signal });
 export const getMyWallet = (signal) => request('/me/wallet', { signal });
+// Deterministic recovery analysis and private plans belong only to the signed-in Advising Student.
+export const getMyRecoveryAnalysis = (signal) => request('/me/recovery-planner', { signal });
+export const getMyRecoveryPlans = (signal) => request('/me/recovery-plans', { signal });
+export const saveMyRecoveryPlan = (strategy) => request('/me/recovery-plans', { method: 'POST', body: { strategy } });
+export const getMyRecoveryPlan = (planId, signal) => request(`/me/recovery-plans/${encodeURIComponent(planId)}`, { signal });
+export const shareMyRecoveryPlan = (planId) => request(`/me/recovery-plans/${encodeURIComponent(planId)}/share`, { method: 'POST', body: {} });
+export const deleteMyRecoveryPlan = (planId) => request(`/me/recovery-plans/${encodeURIComponent(planId)}`, { method: 'DELETE' });
+export const getSharedRecoveryPlans = (signal) => request('/recovery-plans', { signal });
+export const getSharedRecoveryPlan = (planId, signal) => request(`/recovery-plans/${encodeURIComponent(planId)}`, { signal });
+export const addSharedRecoveryPlanFeedback = (planId, note, idempotencyKey) => request(`/recovery-plans/${encodeURIComponent(planId)}/feedback`, { method: 'POST', body: { note, idempotencyKey } });
 // FR40-42: advising students may request or withdraw changes to assigned slots before processing.
 export const getMySlotChangeRequests = (termId, signal) => request('/me/slot-change-requests', { params: { termId }, signal });
 export const createMySlotChangeRequest = (requestData) => request('/me/slot-change-requests', { method: 'POST', body: requestData });

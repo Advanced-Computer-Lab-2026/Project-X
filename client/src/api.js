@@ -1,4 +1,7 @@
-const API_BASE = (import.meta.env?.VITE_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
+const defaultApiHost = typeof window !== 'undefined' && window.location.hostname
+  ? window.location.hostname
+  : 'localhost';
+const API_BASE = (import.meta.env?.VITE_API_URL || `http://${defaultApiHost}:4000/api`).replace(/\/$/, '');
 const sessionInvalidListeners = new Set();
 export function onSessionInvalid(listener) {
   sessionInvalidListeners.add(listener);
