@@ -3,7 +3,7 @@ import StaffDashboard from './components/StaffDashboard.jsx';
 import FilterToolbar from './components/FilterToolbar.jsx';
 import CampusBanner from './components/CampusBanner.jsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, DoorOpen, FileText, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Pin, PinOff, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
+import { Activity, ArrowDownUp, ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, DoorOpen, FileText, Library as LibraryIcon, GraduationCap, History, LayoutGrid, Mail, Menu, Moon, MoreHorizontal, Pin, PinOff, Plus, Search, ShieldCheck, SlidersHorizontal, Sun, UserRound, Users, X } from 'lucide-react';
 import { getAcademicTerms, request } from './api.js';
 import BrandMark from './components/BrandMark.jsx';
 import WorkspacePage from './components/ui/WorkspacePage.jsx';
@@ -32,6 +32,8 @@ import { ExtraHoursPaymentReturn, hasSettlementReturn } from './advising/ExtraHo
 import SemesterStandingHistory from './advising/SemesterStandingHistory.jsx';
 import ExtraHoursFinancialHistory from './advising/ExtraHoursFinancialHistory.jsx';
 import EmptyRoomFinder from './rooms/EmptyRoomFinder.jsx';
+import StudentLibrary from './library/StudentLibrary.jsx';
+import AdminLibrary from './library/AdminLibrary.jsx';
 
 const initials = (name = '') => name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?';
 const dateLabel = (value) => value ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(new Date(value)) : '—';
@@ -291,13 +293,14 @@ function RegistryApp({ user }) {
           </div>}
         </div>}
         {user.role === 'ADMINISTRATOR' && <button className={section === 'Offerings' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Offerings'); setSelected(null); setNavOpen(false); }}><BookOpen size={17}/><span>Offerings</span></button>}
+        {user.role === 'ADMINISTRATOR' && <button className={section === 'Library' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Library'); setSelected(null); setNavOpen(false); }}><LibraryIcon size={17}/><span>Library</span></button>}
         {user.role === 'COORDINATOR' && <button className={section === 'Advisors' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Advisors'); setSelected(null); setNavOpen(false); }}><UserRound size={17}/><span>Advisors</span></button>}
         {user.role === 'ADVISING_STUDENT' && <button className={section === 'My advisor' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('My advisor'); setNavOpen(false); }}><UserRound size={17}/><span>My advisor</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Staff' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Staff'); setNavOpen(false); }}><Users size={17}/><span>Staff</span></button>}
         {['COORDINATOR', 'ADMINISTRATOR', 'ADVISOR'].includes(user.role) && <button className={section === 'Scheduling' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Scheduling'); setNavOpen(false); }}><BookOpen size={17}/><span>Scheduling</span></button>}
         {isDirectoryRole(user.role) && <button className={section === 'Schedule history' ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection('Schedule history'); setSelected(null); setNavOpen(false); }}><History size={17}/><span>Schedule history</span></button>}
         {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && <>
-          {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ['rooms','Empty room finder', DoorOpen], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : [])].map(([id, label, Icon]) =>
+          {[['Overview','Dashboard', LayoutGrid], ['history','Academic history', History], ['transcript','Transcript', FileText], ['Scheduling','My schedule', CalendarDays], ['rooms','Empty room finder', DoorOpen], ['library','Library', LibraryIcon], ...(user.role === 'ADVISING_STUDENT' ? [['preferences','Scheduling preferences', SlidersHorizontal], ['my-exit-exams','Exit-exam requests', ClipboardCheck]] : [])].map(([id, label, Icon]) =>
             <button key={id} className={section === id ? 'side-nav-item current' : 'side-nav-item'} onClick={() => { setSection(id); setNavOpen(false); }}><Icon size={17}/><span>{label}</span></button>)}
         </>}
       </nav>
@@ -308,7 +311,7 @@ function RegistryApp({ user }) {
 
     {section !== 'Overview' && !selected && <nav className={`workspace-breadcrumb${['Staff', 'Scheduling', 'Academic', 'Advisors'].includes(section) ? ' staff-directory-navigation' : ''}`} aria-label="Page navigation">
       <button className="back-button subtle-button dashboard-back-button" type="button" onClick={() => { setSection('Overview'); setRecordStudentId(null); window.scrollTo(0, 0); }}><ArrowLeft size={17}/>Back to dashboard</button>
-      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings', 'Students', 'wallet'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule', rooms:'Empty room finder'})[section] || section}</span>}
+      {!['Staff', 'Scheduling', 'Academic', 'Advisors', 'Offerings', 'Students', 'wallet'].includes(section) && <span aria-current="page">{({history:'Academic history', transcript:'Transcript', preferences:'Scheduling preferences', 'my-exit-exams':'Exit-exam requests', wallet:'Wallet', Scheduling:'My schedule', rooms:'Empty room finder', library:'Library'})[section] || section}</span>}
     </nav>}
     {(isDirectoryRole(user.role) || user.role === 'ADVISOR') && <main id="home" className={section === 'Overview' ? 'staff-dashboard-page' : section === 'Staff' ? 'staff-directory-page' : section === 'Academic' ? 'academic-configuration-page' : section === 'Offerings' ? 'offerings-page' : undefined}>{['Overview','Students'].includes(section) && <CampusBanner section={section}>
       {section === 'Students' ? <><span><Users size={14}/>{total} students in view</span><span className="meta-divider"/><span><Activity size={14}/>{openWorkflows} advising workflows active</span></> : <span><ShieldCheck size={14}/>{roleLabel(user.role)} workspace</span>}
@@ -349,7 +352,7 @@ function RegistryApp({ user }) {
           <div className="table-footer"><span>Showing {students.length} of {total} records from MongoDB</span><div className="pagination"><button aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}><ChevronLeft size={15}/></button><span>{page} <i>/</i> {totalPages}</span><button aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)}><ChevronRight size={15}/></button></div></div>
          <p className="status-disclaimer"><ShieldCheck size={14}/> Student records load from MongoDB immediately. Select a target academic term only when you need term-specific schedule assignment status.</p></>
          </section>)}
-      {section === 'Staff' && isDirectoryRole(user.role) && (user.role === 'ADMINISTRATOR' ? <StaffDirectory setToast={setToast}/> : <StaffList/>)}{section === 'Scheduling' && <ProcessedSchedule/>}
+      {section === 'Staff' && isDirectoryRole(user.role) && (user.role === 'ADMINISTRATOR' ? <StaffDirectory setToast={setToast}/> : <StaffList/>)}{section === 'Scheduling' && <ProcessedSchedule/>}{section === 'Library' && user.role === 'ADMINISTRATOR' && <AdminLibrary />}
       {section === 'Offerings' && user.role === 'ADMINISTRATOR' && <section className="directory-section"><CourseOfferings setToast={setToast} offeringRequest={offeringRequestContext} onOfferingRequestHandled={() => setOfferingRequestContext(null)}/></section>}{section === 'Advisors' && <section className="directory-section advisor-directory" aria-labelledby="advisor-title"><div className="section-heading"><div><h2 id="advisor-title">Advisor directory<span className="title-period">.</span></h2><p>Manage advising membership and review assignments.</p></div><div className="heading-actions"><button className="btn-primary" onClick={openAddAdvisor}><Plus size={16}/>Add advisor</button><button className="subtle-button advisor-remove-button" onClick={() => openRemoveAdvisor()}><X size={15}/>Remove advisor</button></div></div>
         <div className="advisor-panel"><div className="advisor-panel-head"><div><h3>Advising system members</h3><p>Removing a member requires their GUC email and retains previous student activity.</p></div><span className="member-count">{advisors.length} ACTIVE ADVISORS</span></div>{advisorLoading ? <div className="empty-state">Loading advisors…</div> : <div className="advisor-list">{advisors.map((advisor) => <article className="advisor-row" key={advisor.id}><div className="advisor-identity"><span className="advisor-avatar">{initials(advisor.fullName)}</span><span><b>{advisor.fullName}</b><small>{advisor.email}</small></span></div><div className="advisor-assigned"><span className="assigned-number">{advisor.assignedStudents.toString().padStart(2, '0')}</span><span>ASSIGNED<br/>STUDENTS</span></div><button className="remove-button advisor-remove-button" onClick={() => openRemoveAdvisor(advisor.email)}><X size={14}/>Remove</button></article>)}</div>}</div>
         <p className="status-disclaimer"><Mail size={14}/> Email delivery requires SMTP settings in the local server environment; the API reports whether each notice was sent.</p></section>}
@@ -361,6 +364,7 @@ function RegistryApp({ user }) {
     {user.role === 'ADVISING_STUDENT' && section === 'My advisor' && <main className="portal-content self-service"><section className="directory-section"><h2>Your assigned advisor<span className="title-period">.</span></h2><p>This information is private to your signed-in account.</p><div className="advisor-self-card">{myAdvisor ? <><span className="advisor-avatar">{initials(myAdvisor.fullName)}</span><div><b>{myAdvisor.fullName}</b><a href={`mailto:${myAdvisor.email}`}>{myAdvisor.email}</a></div></> : <p>No advisor is currently assigned. Contact the Coordinator if this is incorrect.</p>}</div></section></main>}
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'Scheduling' && <ProcessedSchedule key={`${user.id}:${notificationTarget?.view || ''}:${notificationTarget?.recordId || ''}`} initialView={notificationTarget?.view} initialTermId={notificationTarget?.academicTermId} initialRecordId={notificationTarget?.recordId}/>}
     {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'rooms' && <EmptyRoomFinder />}
+    {['NORMAL_STUDENT', 'ADVISING_STUDENT'].includes(user.role) && section === 'library' && <StudentLibrary />}
     {!isDirectoryRole(user.role) && !['ADVISING_STUDENT', 'ADVISOR', 'NORMAL_STUDENT'].includes(user.role) && <main className="portal-content self-service"><section className="directory-section"><div className="eyebrow">{roleLabel(user.role).toUpperCase()}</div><h2>This workspace is for student and advisor administration.</h2><p>Sign in with a Coordinator or Administrator account to open the directory.</p></section></main>}
 
 
