@@ -183,7 +183,12 @@
 .advising-student-schedule > .section-heading { align-items:center;margin:0 0 18px; }
 .advising-student-schedule > .section-heading h2 { margin:0;font-size:30px; }
 .advising-student-schedule > .section-heading > div { display:flex;align-items:center;gap:18px; }
-.advising-student-schedule .advising-schedule-refresh { min-height:38px; }
+.scheduling-workspace .schedule-refresh-icon { width:40px;height:40px;min-height:40px;margin-left:8px;border:1px solid color-mix(in srgb,var(--teal) 25%,var(--line));background:var(--surface);color:var(--teal);box-shadow:0 5px 14px rgba(18,68,57,.08);transition:transform .22s ease,border-color .22s ease,background .22s ease,box-shadow .22s ease; }
+.scheduling-workspace .schedule-refresh-icon:hover:not(:disabled) { transform:translateY(-2px);border-color:var(--gold);background:color-mix(in srgb,var(--gold) 8%,var(--surface));box-shadow:0 8px 18px rgba(18,68,57,.14); }
+.scheduling-workspace .schedule-refresh-icon svg { transition:transform .35s ease; }
+.scheduling-workspace .schedule-refresh-icon:hover:not(:disabled) svg { transform:rotate(45deg); }
+.scheduling-workspace .schedule-refresh-icon svg.is-refreshing { animation:schedule-refresh-spin .8s linear infinite; }
+.advising-student-schedule .advising-schedule-refresh { min-height:40px; }
 .advising-student-schedule > .subtle-button { display:flex;margin:0 0 10px auto; }
 .advising-student-schedule > .schedule-page { display:grid;gap:18px; }
 .advising-student-schedule > .schedule-page > .api-error { margin:0;padding:16px 18px;border:1px solid color-mix(in srgb,var(--red) 30%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--red) 4%,var(--surface));font-size:13px;line-height:1.5; }
@@ -209,14 +214,20 @@
 .schedule-destinations .circle-discovery p,.swap-circles p { margin:6px 0;color:var(--muted);font-size:13px;line-height:1.65; }
 .swap-circles { display:grid;gap:18px;margin-top:18px; }
 .swap-circles .circle-intro,.swap-circles .circle-start,.swap-circles .circle-card { padding:24px; }
-.swap-circles .circle-intro { background:linear-gradient(115deg,color-mix(in srgb,var(--teal) 7%,var(--surface)),var(--surface)); }
+.swap-circles .circle-intro { position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,color-mix(in srgb,var(--teal) 8%,var(--surface)),color-mix(in srgb,var(--gold) 5%,var(--surface)),var(--surface));background-size:180% 180%;animation:swap-intro-glow 14s ease-in-out infinite alternate; }
 .swap-circles .circle-heading { display:flex;gap:16px;align-items:flex-start; }
 .swap-circles .circle-heading h3 { margin:0;font-size:22px;line-height:1.35; }
-.swap-circles .circle-symbol { display:grid;place-items:center;width:48px;height:48px;border:1px solid var(--line);border-radius:12px;background:var(--surface); }
+.swap-circles .circle-symbol { display:grid;place-items:center;width:48px;height:48px;border:1px solid color-mix(in srgb,var(--gold) 50%,var(--line));border-radius:14px;background:var(--surface);box-shadow:0 10px 24px rgba(18,68,57,.12);transform:translateZ(12px);animation:swap-symbol-float 5.5s ease-in-out infinite; }
 .swap-circles .circle-steps { display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px;color:var(--ink);font-size:12px; }
 .swap-circles .circle-start h3 { margin:0; }
 .swap-circles .circle-start .btn-primary { margin-top:12px; }
 .swap-circles .circle-card.is-pending { border-top:3px solid var(--gold); }
+.swap-circles .circle-card { transition:transform .24s ease,box-shadow .24s ease,border-color .24s ease;transform-style:preserve-3d; }
+.swap-circles .circle-movements li { transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .swap-circles .circle-card:hover { transform:perspective(1000px) translateY(-2px) rotateX(.35deg);box-shadow:0 14px 32px rgba(18,68,57,.1); }
+  .swap-circles .circle-movements li:hover { transform:translateY(-2px);border-color:color-mix(in srgb,var(--gold) 60%,var(--line));box-shadow:0 8px 18px rgba(18,68,57,.08); }
+}
 .swap-circles .circle-card .section-heading { gap:16px;flex-wrap:wrap; }
 .swap-circles .circle-card h3 { margin:12px 0 0;font-size:18px; }
 .swap-circles .circle-card h3 > span { display:flex;gap:12px;align-items:center;margin-top:8px;font-size:24px; }
@@ -272,6 +283,13 @@
 .swap-comparison-column .schedule-slot { border-radius:8px;border-color:color-mix(in srgb,var(--teal) 30%,var(--line)); }
 .swap-compare-footer { display:flex;justify-content:space-between;align-items:center;gap:18px;padding:16px 18px;border-radius:10px;background:color-mix(in srgb,var(--teal) 6%,var(--surface)); }
 .swap-compare-footer p { margin:0;font-size:15px;line-height:1.6; }
+@keyframes schedule-refresh-spin { to { transform:rotate(360deg); } }
+@keyframes swap-symbol-float { 0%,100% { transform:translate3d(0,0,12px) rotate(-1deg); } 50% { transform:translate3d(0,-4px,12px) rotate(1deg); } }
+@keyframes swap-intro-glow { from { background-position:0% 50%; } to { background-position:100% 50%; } }
+@media (prefers-reduced-motion:reduce) {
+  .swap-circles .circle-symbol,.swap-circles .circle-intro { animation:none!important; }
+  .swap-circles .circle-card:hover,.swap-circles .circle-movements li:hover { transform:none!important; }
+}
 @media (max-width:700px) {
   .schedule-destinations .circle-discovery { flex-wrap:wrap;padding:18px; }
   .schedule-destinations .circle-discovery .subtle-button { width:100%;justify-content:center; }
