@@ -46,6 +46,17 @@ import {
     processAdvisingSchedule,
     reopenAdvisingSchedule
 } from '../controllers/advisingScheduleSlotController.js';
+import {
+    addRecoveryPlanFeedback,
+    deletePrivateRecoveryPlan,
+    getMyRecoveryAnalysis,
+    getMyRecoveryPlan,
+    getSharedRecoveryPlan,
+    listMyRecoveryPlans,
+    listSharedRecoveryPlans,
+    saveRecoveryPlan,
+    shareRecoveryPlan,
+} from '../controllers/academicRecoveryPlannerController.js';
 
 const router = express.Router();
 
@@ -60,6 +71,12 @@ const ownRecord = (handler) => (req, res) => {
 router.get('/me', selfOnly, ownRecord(getAdvisingStudentById));
 router.get('/me/transcript', selfOnly, ownRecord(getTranscript));
 router.get('/me/mandatory-candidates', advisingStudentOnly, ownRecord(getMandatoryCandidates));
+router.get('/me/recovery-planner', advisingStudentOnly, ownRecord(getMyRecoveryAnalysis));
+router.get('/me/recovery-plans', advisingStudentOnly, ownRecord(listMyRecoveryPlans));
+router.post('/me/recovery-plans', advisingStudentOnly, ownRecord(saveRecoveryPlan));
+router.get('/me/recovery-plans/:planId', advisingStudentOnly, ownRecord(getMyRecoveryPlan));
+router.post('/me/recovery-plans/:planId/share', advisingStudentOnly, ownRecord(shareRecoveryPlan));
+router.delete('/me/recovery-plans/:planId', advisingStudentOnly, ownRecord(deletePrivateRecoveryPlan));
 router.put('/me/preferences', selfOnly, ownRecord(updatePreferences));
 router.get('/me/wallet', selfOnly, getMyWallet);
 router.get('/me/slot-change-requests', advisingStudentOnly, ownRecord(getMySlotChangeRequests));
@@ -88,6 +105,9 @@ router.get('/slot-change-requests', requireRoles(ROLES.ADVISOR, ROLES.COORDINATO
 router.get('/slot-change-requests/:requestId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getAdvisingSlotChangeRequestById);
 router.get('/slot-change-requests/:requestId/alternatives', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getSlotChangeAlternatives);
 router.post('/slot-change-requests/:requestId/decision', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), decideSlotChangeRequest);
+router.get('/recovery-plans', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), listSharedRecoveryPlans);
+router.get('/recovery-plans/:planId', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), getSharedRecoveryPlan);
+router.post('/recovery-plans/:planId/feedback', requireRoles(ROLES.ADVISOR, ROLES.COORDINATOR), addRecoveryPlanFeedback);
 router.get('/', getAdvisingStudents);
 router.get('/filters', getAdvisingStudentFilters);
 router.get('/:id', getAdvisingStudentById);

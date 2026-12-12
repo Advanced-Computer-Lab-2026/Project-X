@@ -2,12 +2,14 @@ import ExtraHoursRequest from '../models/ExtraHoursRequest.js';
 import { normalizeCode } from './advisingAllowance.js';
 
 // FR91/92 atomically set Settled/Deferred and settledAt with course activation.
-export async function readActivatedGraduationAllowances(student, calendar, { requests = ExtraHoursRequest } = {}) {
+export async function readActivatedGraduationAllowances(student, calendar, { requests = ExtraHoursRequest, session = null } = {}) {
   const terms = [...new Set(calendar.map(term => term._id && String(term._id)).filter(Boolean))];
   const allowances = new Map(terms.map(termId => [termId, { termId, verified: true, extraHours: 0, grants: [] }]));
   try {
-    const rows = await requests.find({ student: student._id, academicTerm: { $in: terms }, coordinatorDecision: 'Approved', settlementStatus: { $in: ['Settled', 'Deferred'] } })
-      .select('_id student academicTerm coordinatorDecision settlementStatus settledAt requestedHours courses').lean();
+    let query = requests.find({ student: student._id, academicTerm: { $in: terms }, coordinatorDecision: 'Approved', settlementStatus: { $in: ['Settled', 'Deferred'] } })
+      .select('_id student academicTerm coordinatorDecision settlementStatus settledAt requestedHours courses');
+    if (session) query = query.session(session);
+    const rows = await query.lean();
     const seen = new Set();
     for (const row of rows) {
       const target = allowances.get(String(row.academicTerm));
