@@ -44,6 +44,7 @@ export default function EmptyRoomFinder() {
   const [branch, setBranch] = useState('');
   const [day, setDay] = useState('');
   const [period, setPeriod] = useState('');
+  const [roomType, setRoomType] = useState(''); // '' = all rooms, 'study' = dedicated study rooms only
 
   const [rooms, setRooms] = useState([]);
   const [page, setPage] = useState(1);
@@ -86,7 +87,7 @@ export default function EmptyRoomFinder() {
     setRoomsError('');
     try {
       const data = await getEmptyRooms(
-        { termId, building, branch, day, period, q: searchInput, page, limit: pageSize },
+        { termId, building, branch, day, period, type: roomType, q: searchInput, page, limit: pageSize },
         signal
       );
       setRooms(data?.rooms || []);
@@ -105,7 +106,7 @@ export default function EmptyRoomFinder() {
     } finally {
       if (!signal?.aborted) setRoomsLoading(false);
     }
-  }, [termId, building, branch, day, period, searchInput, page, pageSize]);
+  }, [termId, building, branch, day, period, roomType, searchInput, page, pageSize]);
 
   const loadMyReservations = useCallback(async (signal) => {
     if (!termId) return;
@@ -164,6 +165,7 @@ export default function EmptyRoomFinder() {
     setBranch('');
     setDay('');
     setPeriod('');
+    setRoomType('');
     setPage(1);
   };
 
@@ -192,7 +194,7 @@ export default function EmptyRoomFinder() {
     }
   };
 
-  const hasActiveFilters = Boolean(searchInput || building || branch || day || period);
+  const hasActiveFilters = Boolean(searchInput || building || branch || day || period || roomType);
 
   return (
     <main className="room-finder-page scheduling-workspace">
@@ -297,6 +299,14 @@ export default function EmptyRoomFinder() {
                   onChange={(e) => { setSearchInput(e.target.value); setPage(1); }}
                 />
               </div>
+            </label>
+
+            <label className="room-filter-field">
+              Room type
+              <select value={roomType} onChange={(e) => { setRoomType(e.target.value); setPage(1); }}>
+                <option value="">All rooms</option>
+                <option value="study">Study rooms only</option>
+              </select>
             </label>
 
             <label className="room-filter-field">
@@ -423,7 +433,10 @@ export default function EmptyRoomFinder() {
                     return (
                       <tr key={room.roomCode}>
                         <td>
-                          <b>{room.roomCode}</b>
+                          <div className="room-badge-row">
+                            <b>{room.roomCode}</b>
+                            {room.isStudyRoom && <span className="room-badge study">Study room</span>}
+                          </div>
                         </td>
                         <td>
                           Building {room.building} <span className="table-muted">·</span> Branch {room.branch}

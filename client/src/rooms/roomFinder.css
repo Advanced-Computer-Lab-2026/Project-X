@@ -52,7 +52,7 @@
 
 .room-finder-page .room-filters-bar {
   display: grid;
-  grid-template-columns: minmax(180px, 1.3fr) repeat(4, minmax(135px, 1fr)) auto;
+  grid-template-columns: minmax(180px, 1.3fr) repeat(5, minmax(120px, 1fr)) auto;
   gap: 12px;
   align-items: end;
   padding: 16px 18px;
@@ -138,6 +138,13 @@
   background: color-mix(in srgb, var(--gold) 15%, var(--surface));
   color: var(--ink);
   border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line));
+}
+
+.room-finder-page .room-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .room-finder-page .room-badge.meeting {

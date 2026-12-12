@@ -162,7 +162,9 @@ export default function ReserveRoomModal({ termId, room, slot, onClose, onReserv
                   <span>
                     {canMeeting
                       ? 'Locks the room exclusively so no other student can reserve this slot. Requires instructor proof.'
-                      : 'Unavailable for this slot because other students have already reserved it for studying.'}
+                      : room.isStudyRoom
+                        ? 'Unavailable because this is a dedicated study room. Study rooms are for studying only.'
+                        : 'Unavailable for this slot because other students have already reserved it for studying.'}
                   </span>
                 </div>
               </label>

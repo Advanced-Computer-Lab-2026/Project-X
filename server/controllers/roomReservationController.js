@@ -3,6 +3,7 @@ import AcademicTerm from '../models/AcademicTerm.js';
 import CourseOffering from '../models/CourseOffering.js';
 import StudentSchedule from '../models/StudentSchedule.js';
 import RoomReservation from '../models/RoomReservation.js';
+import StudyRoom from '../models/StudyRoom.js';
 import { Student } from '../models/Student.js';
 import {
   VALID_BUILDINGS,
@@ -143,7 +144,18 @@ function serializeReservation(doc, currentStudentId) {
  */
 export async function getEmptyRooms(req, res, next) {
   try {
-    const { termId, building, branch, day, period, q, page, limit } = req.query;
+    const { termId, building, branch, day, period, q, page, limit, type } = req.query;
+
+    const roomType = type ? String(type).trim().toLowerCase() : '';
+    if (roomType && roomType !== 'study') {
+      return fail(
+        res,
+        400,
+        'INVALID_ROOM_TYPE',
+        `Room type "${type}" is not valid.`,
+        'Leave the room type empty to see every room, or use "study" to see dedicated study rooms only.'
+      );
+    }
 
     const parsedPage = page !== undefined && String(page).trim() !== '' ? Number(page) : 1;
     const parsedLimit = limit !== undefined && String(limit).trim() !== '' ? Number(limit) : 10;
@@ -213,16 +225,17 @@ export async function getEmptyRooms(req, res, next) {
     const { term, error: termError } = await resolveTerm(termId);
     if (termError) return fail(res, termError.status, termError.code, termError.message, termError.hint);
 
-    const [offerings, reservations, studentSchedule] = await Promise.all([
+    const [offerings, reservations, studentSchedule, studyRooms] = await Promise.all([
       CourseOffering.find({ academicTerm: term._id, status: { $ne: 'Cancelled' } })
         .populate('course', 'code name')
         .select('course scheduleSlots')
         .lean(),
       RoomReservation.find({ academicTerm: term._id, status: 'Active' }).lean(),
       StudentSchedule.findOne({ student: req.user.id, academicTerm: term._id }).lean(),
+      StudyRoom.find({ isActive: true }).lean(),
     ]);
 
-    const catalog = buildRoomCatalog(offerings);
+    const catalog = buildRoomCatalog(offerings, studyRooms);
     const searchQuery = String(q || '').trim().toUpperCase();
 
     // Index reservations by roomCode -> `${day}:${period}`
@@ -256,10 +269,11 @@ export async function getEmptyRooms(req, res, next) {
 
     const results = [];
     for (const room of catalog) {
+      if (roomType === 'study' && !room.isStudyRoom) continue;
       if (normalizedBuilding && room.building !== normalizedBuilding) continue;
       if (normalizedBranch !== null && room.branch !== normalizedBranch) continue;
       if (searchQuery) {
-        const haystack = `${room.roomCode} BUILDING ${room.building} ${room.building}${room.branch}`;
+        const haystack = `${room.roomCode} ${room.name || ''} BUILDING ${room.building} ${room.building}${room.branch}`.toUpperCase();
         if (!haystack.includes(searchQuery)) continue;
       }
 
@@ -273,7 +287,7 @@ export async function getEmptyRooms(req, res, next) {
           const key = `${room.roomCode}|${d}|${p.period}`;
           const acad = acadByRoomSlot.get(key) || [];
           const activeRes = resByRoomSlot.get(key) || [];
-          const evalResult = evaluateCellAvailability(acad, activeRes, req.user.id);
+          const evalResult = evaluateCellAvailability(acad, activeRes, req.user.id, { studyOnly: room.isStudyRoom });
 
           if (evalResult.status === 'empty') emptySlotsCount += 1;
           else if (evalResult.status === 'study_open') studyOpenSlotsCount += 1;
@@ -303,6 +317,8 @@ export async function getEmptyRooms(req, res, next) {
         branch: room.branch,
         maxCapacity: MAX_ROOM_CAPACITY,
         cost: 0,
+        isStudyRoom: Boolean(room.isStudyRoom),
+        name: room.name || '',
         emptySlotsCount,
         studyOpenSlotsCount,
         availableSlotsCount: availableCount,
@@ -328,6 +344,7 @@ export async function getEmptyRooms(req, res, next) {
           day: normalizedDay,
           period: normalizedPeriod,
           q: q ? String(q).trim() : '',
+          type: roomType,
         },
         pagination: {
           page: safePage,
@@ -374,7 +391,7 @@ export async function getRoomWeeklySchedule(req, res, next) {
     const { term, error: termError } = await resolveTerm(req.query.termId);
     if (termError) return fail(res, termError.status, termError.code, termError.message, termError.hint);
 
-    const [offerings, roomReservations, myAllReservations, studentSchedule] = await Promise.all([
+    const [offerings, roomReservations, myAllReservations, studentSchedule, studyRoom] = await Promise.all([
       CourseOffering.find({ academicTerm: term._id, status: { $ne: 'Cancelled' } })
         .populate('course', 'code name')
         .select('course scheduleSlots')
@@ -390,6 +407,7 @@ export async function getRoomWeeklySchedule(req, res, next) {
         status: 'Active',
       }).lean(),
       StudentSchedule.findOne({ student: req.user.id, academicTerm: term._id }).lean(),
+      StudyRoom.findOne({ roomCode: parsed.roomCode, isActive: true }).lean(),
     ]);
 
     const cells = {};
@@ -398,7 +416,7 @@ export async function getRoomWeeklySchedule(req, res, next) {
         const key = `${day}|${periodMeta.period}`;
         const academicSlots = collectRoomAcademicSlots(offerings, parsed.roomCode, day, periodMeta);
         const activeRes = roomReservations.filter((r) => r.day === day && Number(r.period) === periodMeta.period);
-        const availability = evaluateCellAvailability(academicSlots, activeRes, req.user.id);
+        const availability = evaluateCellAvailability(academicSlots, activeRes, req.user.id, { studyOnly: Boolean(studyRoom) });
         const studentClassClash = findStudentScheduleConflict(studentSchedule, day, periodMeta);
         const otherRoomReservation = myAllReservations.find(
           (r) => r.day === day && Number(r.period) === periodMeta.period && r.roomCode !== parsed.roomCode
@@ -430,6 +448,8 @@ export async function getRoomWeeklySchedule(req, res, next) {
           branch: parsed.branch,
           maxCapacity: MAX_ROOM_CAPACITY,
           cost: 0,
+          isStudyRoom: Boolean(studyRoom),
+          name: studyRoom?.name || '',
         },
         cells,
       },
@@ -499,6 +519,27 @@ export async function createRoomReservation(req, res, next) {
         'INVALID_REASON',
         'Reservation reason must be either "Studying" or "Meeting".',
         'Select Studying or Meeting in the reservation form.'
+      );
+    }
+
+    // Dedicated study rooms: closed ones cannot be booked, and none can be locked for a meeting.
+    const studyRoom = await StudyRoom.findOne({ roomCode: parsed.roomCode }).lean();
+    if (studyRoom && !studyRoom.isActive) {
+      return fail(
+        res,
+        409,
+        'STUDY_ROOM_CLOSED',
+        `${parsed.roomCode} is currently closed and cannot be reserved.`,
+        'Pick another study room from the Empty Room Finder.'
+      );
+    }
+    if (studyRoom && normalizedReason === 'Meeting') {
+      return fail(
+        res,
+        409,
+        'STUDY_ROOM_STUDY_ONLY',
+        `${parsed.roomCode} is a dedicated study room and cannot be reserved for a meeting.`,
+        'Reserve a study seat instead, or pick an ordinary empty room for a meeting.'
       );
     }
 
